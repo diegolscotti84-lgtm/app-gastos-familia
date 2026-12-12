@@ -13,6 +13,10 @@
     children: [],
     expenses: [],
     settlements: [],
+    debts: [],
+    debtPayments: [],
+    editingDebtId: null,
+    payDebtId: null,
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -169,6 +173,9 @@
         sb.from('expenses').select('*').eq('household_id', hid)
           .order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
         sb.from('settlements').select('*').eq('household_id', hid)
+          .order('paid_on', { ascending: false }).order('created_at', { ascending: false }),
+        sb.from('debts').select('*').eq('household_id', hid).order('created_at', { ascending: true }),
+        sb.from('debt_payments').select('*').eq('household_id', hid)
           .order('paid_on', { ascending: false }).order('created_at', { ascending: false })
       ]).then(function (res) {
         for (var j = 0; j < res.length; j++) {
@@ -178,6 +185,8 @@
         S.children = res[1].data || [];
         S.expenses = res[2].data || [];
         S.settlements = res[3].data || [];
+        S.debts = res[4].data || [];
+        S.debtPayments = res[5].data || [];
         return true;
       });
     });
@@ -209,7 +218,7 @@
 
   function setTab(tab) {
     S.tab = tab;
-    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', ajustes: 'tab-ajustes', form: 'tab-form' };
+    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
     });
@@ -228,6 +237,7 @@
     if (S.tab === 'gastos') renderGastos();
     else if (S.tab === 'resumen') renderResumen();
     else if (S.tab === 'saldo') renderSaldo();
+    else if (S.tab === 'deudas') renderDeudas();
     else if (S.tab === 'ajustes') renderAjustes();
   }
 
@@ -363,6 +373,206 @@
     }
     $('invite-box').classList.toggle('hidden', !!partnerRow());
     $('invite-code').textContent = S.household.invite_code;
+  }
+
+  // ---------- deudas ----------
+  function memberOptions(selected, emptyLabel) {
+    var html = '';
+    if (emptyLabel) {
+      html += '<option value=""' + (!selected ? ' selected' : '') + '>' + esc(emptyLabel) + '</option>';
+    }
+    S.members.forEach(function (m) {
+      html += '<option value="' + esc(m.user_id) + '"' + (selected === m.user_id ? ' selected' : '') + '>' +
+        esc(m.display_name) + '</option>';
+    });
+    return html;
+  }
+
+  function debtAssignedText(d) {
+    return d.assigned_to ? 'Asignada a ' + esc(memberName(d.assigned_to)) : 'Compartida 50 / 50';
+  }
+
+  function renderDeudas() {
+    var a = meId();
+    var p = partnerRow();
+    var b = p ? p.user_id : null;
+    var totalRem = 0, myRem = 0, partnerRem = 0;
+    var html = '';
+
+    S.debts.forEach(function (d) {
+      var st = GF.debtStatus(d, S.debtPayments, a, b);
+      totalRem += st.remaining;
+      if (st.shareA + st.shareB > 0 && d.total_cents > 0) {
+        myRem += Math.round(st.remaining * st.shareA / d.total_cents);
+        partnerRem += st.remaining - Math.round(st.remaining * st.shareA / d.total_cents);
+      }
+    });
+
+    html += '<div class="card"><p class="big">Pendiente total: ' + GF.formatCents(totalRem) + '</p>' +
+      '<p>Tú debes: <b>' + GF.formatCents(myRem) + '</b>' +
+      (p ? ' · ' + esc(partnerName()) + ' debe: <b>' + GF.formatCents(partnerRem) + '</b>' : '') + '</p></div>';
+
+    if (!S.debts.length) html += '<p class="empty">Todavía no hay deudas. Añade la primera abajo.</p>';
+
+    S.debts.forEach(function (d) {
+      var st = GF.debtStatus(d, S.debtPayments, a, b);
+      var payments = S.debtPayments.filter(function (x) { return x.debt_id === d.id; });
+      html += '<div class="item"><div class="item-main">' +
+        '<div class="item-title">' + esc(d.name) + (st.done ? ' · pagada' : '') + '</div>' +
+        '<div class="item-sub">Adelantó: ' + (d.paid_by ? esc(memberName(d.paid_by)) : '—') +
+        (d.payment_method ? ' con ' + esc(d.payment_method) : '') + ' · ' + debtAssignedText(d) + '</div>' +
+        '<div class="item-sub">Total ' + GF.formatCents(d.total_cents) + ' · pagado ' + GF.formatCents(st.paid) +
+        ' · pendiente <b>' + GF.formatCents(st.remaining) + '</b></div>' +
+        '<div class="item-sub">Cuota ' + GF.formatCents(st.monthly) + ' · ' + d.installments + ' meses desde ' +
+        esc(d.start_month) + '</div>' +
+        '</div></div>';
+
+      html += '<div class="item-actions">' +
+        '<button type="button" class="btn primary" data-action="toggle-debt-pay" data-id="' + esc(d.id) + '">' +
+        (S.payDebtId === d.id ? 'Cerrar pago' : 'Registrar pago') + '</button>' +
+        '<button type="button" class="btn" data-action="edit-debt" data-id="' + esc(d.id) + '">Editar</button>' +
+        '<button type="button" class="btn danger" data-action="delete-debt" data-id="' + esc(d.id) + '">Borrar</button>' +
+        '</div>';
+
+      if (S.payDebtId === d.id) {
+        html += '<form id="debt-pay-form" class="card form">' +
+          '<input type="hidden" name="pdebt" value="' + esc(d.id) + '">' +
+          '<label>Importe (€)<input name="pamount" inputmode="decimal" value="' +
+          GF.centsToInput(Math.min(st.monthly, st.remaining)) + '" required></label>' +
+          '<label>Fecha<input name="pdate" type="date" value="' + todayIso() + '" required></label>' +
+          '<label>Quién pagó<select name="ppaidby">' + memberOptions(a, null) + '</select></label>' +
+          '<label>Cómo<input name="pmethod" maxlength="60" placeholder="Ej: transferencia"></label>' +
+          '<button type="submit" class="btn primary block">Guardar pago</button>' +
+          '</form>';
+      }
+
+      if (payments.length) {
+        html += '<p class="muted">Pagos registrados</p>';
+        payments.forEach(function (x) {
+          html += '<div class="item"><div class="item-main">' +
+            '<div class="item-sub">' + fmtDate(x.paid_on) + ' · ' + esc(memberName(x.paid_by)) +
+            (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
+            '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
+            '<button type="button" class="btn danger" data-action="delete-debt-payment" data-id="' + esc(x.id) + '">Borrar</button>' +
+            '</div>';
+        });
+      }
+    });
+
+    var editing = null;
+    S.debts.forEach(function (d) { if (d.id === S.editingDebtId) editing = d; });
+    html += '<form id="debt-form" class="card form">' +
+      '<h2>' + (editing ? 'Editar deuda' : 'Nueva deuda') + '</h2>' +
+      '<label>Nombre de la partida<input name="dname" maxlength="120" required value="' +
+      esc(editing ? editing.name : '') + '"></label>' +
+      '<label>Importe total (€)<input name="dtotal" inputmode="decimal" required value="' +
+      (editing ? GF.centsToInput(editing.total_cents) : '') + '"></label>' +
+      '<label>Número de cuotas<input name="dinst" inputmode="numeric" value="' +
+      (editing ? editing.installments : 48) + '" required></label>' +
+      '<label>Primer mes de pago<input name="dstart" type="month" value="' +
+      esc(editing ? editing.start_month : currentMonth()) + '" required></label>' +
+      '<label>Asignada a<select name="dassigned">' +
+      memberOptions(editing ? editing.assigned_to : null, 'Compartida 50 / 50') + '</select></label>' +
+      '<label>Quién la adelantó<select name="dpaidby">' +
+      memberOptions(editing ? editing.paid_by : a, null) + '</select></label>' +
+      '<label>Cómo se adelantó<input name="dmethod" maxlength="60" value="' +
+      esc(editing && editing.payment_method ? editing.payment_method : '') + '" placeholder="Ej: Tarjeta ING"></label>' +
+      '<button type="submit" class="btn primary block">Guardar deuda</button>' +
+      (editing ? '<button type="button" class="btn block" data-action="cancel-debt-edit">Cancelar edición</button>' : '') +
+      '</form>';
+
+    $('deudas-content').innerHTML = html;
+  }
+
+  function saveDebt(form) {
+    var name = form.elements.dname.value.trim();
+    if (!name) { toast('Pon un nombre a la partida', true); return; }
+    var total = GF.parseEuros(form.elements.dtotal.value);
+    if (total === null || total <= 0) { toast('Importe total no válido', true); return; }
+    var inst = parseInt(form.elements.dinst.value, 10);
+    if (!(inst >= 1 && inst <= 120)) { toast('Número de cuotas entre 1 y 120', true); return; }
+    var start = form.elements.dstart.value;
+    if (!/^\d{4}-\d{2}$/.test(start)) { toast('Mes de inicio no válido', true); return; }
+    var method = form.elements.dmethod.value.trim();
+    var payload = {
+      name: name,
+      total_cents: total,
+      installments: inst,
+      start_month: start,
+      assigned_to: form.elements.dassigned.value || null,
+      paid_by: form.elements.dpaidby.value || null,
+      payment_method: method || null
+    };
+    setBusy(form, true);
+    var req;
+    if (S.editingDebtId) {
+      req = sb.from('debts').update(payload).eq('id', S.editingDebtId);
+    } else {
+      payload.household_id = S.householdId;
+      payload.created_by = meId();
+      req = sb.from('debts').insert(payload);
+    }
+    req.then(function (r) {
+      if (r.error) throw r.error;
+      S.editingDebtId = null;
+      toast('Deuda guardada');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('deudas');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function deleteDebt(id) {
+    if (!window.confirm('¿Borrar esta deuda y sus pagos?')) return;
+    sb.from('debts').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      S.editingDebtId = null;
+      S.payDebtId = null;
+      toast('Deuda borrada');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('deudas');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function saveDebtPayment(form) {
+    var cents = GF.parseEuros(form.elements.pamount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.pdate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var method = form.elements.pmethod.value.trim();
+    setBusy(form, true);
+    sb.from('debt_payments').insert({
+      household_id: S.householdId,
+      debt_id: form.elements.pdebt.value,
+      amount_cents: cents,
+      paid_on: date,
+      paid_by: form.elements.ppaidby.value || meId(),
+      payment_method: method || null,
+      created_by: meId()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      S.payDebtId = null;
+      toast('Pago registrado');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('deudas');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function deleteDebtPayment(id) {
+    if (!window.confirm('¿Borrar este pago?')) return;
+    sb.from('debt_payments').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Pago borrado');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('deudas');
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   // ---------- formulario de gasto ----------
@@ -653,6 +863,20 @@
         renderSaldo();
         break;
       case 'delete-settlement': deleteSettlement(id); break;
+      case 'toggle-debt-pay':
+        S.payDebtId = S.payDebtId === id ? null : id;
+        renderDeudas();
+        break;
+      case 'edit-debt':
+        S.editingDebtId = id;
+        renderDeudas();
+        break;
+      case 'cancel-debt-edit':
+        S.editingDebtId = null;
+        renderDeudas();
+        break;
+      case 'delete-debt': deleteDebt(id); break;
+      case 'delete-debt-payment': deleteDebtPayment(id); break;
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;
       default: break;
@@ -669,6 +893,8 @@
       case 'join-form': joinHousehold(f); break;
       case 'expense-form': saveExpense(f); break;
       case 'settlement-form': saveSettlement(f); break;
+      case 'debt-form': saveDebt(f); break;
+      case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
       case 'children-form': saveChildren(f); break;

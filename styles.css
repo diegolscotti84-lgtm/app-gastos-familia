@@ -198,3 +198,7 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 @media (min-width: 900px) {
   body { font-size: 20px; }
 }
+
+/* Botones de acción bajo cada deuda */
+.item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 12px; }
+.item-actions .btn { flex: 1 1 auto; }

@@ -297,3 +297,73 @@ create policy "tickets_delete_household" on storage.objects
   for delete to authenticated
   using (bucket_id = 'tickets'
          and (storage.foldername(name))[1] = public.my_household_id()::text);
+
+-- =====================================================================
+-- Deudas (Etapa 1): saldos por partida, asignables a un miembro o compartidos 50/50
+-- =====================================================================
+create table if not exists public.debts (
+  id             uuid primary key default gen_random_uuid(),
+  household_id   uuid not null references public.households(id) on delete cascade,
+  name           text not null check (length(trim(name)) > 0),
+  total_cents    integer not null check (total_cents > 0),
+  installments   smallint not null default 48 check (installments > 0),
+  start_month    text not null check (start_month ~ '^\d{4}-\d{2}$'),  -- 'AAAA-MM'
+  assigned_to    uuid references auth.users(id) on delete set null,     -- null = compartida 50/50
+  paid_by        uuid references auth.users(id) on delete set null,     -- quién adelantó el dinero
+  payment_method text,                                                  -- cómo se adelantó
+  created_by     uuid references auth.users(id) on delete set null,
+  created_at     timestamptz not null default now()
+);
+create index if not exists debts_household_idx on public.debts(household_id);
+
+create table if not exists public.debt_payments (
+  id             uuid primary key default gen_random_uuid(),
+  debt_id        uuid not null references public.debts(id) on delete cascade,
+  household_id   uuid not null references public.households(id) on delete cascade,
+  amount_cents   integer not null check (amount_cents > 0),
+  paid_on        date not null default current_date,
+  paid_by        uuid references auth.users(id) on delete set null,
+  payment_method text,
+  created_by     uuid references auth.users(id) on delete set null,
+  created_at     timestamptz not null default now()
+);
+create index if not exists debt_payments_debt_idx on public.debt_payments(debt_id);
+
+create or replace function public.check_debt_members()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if (new.assigned_to is not null and not exists (
+        select 1 from public.household_members
+        where user_id = new.assigned_to and household_id = new.household_id))
+     or (new.paid_by is not null and not exists (
+        select 1 from public.household_members
+        where user_id = new.paid_by and household_id = new.household_id)) then
+    raise exception 'Los miembros de la deuda deben pertenecer al hogar';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists debts_check_members on public.debts;
+create trigger debts_check_members
+  before insert or update on public.debts
+  for each row execute function public.check_debt_members();
+
+alter table public.debts         enable row level security;
+alter table public.debt_payments enable row level security;
+
+drop policy if exists "debts_all_members" on public.debts;
+create policy "debts_all_members" on public.debts
+  for all to authenticated
+  using (household_id = public.my_household_id())
+  with check (household_id = public.my_household_id());
+
+drop policy if exists "debt_payments_all_members" on public.debt_payments;
+create policy "debt_payments_all_members" on public.debt_payments
+  for all to authenticated
+  using (household_id = public.my_household_id())
+  with check (household_id = public.my_household_id());

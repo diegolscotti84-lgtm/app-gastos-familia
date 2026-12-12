@@ -94,7 +94,40 @@ var GF = (function () {
     return out;
   }
 
+  // Cuota mensual en céntimos (redondeada) de una deuda.
+  function debtMonthly(debt) {
+    return Math.round(debt.total_cents / debt.installments);
+  }
+
+  // Estado de una deuda: pagado, pendiente y reparto por miembro.
+  // Si assigned_to es null, el reparto es 50/50 entre idA e idB; si no, 100% para ese miembro.
+  function debtStatus(debt, payments, idA, idB) {
+    var paid = 0;
+    payments.forEach(function (p) {
+      if (p.debt_id === debt.id) paid += p.amount_cents;
+    });
+    var remaining = Math.max(0, debt.total_cents - paid);
+    var shareA, shareB;
+    if (debt.assigned_to) {
+      shareA = debt.assigned_to === idA ? debt.total_cents : 0;
+      shareB = debt.assigned_to === idB ? debt.total_cents : 0;
+    } else {
+      shareA = Math.round(debt.total_cents / 2);
+      shareB = debt.total_cents - shareA;
+    }
+    return {
+      paid: paid,
+      remaining: remaining,
+      done: remaining === 0,
+      shareA: shareA,
+      shareB: shareB,
+      monthly: debtMonthly(debt)
+    };
+  }
+
   return {
+    debtMonthly: debtMonthly,
+    debtStatus: debtStatus,
     CATEGORIES: CATEGORIES,
     parseEuros: parseEuros,
     centsToInput: centsToInput,
