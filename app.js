@@ -424,6 +424,32 @@
     return d.assigned_to ? 'Asignada a ' + esc(memberName(d.assigned_to)) : 'Compartida 50 / 50';
   }
 
+  // Quién paga: la cuenta común (null en la base de datos) o un miembro.
+  var COMMON_ACCOUNT = 'Cuenta común Santander';
+  var PAY_METHODS = ['Domiciliado', 'Transferencia', 'Tarjeta'];
+
+  function payerName(uid) {
+    return uid ? memberName(uid) : COMMON_ACCOUNT;
+  }
+
+  function payerOptions(selected) {
+    var html = '<option value=""' + (!selected ? ' selected' : '') + '>' + esc(COMMON_ACCOUNT) + '</option>';
+    S.members.forEach(function (m) {
+      html += '<option value="' + esc(m.user_id) + '"' + (selected === m.user_id ? ' selected' : '') + '>' +
+        esc(m.display_name) + '</option>';
+    });
+    return html;
+  }
+
+  function methodOptions(selected) {
+    var list = PAY_METHODS.slice();
+    if (selected && list.indexOf(selected) < 0) list.push(selected);
+    return list.map(function (m) {
+      return '<option value="' + esc(m) + '"' + (selected === m || (!selected && m === 'Domiciliado') ? ' selected' : '') +
+        '>' + esc(m) + '</option>';
+    }).join('');
+  }
+
   function instOf(debtId) {
     return S.installments.filter(function (x) { return x.debt_id === debtId; });
   }
@@ -484,9 +510,8 @@
 
       if (open) {
         html += '<div class="card form">' +
-          '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + memberOptions(a, null) + '</select></label>' +
-          '<label>Cómo<input id="pay-how-' + esc(d.id) + '" maxlength="60" placeholder="Ej: transferencia" value="' +
-          esc(d.payment_method || '') + '"></label>' +
+          '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + payerOptions(null) + '</select></label>' +
+          '<label>Cómo<select id="pay-how-' + esc(d.id) + '">' + methodOptions(null) + '</select></label>' +
           (rem > 0 ? '<button type="button" class="btn primary block" data-action="pay-all" data-id="' + esc(d.id) +
             '">Saldar todo lo pendiente (' + GF.formatCents(rem) + ')</button>' : '') +
           '</div>';
@@ -495,7 +520,7 @@
           html += '<div class="item' + (isPaid ? ' paid' : '') + '"><div class="item-main">' +
             '<div class="item-title">Cuota ' + x.number + ' · ' + esc(monthLabel(x.due_month)) + '</div>' +
             '<div class="item-sub">' + (isPaid
-              ? 'Pagada el ' + fmtDate(x.paid_on) + ' por ' + esc(memberName(x.paid_by)) +
+              ? 'Pagada el ' + fmtDate(x.paid_on) + ' por ' + esc(payerName(x.paid_by)) +
                 (x.payment_method ? ' con ' + esc(x.payment_method) : '')
               : 'Pendiente') + '</div></div>' +
             '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
@@ -534,10 +559,10 @@
   }
 
   function paySelected(ids, debtId) {
-    var who = debtId ? $('pay-who-' + debtId).value : meId();
-    var how = debtId ? $('pay-how-' + debtId).value.trim() : '';
+    var who = debtId ? $('pay-who-' + debtId).value : '';
+    var how = debtId ? $('pay-how-' + debtId).value : 'Domiciliado';
     sb.from('debt_installments').update({
-      paid_on: todayIso(), paid_by: who || meId(), payment_method: how || null
+      paid_on: todayIso(), paid_by: who || null, payment_method: how || null
     }).in('id', ids).then(function (r) {
       if (r.error) throw r.error;
       toast('Cuotas saldadas');
@@ -594,7 +619,7 @@
       list.forEach(function (x) {
         var sub = x.kind === 'ingreso'
           ? 'Ingreso de ' + esc(memberName(x.member_id))
-          : 'Salida pagada por ' + esc(memberName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
+          : 'Salida pagada por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
             (x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
               ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
               : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja'));
@@ -988,7 +1013,7 @@
           '<div class="item-title">' + esc(it.name) + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
           (it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
-          (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(memberName(pay.paid_by)) +
+          (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(payerName(pay.paid_by)) +
             (pay.payment_method ? ' con ' + esc(pay.payment_method) : '') + '</div>' : '') +
           '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
         html += '<div class="item-actions">' +
@@ -1005,8 +1030,8 @@
             '<label>Importe (€)<input name="hamount" inputmode="decimal" required value="' +
             GF.centsToInput(en.amount) + '"></label>' +
             '<label>Fecha<input name="hdate" type="date" required value="' + todayIso() + '"></label>' +
-            '<label>Quién pagó<select name="hpaidby">' + memberOptions(meId(), null) + '</select></label>' +
-            '<label>Cómo<input name="hmethod" maxlength="60" placeholder="Ej: domiciliado, transferencia, tarjeta ING"></label>' +
+            '<label>Quién pagó<select name="hpaidby">' + payerOptions(null) + '</select></label>' +
+            '<label>Cómo<select name="hmethod">' + methodOptions(null) + '</select></label>' +
             '<button type="submit" class="btn primary block">Guardar pago</button>' +
             '</form>';
         }
@@ -1159,7 +1184,7 @@
     if (cents === null || cents < 0) { toast('Importe no válido', true); return; }
     var date = form.elements.hdate.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
-    var method = form.elements.hmethod.value.trim();
+    var method = form.elements.hmethod.value;
     setBusy(form, true);
     sb.from('house_payments').insert({
       household_id: S.householdId,
@@ -1167,7 +1192,7 @@
       due_month: form.elements.hmonth.value,
       amount_cents: cents,
       paid_on: date,
-      paid_by: form.elements.hpaidby.value || meId(),
+      paid_by: form.elements.hpaidby.value || null,
       payment_method: method || null
     }).then(function (r) {
       if (r.error) throw r.error;
@@ -1233,7 +1258,8 @@
           '<input type="hidden" name="xid" value="' + esc(x.id) + '">' +
           '<label>Importe (€)<input name="xamount" inputmode="decimal" required placeholder="0,00"></label>' +
           '<label>Fecha<input name="xdate" type="date" required value="' + todayIso() + '"></label>' +
-          '<label>Quién pagó<select name="xpaidby">' + memberOptions(meId(), null) + '</select></label>' +
+          '<label>Quién pagó<select name="xpaidby">' + payerOptions(null) + '</select></label>' +
+          '<label>Cómo<select name="xmethod">' + methodOptions(null) + '</select></label>' +
           '<label>Reparto<select name="xsplit">' +
           '<option value="50|">50 / 50</option>' +
           '<option value="70|' + esc(meId()) + '">70 % yo / 30 % pareja</option>' +
@@ -1302,9 +1328,10 @@
       kind: 'salida',
       amount_cents: cents,
       movement_date: form.elements.xdate.value,
-      member_id: form.elements.xpaidby.value || meId(),
+      member_id: form.elements.xpaidby.value || null,
       description: 'Extra: ' + item.name + (item.assigned_to ? ' (' + memberName(item.assigned_to) + ')' : ''),
       category: 'Ropa',
+      payment_method: form.elements.xmethod.value || null,
       split_pct: parseInt(parts[0], 10),
       split_member: parts[1] || null,
       created_by: meId()
