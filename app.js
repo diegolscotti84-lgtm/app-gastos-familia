@@ -18,6 +18,8 @@
     editingDebtId: null,
     payDebtId: null,
     payDebtFull: false,
+    agenda: null,
+    agendaError: '',
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -219,7 +221,7 @@
 
   function setTab(tab) {
     S.tab = tab;
-    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', ajustes: 'tab-ajustes', form: 'tab-form' };
+    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
     });
@@ -239,6 +241,7 @@
     else if (S.tab === 'resumen') renderResumen();
     else if (S.tab === 'saldo') renderSaldo();
     else if (S.tab === 'deudas') renderDeudas();
+    else if (S.tab === 'agenda') renderAgenda();
     else if (S.tab === 'ajustes') renderAjustes();
   }
 
@@ -581,6 +584,147 @@
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
+  // ---------- agenda (Google Calendar, solo lectura) ----------
+  var GCAL_KEY = 'gf_gcal';
+  var GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
+
+  // El token de Google dura ~1 hora. Se guarda en este navegador con su caducidad.
+  function gcalSave(token) {
+    try {
+      localStorage.setItem(GCAL_KEY, JSON.stringify({ token: token, exp: Date.now() + 50 * 60 * 1000 }));
+    } catch (e) { /* almacenamiento no disponible */ }
+  }
+
+  function gcalClear() {
+    try { localStorage.removeItem(GCAL_KEY); } catch (e) { /* ignorar */ }
+  }
+
+  function gcalToken() {
+    try {
+      var raw = localStorage.getItem(GCAL_KEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      return o.exp > Date.now() ? o.token : null;
+    } catch (e) { return null; }
+  }
+
+  function connectCalendar() {
+    sb.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        scopes: GCAL_SCOPE,
+        redirectTo: window.location.href.split('#')[0],
+        queryParams: { access_type: 'offline', prompt: 'consent' }
+      }
+    }).then(function (r) {
+      if (r.error) throw r.error;
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function gcalGet(url, token) {
+    return fetch(url, { headers: { Authorization: 'Bearer ' + token } }).then(function (res) {
+      if (res.status === 401 || res.status === 403) {
+        gcalClear();
+        var err = new Error('Vuelve a conectar el calendario');
+        throw err;
+      }
+      if (!res.ok) throw new Error('Google Calendar respondió con error ' + res.status);
+      return res.json();
+    });
+  }
+
+  function loadAgenda() {
+    var token = gcalToken();
+    if (!token) { S.agenda = null; S.agendaError = ''; renderAgenda(); return; }
+    S.agendaError = '';
+    var now = new Date();
+    var max = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    gcalGet('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', token)
+      .then(function (list) {
+        var cals = (list.items || []).filter(function (c) { return c.selected !== false; });
+        return Promise.all(cals.map(function (c) {
+          var url = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(c.id) +
+            '/events?singleEvents=true&orderBy=startTime&maxResults=50' +
+            '&timeMin=' + encodeURIComponent(now.toISOString()) +
+            '&timeMax=' + encodeURIComponent(max.toISOString());
+          return gcalGet(url, token).then(function (ev) {
+            return (ev.items || []).map(function (it) {
+              return {
+                id: it.id,
+                title: it.summary || '(sin título)',
+                location: it.location || '',
+                calendar: c.summary || '',
+                allDay: !!(it.start && it.start.date && !it.start.dateTime),
+                start: it.start && (it.start.dateTime || it.start.date)
+              };
+            });
+          });
+        }));
+      })
+      .then(function (groups) {
+        var all = [];
+        groups.forEach(function (g) { all = all.concat(g); });
+        all.sort(function (x, y) { return new Date(x.start) - new Date(y.start); });
+        S.agenda = all;
+        renderAgenda();
+      })
+      .catch(function (e) {
+        S.agenda = null;
+        S.agendaError = errMsg(e);
+        renderAgenda();
+      });
+  }
+
+  function agendaDay(ev) {
+    if (ev.allDay) return ev.start;
+    var d = new Date(ev.start);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function renderAgenda() {
+    var token = gcalToken();
+    var html = '';
+    if (!token) {
+      html += '<div class="card"><p class="big">Conecta tu Google Calendar</p>' +
+        '<p class="muted">Solo se lee tu calendario, no se modifica nada. Así verás las citas de los niños en esta app.</p>' +
+        '<button type="button" class="btn primary block" data-action="connect-calendar">Conectar calendario</button></div>';
+      $('agenda-content').innerHTML = html;
+      return;
+    }
+    html += '<div class="item-actions"><button type="button" class="btn primary" data-action="refresh-agenda">Actualizar</button>' +
+      '<button type="button" class="btn" data-action="connect-calendar">Reconectar</button></div>';
+    if (S.agendaError) {
+      html += '<div class="card"><p>' + esc(S.agendaError) + '</p></div>';
+    }
+    if (S.agenda === null && !S.agendaError) {
+      html += '<p class="muted">Cargando eventos…</p>';
+      $('agenda-content').innerHTML = html;
+      loadAgenda();
+      return;
+    }
+    if (S.agenda && !S.agenda.length) {
+      html += '<p class="empty">No hay eventos en los próximos 30 días.</p>';
+    }
+    var lastDay = '';
+    (S.agenda || []).forEach(function (ev) {
+      var day = agendaDay(ev);
+      if (day !== lastDay) {
+        html += '<h3>' + fmtDate(day) + '</h3>';
+        lastDay = day;
+      }
+      var hour = '';
+      if (!ev.allDay) {
+        var d = new Date(ev.start);
+        hour = pad(d.getHours()) + ':' + pad(d.getMinutes());
+      }
+      html += '<div class="item"><div class="item-main">' +
+        '<div class="item-title">' + (hour ? esc(hour) + ' · ' : '') + esc(ev.title) + '</div>' +
+        '<div class="item-sub">' + esc(ev.calendar) + (ev.location ? ' · ' + esc(ev.location) : '') + '</div>' +
+        '</div></div>';
+    });
+    $('agenda-content').innerHTML = html;
+  }
+
   // ---------- formulario de gasto ----------
   function openExpenseForm(id) {
     var e = null;
@@ -835,6 +979,7 @@
   }
 
   function logout() {
+    gcalClear();
     sb.auth.signOut().then(function () {
       S.session = null;
       S.household = null;
@@ -888,6 +1033,8 @@
         renderDeudas();
         break;
       case 'delete-debt': deleteDebt(id); break;
+      case 'connect-calendar': connectCalendar(); break;
+      case 'refresh-agenda': S.agenda = null; S.agendaError = ''; renderAgenda(); break;
       case 'delete-debt-payment': deleteDebtPayment(id); break;
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;
@@ -942,6 +1089,7 @@
     registerSW();
     sb.auth.getSession().then(function (r) {
       S.session = r.data.session;
+      if (S.session && S.session.provider_token) gcalSave(S.session.provider_token);
       return route();
     }).catch(function (e) {
       toast(errMsg(e), true);
