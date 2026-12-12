@@ -2,7 +2,8 @@
 -- Carga de las 6 partidas de deuda del Acuerdo Etapa 1 (48 meses sin intereses).
 -- Ejecutar en Supabase > SQL Editor, después de schema.sql Y de crear el hogar en la app.
 -- Es seguro repetirlo: si ya hay partidas, no añade más.
--- Requiere que ya existan el hogar y los dos miembros con nombres "Diego" y "Florencia".
+-- Requiere el hogar creado por Diego y una segunda cuenta unida con el código de invitación.
+-- Florencia = la otra cuenta. Cuando ella use su propia cuenta, se reasigna en la app (Editar).
 -- Si cambias el primer mes de pago, edítalo después en la app (botón Editar).
 -- =====================================================================
 do $$
@@ -28,12 +29,12 @@ begin
     return;
   end if;
 
-  select user_id into v_diego from public.household_members
-    where household_id = v_hid and display_name = 'Diego' limit 1;
+  -- Diego = quien creó el hogar; Florencia = el otro miembro. No depende de los nombres.
+  select created_by into v_diego from public.households where id = v_hid;
   select user_id into v_flor from public.household_members
-    where household_id = v_hid and display_name = 'Florencia' limit 1;
+    where household_id = v_hid and user_id <> v_diego limit 1;
   if v_diego is null or v_flor is null then
-    raise exception 'Faltan los miembros Diego o Florencia con esos nombres exactos';
+    raise exception 'Hacen falta dos miembros en el hogar (tú y la otra cuenta)';
   end if;
 
   -- Partidas compartidas 50/50 (assigned_to null)
