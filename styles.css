@@ -244,3 +244,27 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 
 /* Selector de transferencia por gasto */
 .xfer-row select { width: auto; min-width: 84px; padding: 6px; font-size: 14px; }
+
+/* Tamaños más compactos (versión 2): texto ~25 % menos, botones ~50 % más bajos */
+html { font-size: 13px; }
+body { font-size: 14px; }
+.btn { min-height: 40px; padding: 8px 14px; font-size: 0.9rem; }
+.btn.big { min-height: 44px; font-size: 1rem; margin-bottom: 8px; }
+.btn.link { min-height: 36px; }
+input, select, textarea { min-height: 38px; font-size: 0.95rem; padding: 6px 8px; }
+.item { padding: 8px 10px; gap: 8px; margin-bottom: 6px; }
+.item-title { font-size: 0.95rem; }
+.item-sub { font-size: 0.8rem; }
+.item-amount { font-size: 0.95rem; }
+.big { font-size: 1.05rem; }
+.huge { font-size: 1.6rem; margin: 4px 0 8px; }
+h1 { font-size: 1.4rem; }
+h2 { font-size: 1.1rem; margin: 6px 0 8px; }
+h3 { font-size: 0.95rem; margin: 12px 0 6px; }
+.card { padding: 10px; margin-bottom: 8px; }
+main { padding: 10px 10px 90px; }
+.bottom-nav button { min-height: 48px; font-size: 0.75rem; }
+.tile-value { font-size: 12px; }
+.tile-label { font-size: 10px; }
+.welcome-box { padding: 10px; max-width: 360px; }
+.welcome-box h2 { font-size: 15px; }
