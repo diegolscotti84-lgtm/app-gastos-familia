@@ -34,6 +34,7 @@
     ticketItemId: null,
     ticketRead: null,
     welcomeShown: false,
+    geminiModels: null,
     transferPicks: [],
     ticketTargetId: null,
     viewMonth: null,
@@ -1184,9 +1185,49 @@
     $('gemini-key').value = '';
   }
 
-  // Llama a Gemini probando modelos en orden. Un 404 pasa al siguiente modelo.
+  // Pide a Google la lista de modelos de esta clave y elige uno de visión que sirva para generateContent.
+  function pickGeminiModels(key, cb) {
+    if (S.geminiModels) { cb(null, S.geminiModels); return; }
+    fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key))
+      .then(function (res) {
+        return res.text().then(function (body) {
+          if (!res.ok) {
+            var detail = '';
+            try { detail = JSON.parse(body).error.message; } catch (e) { detail = body.slice(0, 160); }
+            cb(new Error('No pude listar los modelos de Gemini (código ' + res.status + '): ' + detail));
+            return;
+          }
+          var list = (JSON.parse(body).models || []).filter(function (m) {
+            var methods = m.supportedGenerationMethods || [];
+            var name = String(m.name || '').replace('models/', '');
+            return methods.indexOf('generateContent') >= 0 && /gemini/.test(name) &&
+              /flash/.test(name) && !/lite|tts|image|embedding|live|audio/.test(name);
+          }).map(function (m) { return String(m.name).replace('models/', ''); });
+          // Los más nuevos primero (2.5 antes que 2.0, 2.0 antes que 1.5).
+          list.sort(function (a, b) {
+            var va = (a.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1];
+            var vb = (b.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1];
+            return parseFloat(vb) - parseFloat(va);
+          });
+          if (!list.length) { cb(new Error('Tu clave no tiene ningún modelo de Gemini con visión disponible.')); return; }
+          S.geminiModels = list;
+          cb(null, list);
+        });
+      }).catch(function (e) { cb(new Error('Sin conexión con Gemini: ' + errMsg(e))); });
+  }
+
+  // Llama a Gemini con el primer modelo de la lista que responda; si uno da 404, pasa al siguiente.
   function askGemini(key, b64, idx, cb) {
-    var model = GEMINI_MODELS[idx];
+    if (idx === 0 && !S.geminiModels) {
+      pickGeminiModels(key, function (err, list) {
+        if (err) { cb(err); return; }
+        askGemini(key, b64, 0, cb);
+      });
+      return;
+    }
+    var models = S.geminiModels || GEMINI_MODELS;
+    if (idx >= models.length) { cb(new Error('Ningún modelo de Gemini respondió. Prueba más tarde.')); return; }
+    var model = models[idx];
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model +
       ':generateContent?key=' + encodeURIComponent(key);
     fetch(url, {
@@ -1198,7 +1239,7 @@
       })
     }).then(function (res) {
       return res.text().then(function (body) {
-        if (res.status === 404 && idx + 1 < GEMINI_MODELS.length) {
+        if (res.status === 404 && idx + 1 < models.length) {
           return askGemini(key, b64, idx + 1, cb);
         }
         if (!res.ok) {
