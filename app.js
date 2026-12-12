@@ -2630,7 +2630,35 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '15';
+  var APP_VERSION = '16';
+
+  // ---------- modo de color: claro, oscuro o automático (sistema) ----------
+  function themePref() {
+    try { return localStorage.getItem('gf_theme') || 'auto'; } catch (e) { return 'auto'; }
+  }
+
+  function applyTheme() {
+    var pref = themePref();
+    var dark = pref === 'oscuro' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#1f4a86' : '#1f5fae');
+    var btns = document.querySelectorAll('[data-action="set-theme"]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('primary', btns[i].getAttribute('data-theme') === pref);
+    }
+  }
+
+  function setTheme(v) {
+    try { localStorage.setItem('gf_theme', v); } catch (e) { toast('No se pudo guardar el modo en este móvil', true); return; }
+    applyTheme();
+  }
+
+  if (window.matchMedia) {
+    var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    if (darkQuery.addEventListener) darkQuery.addEventListener('change', applyTheme);
+  }
+  applyTheme();
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
@@ -2794,6 +2822,7 @@
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
       case 'sheet-open': openSheet(); break;
+      case 'set-theme': setTheme(el.getAttribute('data-theme')); break;
       case 'sheet-close': $('sheet').classList.add('hidden'); break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
       case 'edit-shop':
