@@ -299,3 +299,5 @@ main { padding: 10px 10px 90px; }
 
 .house-na { background: #f2f2f2; color: #777; }
 .house-na .item-amount { color: #777; font-style: italic; }
+
+.cat-head { margin: 8px 0 2px; font-weight: bold; color: #555; font-size: 13px; }

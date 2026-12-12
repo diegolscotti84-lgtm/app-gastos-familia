@@ -319,6 +319,39 @@
       '</button>';
   }
 
+  // Bloques de Gastos: 70/30 juntos, 50/50 juntos, 100 % pareja y 100 % yo. Dentro, agrupados por categoría.
+  var EXP_BLOCKS = ['b70', 'b50', 'bpartner', 'bme'];
+  function expenseBlock(e) {
+    if (e.split_pct === 50) return 'b50';
+    if (e.split_pct === 100) return e.split_member === meId() ? 'bme' : 'bpartner';
+    return 'b70';
+  }
+  function expenseBlockTitle(k) {
+    if (k === 'b50') return 'Reparto 50 / 50';
+    if (k === 'bpartner') return '100 % ' + partnerName();
+    if (k === 'bme') return '100 % ' + memberName(meId());
+    return 'Reparto 70 / 30';
+  }
+  function expenseCat(e) { return e.category || 'Sin categoría'; }
+
+  function expenseBlocksHtml(list) {
+    var html = '';
+    EXP_BLOCKS.forEach(function (k) {
+      var inBlock = list.filter(function (e) { return expenseBlock(e) === k; });
+      if (!inBlock.length) return;
+      html += '<h3>' + esc(expenseBlockTitle(k)) + ' · ' + GF.formatCents(sumCents(inBlock)) + '</h3>';
+      var cats = [];
+      inBlock.forEach(function (e) { if (cats.indexOf(expenseCat(e)) < 0) cats.push(expenseCat(e)); });
+      cats.sort(function (x, y) { return x.localeCompare(y, 'es'); });
+      cats.forEach(function (c) {
+        var items = inBlock.filter(function (e) { return expenseCat(e) === c; });
+        html += '<p class="cat-head">' + esc(c) + ' · ' + GF.formatCents(sumCents(items)) + '</p>';
+        html += items.map(expenseItemHtml).join('');
+      });
+    });
+    return html;
+  }
+
   function renderGastos() {
     renderCuenta();
     var list = filteredExpenses();
@@ -328,7 +361,7 @@
       $('list-expenses').innerHTML = '<p class="empty">No hay gastos con este filtro.</p>';
       return;
     }
-    $('list-expenses').innerHTML = list.map(expenseItemHtml).join('');
+    $('list-expenses').innerHTML = expenseBlocksHtml(list);
   }
 
   function renderResumen() {
@@ -1886,13 +1919,17 @@
       return { title: 'Casa y niños · ' + monthLabel(month), head: head, rows: rows };
     }
     if (tab === 'gastos' || tab === 'resumen' || tab === 'saldo') {
-      var gh = ['Fecha', 'Descripción', 'Categoría', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
-      var gr = filteredExpenses().map(function (e) {
-        return sheetCell(fmtDate(e.expense_date)) + sheetCell(e.description) + sheetCell(e.category) +
+      var gh = ['Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
+      var gsorted = filteredExpenses().slice().sort(function (x, y) {
+        return EXP_BLOCKS.indexOf(expenseBlock(x)) - EXP_BLOCKS.indexOf(expenseBlock(y)) ||
+          expenseCat(x).localeCompare(expenseCat(y), 'es') || (x.expense_date < y.expense_date ? -1 : 1);
+      });
+      var gr = gsorted.map(function (e) {
+        return sheetCell(expenseBlockTitle(expenseBlock(e))) + sheetCell(expenseCat(e)) + sheetCell(fmtDate(e.expense_date)) + sheetCell(e.description) +
           sheetCell(childName(e.child_id)) + sheetCell(GF.formatCents(e.amount_cents), 'num') +
           sheetCell(memberName(e.paid_by)) + sheetCell(splitText(e));
       });
-      return { title: 'Gastos (con los filtros actuales)', head: gh, rows: gr };
+      return { title: 'Gastos por bloque y categoría (filtros actuales)', head: gh, rows: gr };
     }
     if (tab === 'listas') {
       var lh = ['Tipo', 'Producto', 'Categoría / para', 'Estado', 'Fecha'];
@@ -2429,7 +2466,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '13';
+  var APP_VERSION = '14';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
