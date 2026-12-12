@@ -2638,7 +2638,8 @@
     var pct = totalMes ? Math.round(paidC * 100 / totalMes) : 0;
     var nombre = memberName(a);
 
-    var html = '<div class="wel-head"><div class="wel-sub">Hola ' + esc(nombre) + '</div>' +
+    var html = '<div class="wel-logo"><img src="icons/loader.gif" alt="" width="160" height="160"></div>' +
+      '<div class="wel-head"><div class="wel-sub">Hola ' + esc(nombre) + '</div>' +
       '<h2>Resumen de ' + esc(monthLabel(month)) + '</h2></div>' +
       '<div class="wel-card wel-hero"><div class="wel-label">Deuda pendiente total</div>' +
       '<div class="wel-big">' + GF.formatCents(debtRem) + '</div>' +
@@ -2660,7 +2661,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '17';
+  var APP_VERSION = '18';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2689,6 +2690,14 @@
     if (darkQuery.addEventListener) darkQuery.addEventListener('change', applyTheme);
   }
   applyTheme();
+
+  // Pantalla de carga: logo estático, y el GIF animado si carga; se oculta a los 1,5 s como máximo.
+  (function () {
+    var gif = new Image();
+    gif.onload = function () { var im = document.getElementById('splash-img'); if (im) im.src = 'icons/loader.gif'; };
+    gif.src = 'icons/loader.gif';
+    setTimeout(function () { var sp = document.getElementById('splash'); if (sp) sp.classList.add('hidden'); }, 1500);
+  })();
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.

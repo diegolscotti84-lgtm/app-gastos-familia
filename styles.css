@@ -369,3 +369,9 @@ main { padding: 10px 10px 90px; }
 .wel-kpis .wel-card { margin-bottom: 0; background: var(--tile); }
 .wel-kpis .wel-big { font-size: 26px; color: var(--brand); }
 [data-theme="dark"] .wel-kpis .wel-big { color: var(--ink); }
+
+/* Pantalla de carga y logo de bienvenida */
+.splash { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 80; }
+.splash img { width: 200px; height: 200px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+.wel-logo { text-align: center; margin: 2px 0 6px; }
+.wel-logo img { width: 160px; height: 160px; border-radius: 24px; display: inline-block; }
