@@ -213,3 +213,7 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 .form.compact label { font-size: 13px; gap: 2px; }
 .form.compact input, .form.compact select { padding: 6px 8px; font-size: 14px; }
 .form.compact .btn { padding: 8px 10px; font-size: 14px; }
+
+/* Selector de mes en Casa y Deudas */
+.month-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+.month-nav .btn { padding: 6px 8px; font-size: 14px; }

@@ -32,6 +32,7 @@
     houseSchedule: [],
     houseEditId: null,
     ticketItemId: null,
+    viewMonth: null,
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -459,7 +460,7 @@
     var a = meId();
     var p = partnerRow();
     var b = p ? p.user_id : null;
-    var month = budgetMonth();
+    var month = viewMonth();
     var totalRem = 0, myRem = 0, partnerRem = 0, monthDue = 0;
     var html = '';
 
@@ -479,7 +480,7 @@
       partnerRem += rem - mine;
     });
 
-    html += '<div class="card"><p class="big">Pendiente total: ' + GF.formatCents(totalRem) + '</p>' +
+    html += '<div class="card">' + monthNavHtml(month) + '<p class="big">Pendiente total: ' + GF.formatCents(totalRem) + '</p>' +
       '<p>Cuotas de este mes (' + esc(monthLabel(month)) + '): <b>' + GF.formatCents(monthDue) + '</b></p>' +
       '<p>Tú debes: <b>' + GF.formatCents(myRem) + '</b>' +
       (p ? ' · ' + esc(partnerName()) + ' debe: <b>' + GF.formatCents(partnerRem) + '</b>' : '') + '</p></div>';
@@ -1084,6 +1085,27 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // Mes que se está viendo en Casa y Deudas (por defecto, el de presupuesto).
+  function viewMonth() {
+    return S.viewMonth || budgetMonth();
+  }
+
+  function shiftMonth(ym, delta) {
+    var idx = monthIndex(ym) + delta;
+    var y = Math.floor(idx / 12);
+    var m = idx % 12 + 1;
+    return y + '-' + pad(m);
+  }
+
+  function monthNavHtml(month) {
+    return '<div class="month-nav">' +
+      '<button type="button" class="btn" data-action="month-prev">‹ Anterior</button>' +
+      '<b>' + esc(monthLabel(month)) + '</b>' +
+      '<button type="button" class="btn" data-action="month-next">Siguiente ›</button>' +
+      '</div>' +
+      '<div class="item-actions"><button type="button" class="btn" data-action="month-today">Ver mes de presupuesto</button></div>';
+  }
+
   function houseUnset() {
     return S.houseItems.filter(function (it) {
       if (it.frequency === 'fraccionado') {
@@ -1094,7 +1116,7 @@
   }
 
   function renderCasa() {
-    var month = budgetMonth();
+    var month = viewMonth();
     var entries = houseEntries(month);
     // Pendientes arriba; los pagados bajan.
     entries.sort(function (x, y) {
@@ -1107,7 +1129,7 @@
       var pay = housePaymentOf(en.item.id, month);
       if (pay) paid += pay.amount_cents; else pending += en.amount;
     });
-    var html = '<div class="card"><h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
+    var html = '<div class="card">' + monthNavHtml(month) + '<h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
       '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' +
       '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
@@ -1150,6 +1172,18 @@
             '</form>';
         }
       });
+    });
+
+    var extras = S.movements.filter(function (x) {
+      return x.kind === 'salida' && !x.house_item_id && x.movement_date.slice(0, 7) === month;
+    });
+    html += '<h3>Extraordinarios</h3>';
+    if (!extras.length) html += '<p class="empty">No hay gastos extraordinarios este mes.</p>';
+    extras.forEach(function (x) {
+      html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(x.description) + '</div>' +
+        '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + esc(payerName(x.member_id)) +
+        (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
+        '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div></div>';
     });
 
     var unset = houseUnset();
@@ -1819,6 +1853,18 @@
         renderCasa();
         break;
       case 'undo-house': undoHousePayment(id); break;
+      case 'month-prev':
+        S.viewMonth = shiftMonth(viewMonth(), -1);
+        renderTab();
+        break;
+      case 'month-next':
+        S.viewMonth = shiftMonth(viewMonth(), 1);
+        renderTab();
+        break;
+      case 'month-today':
+        S.viewMonth = null;
+        renderTab();
+        break;
       case 'add-ticket':
         S.ticketItemId = S.ticketItemId === id ? null : id;
         renderCasa();
