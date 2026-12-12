@@ -1395,7 +1395,7 @@
       '<button type="button" class="btn primary block" data-action="add-shop" data-kind="compra">Añadir a la compra</button></div>';
     if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
     compra.forEach(function (x) {
-      html += '<div class="item' + (x.done ? ' house-paid' : '') + '"><div class="item-main">' +
+      html += '<div class="item list-row' + (x.done ? ' house-paid' : '') + '"><div class="item-main">' +
         '<div class="item-title' + (x.done ? '' : '') + '">' + esc(x.name) + '</div>' +
         (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') +
         '</div>' +
@@ -1412,7 +1412,7 @@
     if (!extras.length) html += '<p class="empty">No hay extras pendientes.</p>';
     extras.forEach(function (x) {
       var who = forName(x);
-      html += '<div class="item' + (x.done ? ' house-paid' : ' house-pending') + '"><div class="item-main">' +
+      html += '<div class="item list-row' + (x.done ? ' house-paid' : ' house-pending') + '"><div class="item-main">' +
         '<div class="item-title">' + esc(x.name) + '</div>' +
         '<div class="item-sub">Para ' + esc(who) + (x.done ? ' · comprado el ' + fmtDate(x.done_on) : '') + '</div>' +
         '</div>' +

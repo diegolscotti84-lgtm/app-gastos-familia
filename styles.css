@@ -217,3 +217,9 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 /* Selector de mes en Casa y Deudas */
 .month-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
 .month-nav .btn { padding: 6px 8px; font-size: 14px; }
+
+/* Listas: el nombre ocupa toda la fila y los botones son pequeños */
+.list-row { align-items: center; gap: 8px; }
+.list-row .item-main { flex: 1 1 auto; min-width: 0; }
+.list-row .item-title { white-space: normal; overflow-wrap: anywhere; font-size: 16px; }
+.list-row .btn { flex: 0 0 auto; padding: 6px 8px; font-size: 13px; }
