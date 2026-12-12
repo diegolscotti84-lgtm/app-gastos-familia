@@ -228,3 +228,16 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .topbar h1 { flex: 1 1 auto; min-width: 0; }
 .topbar .btn.small { flex: 0 0 auto; padding: 6px 10px; font-size: 13px; background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.35); }
+
+/* Pantalla de bienvenida (resumen) */
+.welcome { position: fixed; inset: 0; background: rgba(20,24,40,.55); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 12px; }
+.welcome.hidden { display: none; }
+.welcome-box { background: #fff; border-radius: 14px; padding: 14px; width: 100%; max-width: 420px; }
+.welcome-box h2 { margin: 0 0 10px; font-size: 18px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.tiles:has(> :nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
+.tile { border-radius: 10px; padding: 8px 6px; text-align: center; background: #f2f4f8; }
+.tile-value { font-weight: 700; font-size: 14px; line-height: 1.2; }
+.tile-label { font-size: 11px; color: #5b6275; margin-top: 2px; }
+.tile.ok { background: #e8f7ec; }
+.tile.warn { background: #fff4e5; }

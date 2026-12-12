@@ -33,6 +33,7 @@
     houseEditId: null,
     ticketItemId: null,
     ticketRead: null,
+    welcomeShown: false,
     viewMonth: null,
     tab: 'gastos',
     editingId: null,
@@ -233,6 +234,10 @@
       if (!hasHousehold) { showView('setup'); return; }
       showView('main');
       renderAll();
+      if (!S.welcomeShown) {
+        S.welcomeShown = true;
+        renderWelcome();
+      }
     }).catch(function (e) {
       $('loading-text').textContent = errMsg(e);
       showView('loading');
@@ -1948,6 +1953,40 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // ---------- pantalla de bienvenida: resumen de un vistazo ----------
+  function tile(label, value, cls) {
+    return '<div class="tile ' + (cls || '') + '"><div class="tile-value">' + value +
+      '</div><div class="tile-label">' + esc(label) + '</div></div>';
+  }
+
+  function renderWelcome() {
+    var month = budgetMonth();
+    var entries = houseEntries(month);
+    var paidN = 0, pendN = 0, paidC = 0, pendC = 0;
+    entries.forEach(function (en) {
+      var pay = housePaymentOf(en.item.id, month);
+      var ticketsSum = en.item.tickets ? ticketsOf(en.item.id, month).reduce(function (t, x) { return t + x.amount_cents; }, 0) : 0;
+      if (pay || (en.item.tickets && ticketsSum >= en.amount)) { paidN++; paidC += en.item.tickets ? ticketsSum : en.amount; }
+      else { pendN++; pendC += en.item.tickets ? Math.max(0, en.amount - ticketsSum) : en.amount; }
+    });
+    var comprar = S.shoppingItems.filter(function (x) { return x.kind === 'compra' && !x.done; }).length;
+    var comprados = S.shoppingItems.filter(function (x) { return x.kind === 'compra' && x.done; }).length;
+    var extrasPend = S.shoppingItems.filter(function (x) { return x.kind === 'extra' && !x.done; }).length;
+    var html = '<h2>Resumen · ' + esc(monthLabel(month)) + '</h2>' +
+      '<div class="tiles">' +
+      tile('Pagado', GF.formatCents(paidC) + ' · ' + paidN, 'ok') +
+      tile('Pendiente', GF.formatCents(pendC) + ' · ' + pendN, 'warn') +
+      '</div>' +
+      '<div class="tiles">' +
+      tile('Por comprar', String(comprar), comprar ? 'warn' : 'ok') +
+      tile('Ya comprados', String(comprados), 'ok') +
+      tile('Extras pendientes', String(extrasPend), extrasPend ? 'warn' : 'ok') +
+      '</div>' +
+      '<button type="button" class="btn primary block big" data-action="close-welcome">Entrar</button>';
+    $('welcome-content').innerHTML = html;
+    $('welcome').classList.remove('hidden');
+  }
+
   // Borra la caché de la app y el service worker, y recarga la última versión.
   // No toca la sesión de Supabase (localStorage) ni las cookies, ni los datos (están en Supabase).
   function refreshApp() {
@@ -2098,6 +2137,7 @@
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;
       case 'refresh-app': refreshApp(); break;
+      case 'close-welcome': $('welcome').classList.add('hidden'); break;
       default: break;
     }
   }
