@@ -32,6 +32,7 @@
     houseSchedule: [],
     houseEditId: null,
     ticketItemId: null,
+    ticketRead: null,
     viewMonth: null,
     tab: 'gastos',
     editingId: null,
@@ -1085,6 +1086,157 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // ---------- lectura de tickets con Gemini ----------
+  var GEMINI_KEY = 'gf_gemini_key';
+  var GEMINI_MODEL = 'gemini-2.5-flash';
+  var TICKET_PROMPT = 'Eres un lector de tickets de compra de España. Devuelve SOLO JSON con: ' +
+    'store (nombre del comercio), date (YYYY-MM-DD), total_eur (total pagado, número con punto decimal), ' +
+    'card_last4 (últimos 4 dígitos de la tarjeta si aparecen, si no null), ' +
+    'lines (lista de {name, qty, price_eur}). Si no ves un dato, pon null.';
+
+  function geminiKey() {
+    try { return localStorage.getItem(GEMINI_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  function saveGeminiKey(form) {
+    var k = $('gemini-key').value.trim();
+    try {
+      if (k) localStorage.setItem(GEMINI_KEY, k); else localStorage.removeItem(GEMINI_KEY);
+    } catch (e) { toast('No se pudo guardar la clave en este móvil', true); return; }
+    toast(k ? 'Clave guardada en este móvil' : 'Clave borrada');
+    $('gemini-key').value = '';
+  }
+
+  // Reduce la foto para que pese poco y devuelve la parte base64 en JPEG.
+  function imageToBase64(file, cb) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var max = 1280;
+        var scale = Math.min(1, max / Math.max(img.width, img.height));
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        cb(null, canvas.toDataURL('image/jpeg', 0.8).split(',')[1]);
+      };
+      img.onerror = function () { cb(new Error('No se pudo abrir la foto')); };
+      img.src = reader.result;
+    };
+    reader.onerror = function () { cb(new Error('No se pudo leer la foto')); };
+    reader.readAsDataURL(file);
+  }
+
+  function readTicketFile(file) {
+    var key = geminiKey();
+    if (!key) { toast('Pon tu clave de Gemini en Ajustes', true); return; }
+    S.ticketRead = { status: 'loading' };
+    renderCasa();
+    imageToBase64(file, function (err, b64) {
+      if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL +
+        ':generateContent?key=' + encodeURIComponent(key);
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: TICKET_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
+          generationConfig: { responseMimeType: 'application/json' }
+        })
+      }).then(function (res) {
+        if (!res.ok) throw new Error('Gemini respondió con error ' + res.status + '. Revisa la clave.');
+        return res.json();
+      }).then(function (json) {
+        var text = json.candidates[0].content.parts[0].text;
+        var data = JSON.parse(text.replace(/^```json\s*|```$/g, '').trim());
+        S.ticketRead = { status: 'ok', data: data };
+        renderCasa();
+      }).catch(function (e) {
+        S.ticketRead = { status: 'error', message: errMsg(e) };
+        renderCasa();
+      });
+    });
+  }
+
+  // Tarjeta por sus últimos 4 dígitos.
+  function cardInfo(last4) {
+    if (last4 === '1039') return { payer: meId(), method: 'Tarjeta ING 1039' };
+    if (last4 === '3939') return { payer: '', method: 'Tarjeta Florencia 3939' };
+    if (last4 === '9086') return { payer: '', method: 'Tarjeta Diego 9086' };
+    return { payer: '', method: last4 ? 'Tarjeta ' + last4 : 'Tarjeta' };
+  }
+
+  function ticketConfirmHtml() {
+    var r = S.ticketRead;
+    if (!r) return '';
+    if (r.status === 'loading') return '<div class="card"><p>Leyendo el ticket…</p></div>';
+    if (r.status === 'error') return '<div class="card"><p>' + esc(r.message) + '</p>' +
+      '<button type="button" class="btn block" data-action="close-ticket">Cerrar</button></div>';
+    var d = r.data || {};
+    var card = cardInfo(d.card_last4 ? String(d.card_last4) : '');
+    var store = String(d.store || '');
+    var isSuper = /lidl|mercadona|carrefour|aldi|dia|supermerc/i.test(store);
+    var amount = typeof d.total_eur === 'number' ? GF.centsToInput(Math.round(d.total_eur * 100)) : '';
+    var me = meId();
+    var p = partnerRow();
+    return '<form id="ticket-confirm-form" class="card form compact">' +
+      '<h2>Revisa el ticket</h2>' +
+      '<label>Comercio<input name="tcstore" value="' + esc(store) + '"></label>' +
+      '<label>Fecha<input name="tcdate" type="date" value="' + esc(d.date || todayIso()) + '" required></label>' +
+      '<label>Importe (€)<input name="tcamount" inputmode="decimal" value="' + esc(amount) + '" required></label>' +
+      '<label>Quién pagó<select name="tcpaidby">' + payerOptions(card.payer || null) + '</select></label>' +
+      '<label>Cómo<select name="tcmethod">' + methodOptions(card.method) + '</select></label>' +
+      '<label><input type="checkbox" name="tcsuper"' + (isSuper ? ' checked' : '') + '> Es supermercado (suma a los 750 €)</label>' +
+      '<label>Si no es supermercado, reparto<select name="tcsplit">' +
+      '<option value="50|">50 / 50</option>' +
+      '<option value="70|' + esc(me) + '">70 % yo / 30 % pareja</option>' +
+      (p ? '<option value="30|' + esc(me) + '">30 % yo / 70 % pareja</option>' : '') +
+      '</select></label>' +
+      '<p class="muted">Líneas leídas: ' + ((d.lines || []).length) + '. Revisa el importe antes de guardar.</p>' +
+      '<button type="submit" class="btn primary block">Guardar gasto</button>' +
+      '<button type="button" class="btn block" data-action="close-ticket">Cancelar</button>' +
+      '</form>';
+  }
+
+  function saveTicketRead(form) {
+    var cents = GF.parseEuros(form.elements.tcamount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.tcdate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var supermarket = form.elements.tcsuper.checked;
+    var item = null;
+    if (supermarket) {
+      S.houseItems.forEach(function (x) { if (x.tickets) item = x; });
+      if (!item) { toast('No encuentro el gasto Supermercado en Casa', true); return; }
+    }
+    var parts = form.elements.tcsplit.value.split('|');
+    var payload = {
+      household_id: S.householdId,
+      kind: 'salida',
+      amount_cents: cents,
+      movement_date: date,
+      member_id: form.elements.tcpaidby.value || null,
+      description: form.elements.tcstore.value.trim() || (supermarket ? 'Supermercado' : 'Ticket'),
+      category: supermarket ? 'Alimentación' : 'Otros',
+      split_pct: supermarket ? item.split_pct : parseInt(parts[0], 10),
+      split_member: supermarket ? item.split_member : (parts[1] || null),
+      payment_method: form.elements.tcmethod.value || null,
+      house_item_id: supermarket ? item.id : null,
+      created_by: meId()
+    };
+    setBusy(form, true);
+    sb.from('account_movements').insert(payload).then(function (r) {
+      if (r.error) throw r.error;
+      S.ticketRead = null;
+      toast('Gasto guardado');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('casa');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
   // Mes que se está viendo en Casa y Deudas (por defecto, el de presupuesto).
   function viewMonth() {
     return S.viewMonth || budgetMonth();
@@ -1132,6 +1284,7 @@
     var html = '<div class="card">' + monthNavHtml(month) + '<h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
       '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' +
+      '<button type="button" class="btn primary block" data-action="read-ticket">Leer ticket con la cámara</button>' +
       '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
 
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
@@ -1198,6 +1351,7 @@
     }
 
     if (S.houseEditId) html += houseFormHtml(S.houseEditId);
+    html = ticketConfirmHtml() + html;
     $('casa-content').innerHTML = html;
   }
 
@@ -1886,6 +2040,11 @@
         S.viewMonth = null;
         renderTab();
         break;
+      case 'read-ticket': $('ticket-file').click(); break;
+      case 'close-ticket':
+        S.ticketRead = null;
+        renderCasa();
+        break;
       case 'add-ticket':
         S.ticketItemId = S.ticketItemId === id ? null : id;
         renderCasa();
@@ -1935,6 +2094,8 @@
       case 'house-pay-form': saveHousePayment(f); break;
       case 'house-item-form': saveHouseItem(f); break;
       case 'ticket-form': saveTicket(f); break;
+      case 'ticket-confirm-form': saveTicketRead(f); break;
+      case 'gemini-form': saveGeminiKey(f); break;
       case 'extra-buy-form': saveExtraBuy(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
@@ -1945,6 +2106,12 @@
   }
 
   function onChange(ev) {
+    if (ev.target.id === 'ticket-file') {
+      var file = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (file) readTicketFile(file);
+      return;
+    }
     if (ev.target.name === 'xpaidby') {
       var wrap = document.getElementById('xsplit-wrap');
       if (wrap) wrap.style.display = ev.target.value ? '' : 'none';
