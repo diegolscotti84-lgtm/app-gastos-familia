@@ -1164,7 +1164,8 @@
 
   // ---------- lectura de tickets con Gemini ----------
   var GEMINI_KEY = 'gf_gemini_key';
-  var GEMINI_MODEL = 'gemini-2.5-flash';
+  // Modelos de visión a probar en orden: si uno no existe (404), se prueba el siguiente.
+  var GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
   var TICKET_PROMPT = 'Eres un lector de tickets de compra de España. Devuelve SOLO JSON con: ' +
     'store (nombre del comercio), date (YYYY-MM-DD), total_eur (total pagado, número con punto decimal), ' +
     'card_last4 (últimos 4 dígitos de la tarjeta si aparecen, si no null), ' +
@@ -1181,6 +1182,42 @@
     } catch (e) { toast('No se pudo guardar la clave en este móvil', true); return; }
     toast(k ? 'Clave guardada en este móvil' : 'Clave borrada');
     $('gemini-key').value = '';
+  }
+
+  // Llama a Gemini probando modelos en orden. Un 404 pasa al siguiente modelo.
+  function askGemini(key, b64, idx, cb) {
+    var model = GEMINI_MODELS[idx];
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model +
+      ':generateContent?key=' + encodeURIComponent(key);
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: TICKET_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
+        generationConfig: { responseMimeType: 'application/json' }
+      })
+    }).then(function (res) {
+      return res.text().then(function (body) {
+        if (res.status === 404 && idx + 1 < GEMINI_MODELS.length) {
+          return askGemini(key, b64, idx + 1, cb);
+        }
+        if (!res.ok) {
+          var detail = '';
+          try { detail = JSON.parse(body).error.message; } catch (e) { detail = body.slice(0, 160); }
+          cb(new Error('Gemini (modelo ' + model + ') respondió error ' + res.status + ': ' + detail));
+          return;
+        }
+        try {
+          var json = JSON.parse(body);
+          var text = json.candidates[0].content.parts[0].text;
+          cb(null, JSON.parse(text.replace(/^```json\s*|```$/g, '').trim()));
+        } catch (e) {
+          cb(new Error('No pude leer la respuesta de Gemini (modelo ' + model + ')'));
+        }
+      });
+    }).catch(function (e) {
+      cb(new Error('Sin conexión con Gemini: ' + errMsg(e)));
+    });
   }
 
   // Reduce la foto para que pese poco y devuelve la parte base64 en JPEG.
@@ -1213,25 +1250,9 @@
     renderCasa();
     imageToBase64(file, function (err, b64) {
       if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
-      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL +
-        ':generateContent?key=' + encodeURIComponent(key);
-      fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: TICKET_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
-          generationConfig: { responseMimeType: 'application/json' }
-        })
-      }).then(function (res) {
-        if (!res.ok) throw new Error('Gemini respondió con error ' + res.status + '. Revisa la clave.');
-        return res.json();
-      }).then(function (json) {
-        var text = json.candidates[0].content.parts[0].text;
-        var data = JSON.parse(text.replace(/^```json\s*|```$/g, '').trim());
+      askGemini(key, b64, 0, function (err, data) {
+        if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
         S.ticketRead = { status: 'ok', data: data, file: file, fromSuper: fromSuper };
-        renderCasa();
-      }).catch(function (e) {
-        S.ticketRead = { status: 'error', message: errMsg(e) };
         renderCasa();
       });
     });
