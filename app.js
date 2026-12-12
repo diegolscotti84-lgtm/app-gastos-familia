@@ -1237,6 +1237,60 @@
     });
   }
 
+  // Cámara en la propia app (getUserMedia): vista previa y botón de disparo.
+  var camStream = null;
+
+  function closeCamera() {
+    if (camStream) {
+      camStream.getTracks().forEach(function (t) { t.stop(); });
+      camStream = null;
+    }
+    var box = document.getElementById('camera-box');
+    if (box) box.parentNode.removeChild(box);
+  }
+
+  function openCamera() {
+    if (!geminiKey()) { toast('Pon tu clave de Gemini en Ajustes', true); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('Este navegador no permite la cámara. Usa "Elegir foto de la galería".', true);
+      return;
+    }
+    closeCamera();
+    var box = document.createElement('div');
+    box.id = 'camera-box';
+    box.className = 'camera-box';
+    box.innerHTML = '<video id="camera-video" autoplay playsinline muted></video>' +
+      '<div class="camera-actions"><button type="button" class="btn primary" id="camera-shot">Disparar</button>' +
+      '<button type="button" class="btn" id="camera-cancel">Cancelar</button></div>';
+    document.body.appendChild(box);
+    document.getElementById('camera-cancel').onclick = closeCamera;
+    document.getElementById('camera-shot').onclick = takeShot;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .then(function (stream) {
+        camStream = stream;
+        document.getElementById('camera-video').srcObject = stream;
+      })
+      .catch(function () {
+        closeCamera();
+        toast('No se pudo abrir la cámara. Revisa el permiso, o usa "Elegir foto de la galería".', true);
+      });
+  }
+
+  function takeShot() {
+    var video = document.getElementById('camera-video');
+    if (!video || !video.videoWidth) { toast('Espera un segundo a que se vea la imagen', true); return; }
+    var canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(function (blob) {
+      closeCamera();
+      if (!blob) { toast('No se pudo hacer la foto', true); return; }
+      blob.name = 'ticket-' + Date.now() + '.jpg';
+      readTicketFile(blob);
+    }, 'image/jpeg', 0.9);
+  }
+
   // Tarjeta por sus últimos 4 dígitos.
   function cardInfo(last4) {
     if (last4 === '1039') return { payer: meId(), method: 'Tarjeta Diego' };
@@ -2192,11 +2246,11 @@
         S.viewMonth = null;
         renderTab();
         break;
-      case 'read-ticket': $('ticket-cam').click(); break;
+      case 'read-ticket': openCamera(); break;
       case 'read-ticket-gallery': $('ticket-file').click(); break;
       case 'scan-ticket':
         S.ticketTargetId = id;
-        $('ticket-cam').click();
+        openCamera();
         break;
       case 'scan-ticket-gallery':
         S.ticketTargetId = id;

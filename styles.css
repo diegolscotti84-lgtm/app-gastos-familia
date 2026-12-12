@@ -268,3 +268,9 @@ main { padding: 10px 10px 90px; }
 .tile-label { font-size: 10px; }
 .welcome-box { padding: 10px; max-width: 360px; }
 .welcome-box h2 { font-size: 15px; }
+
+/* Cámara en la app */
+.camera-box { position: fixed; inset: 0; background: #000; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 12px; }
+.camera-box video { width: 100%; max-height: 70vh; object-fit: contain; background: #000; border-radius: 10px; }
+.camera-actions { display: flex; gap: 10px; width: 100%; max-width: 420px; }
+.camera-actions .btn { flex: 1 1 0; }
