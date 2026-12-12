@@ -31,6 +31,7 @@
     shopBuyId: null,
     houseSchedule: [],
     houseEditId: null,
+    ticketItemId: null,
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -993,6 +994,96 @@
     return out;
   }
 
+  // Tickets de un gasto con seguimiento (supermercado) en un mes.
+  function ticketsOf(itemId, month) {
+    return S.movements.filter(function (x) {
+      return x.house_item_id === itemId && x.movement_date.slice(0, 7) === month;
+    });
+  }
+
+  // Parte que lleva uid en un movimiento (en céntimos de porcentaje).
+  function partPct(x, uid) {
+    if (x.split_pct === 50) return 50;
+    return x.split_member === uid ? x.split_pct : 100 - x.split_pct;
+  }
+
+  function ticketBlockHtml(it, month) {
+    var list = ticketsOf(it.id, month);
+    var spent = 0, mine = 0, pt = 0;
+    var p = partnerRow();
+    var a = meId();
+    var b = p ? p.user_id : null;
+    list.forEach(function (x) {
+      spent += x.amount_cents;
+      mine += Math.round(x.amount_cents * partPct(x, a) / 100);
+    });
+    pt = spent - mine;
+    var target = it.amount_cents;
+    var myTarget = Math.round(target * partPct({ split_pct: it.split_pct, split_member: it.split_member }, a) / 100);
+    var partnerTarget = target - myTarget;
+    var left = target - spent;
+    var html = '<div class="item ' + (left > 0 ? 'house-pending' : 'house-paid') + '"><div class="item-main">' +
+      '<div class="item-title">' + esc(it.name) + '</div>' +
+      '<div class="item-sub">Presupuesto ' + GF.formatCents(target) + ' · gastado <b>' + GF.formatCents(spent) + '</b> · ' +
+      (left >= 0 ? 'quedan <b>' + GF.formatCents(left) + '</b>' : '<b>te pasaste ' + GF.formatCents(-left) + '</b>') + '</div>' +
+      '<div class="item-sub">' + esc(memberName(a)) + ': gastado ' + GF.formatCents(mine) + ' de ' +
+      GF.formatCents(myTarget) + ' · ' + (b ? esc(memberName(b)) + ': gastado ' + GF.formatCents(pt) + ' de ' + GF.formatCents(partnerTarget) : '') +
+      '</div></div></div>';
+    html += '<div class="item-actions"><button type="button" class="btn primary" data-action="add-ticket" data-id="' +
+      esc(it.id) + '">' + (S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto') + '</button></div>';
+    if (S.ticketItemId === it.id) {
+      html += '<form id="ticket-form" class="card form compact">' +
+        '<input type="hidden" name="tid" value="' + esc(it.id) + '">' +
+        '<label>Importe (€)<input name="tamount" inputmode="decimal" required placeholder="0,00"></label>' +
+        '<label>Fecha<input name="tdate" type="date" required value="' + todayIso() + '"></label>' +
+        '<label>Quién pagó<select name="tpaidby">' + payerOptions(null) + '</select></label>' +
+        '<label>Cómo<select name="tmethod">' + methodOptions(null) + '</select></label>' +
+        '<label>Nota (opcional)<input name="tdesc" maxlength="80" placeholder="Ej: ticket 12 de diciembre"></label>' +
+        '<button type="submit" class="btn primary block">Guardar gasto</button>' +
+        '</form>';
+    }
+    list.forEach(function (x) {
+      html += '<div class="item"><div class="item-main"><div class="item-sub">' + fmtDate(x.movement_date) + ' · ' +
+        esc(payerName(x.member_id)) + (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
+        '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
+        '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button></div>';
+    });
+    return html;
+  }
+
+  function saveTicket(form) {
+    var cents = GF.parseEuros(form.elements.tamount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.tdate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var item = null;
+    S.houseItems.forEach(function (x) { if (x.id === form.elements.tid.value) item = x; });
+    if (!item) return;
+    setBusy(form, true);
+    sb.from('account_movements').insert({
+      household_id: S.householdId,
+      kind: 'salida',
+      amount_cents: cents,
+      movement_date: date,
+      member_id: form.elements.tpaidby.value || null,
+      description: form.elements.tdesc.value.trim() || item.name,
+      category: 'Alimentación',
+      split_pct: item.split_pct,
+      split_member: item.split_member,
+      payment_method: form.elements.tmethod.value || null,
+      house_item_id: item.id,
+      created_by: meId()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      S.ticketItemId = null;
+      toast('Gasto añadido');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('casa');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
   function houseUnset() {
     return S.houseItems.filter(function (it) {
       if (it.frequency === 'fraccionado') {
@@ -1007,7 +1098,7 @@
     var entries = houseEntries(month);
     // Pendientes arriba; los pagados bajan.
     entries.sort(function (x, y) {
-      var px = housePaymentOf(x.item.id, month) ? 1 : 0;
+      var px = (x.item.tickets || housePaymentOf(x.item.id, month)) ? 1 : 0;
       var py = housePaymentOf(y.item.id, month) ? 1 : 0;
       return px - py;
     });
@@ -1027,6 +1118,10 @@
       if (!list.length) html += '<p class="empty">Nada este mes.</p>';
       list.forEach(function (en) {
         var it = en.item;
+        if (it.tickets) {
+          html += ticketBlockHtml(it, month);
+          return;
+        }
         var pay = housePaymentOf(it.id, month);
         html += '<div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
@@ -1724,6 +1819,10 @@
         renderCasa();
         break;
       case 'undo-house': undoHousePayment(id); break;
+      case 'add-ticket':
+        S.ticketItemId = S.ticketItemId === id ? null : id;
+        renderCasa();
+        break;
       case 'new-house':
         S.houseEditId = 'new';
         renderCasa();
@@ -1768,6 +1867,7 @@
       case 'movement-form': saveMovement(f); break;
       case 'house-pay-form': saveHousePayment(f); break;
       case 'house-item-form': saveHouseItem(f); break;
+      case 'ticket-form': saveTicket(f); break;
       case 'extra-buy-form': saveExtraBuy(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
