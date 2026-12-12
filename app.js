@@ -17,6 +17,7 @@
     debtPayments: [],
     editingDebtId: null,
     payDebtId: null,
+    payDebtFull: false,
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -428,7 +429,10 @@
         '</div></div>';
 
       html += '<div class="item-actions">' +
-        '<button type="button" class="btn primary" data-action="toggle-debt-pay" data-id="' + esc(d.id) + '">' +
+        (st.done ? '' :
+          '<button type="button" class="btn primary" data-action="settle-debt" data-id="' + esc(d.id) + '">' +
+          'Marcar saldada</button>') +
+        '<button type="button" class="btn" data-action="toggle-debt-pay" data-id="' + esc(d.id) + '">' +
         (S.payDebtId === d.id ? 'Cerrar pago' : 'Registrar pago') + '</button>' +
         '<button type="button" class="btn" data-action="edit-debt" data-id="' + esc(d.id) + '">Editar</button>' +
         '<button type="button" class="btn danger" data-action="delete-debt" data-id="' + esc(d.id) + '">Borrar</button>' +
@@ -437,8 +441,9 @@
       if (S.payDebtId === d.id) {
         html += '<form id="debt-pay-form" class="card form">' +
           '<input type="hidden" name="pdebt" value="' + esc(d.id) + '">' +
+          '<p class="big">' + (S.payDebtFull ? 'Saldar: ' + esc(d.name) : 'Pago de: ' + esc(d.name)) + '</p>' +
           '<label>Importe (€)<input name="pamount" inputmode="decimal" value="' +
-          GF.centsToInput(Math.min(st.monthly, st.remaining)) + '" required></label>' +
+          GF.centsToInput(S.payDebtFull ? st.remaining : Math.min(st.monthly, st.remaining)) + '" required></label>' +
           '<label>Fecha<input name="pdate" type="date" value="' + todayIso() + '" required></label>' +
           '<label>Quién pagó<select name="ppaidby">' + memberOptions(a, null) + '</select></label>' +
           '<label>Cómo<input name="pmethod" maxlength="60" placeholder="Ej: transferencia"></label>' +
@@ -555,6 +560,7 @@
     }).then(function (r) {
       if (r.error) throw r.error;
       S.payDebtId = null;
+      S.payDebtFull = false;
       toast('Pago registrado');
       return loadAll();
     }).then(function () {
@@ -864,7 +870,13 @@
         break;
       case 'delete-settlement': deleteSettlement(id); break;
       case 'toggle-debt-pay':
+        S.payDebtFull = false;
         S.payDebtId = S.payDebtId === id ? null : id;
+        renderDeudas();
+        break;
+      case 'settle-debt':
+        S.payDebtFull = true;
+        S.payDebtId = id;
         renderDeudas();
         break;
       case 'edit-debt':
