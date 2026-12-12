@@ -29,6 +29,7 @@
     housePayItem: null,
     shoppingItems: [],
     shopBuyId: null,
+    shopEditId: null,
     houseSchedule: [],
     houseEditId: null,
     ticketItemId: null,
@@ -1733,6 +1734,46 @@
   }
 
   // ---------- listas: compra habitual y extras ----------
+  // Categorías amplias, en el orden de los pasillos habituales.
+  var SHOP_CATEGORIES = ['Frutas y verduras', 'Panadería', 'Carnes', 'Pescado', 'Lácteos', 'Despensa',
+    'Bebidas', 'Congelados', 'Limpieza', 'Higiene personal', 'Bebé y niños', 'Otros'];
+
+  // Palabras clave por categoría. Se miran en este orden: la primera que coincide gana.
+  var SHOP_KEYWORDS = [
+    ['Limpieza', 'detergente|lavavajillas|lejía|lejia|suavizante|estropajo|bayeta|fregasuelos|friegasuelos|ariel|limpi|papel higi|papel de cocina|servilleta|bolsas de basura'],
+    ['Higiene personal', 'champú|champu|gel de ducha|jabón|jabon|dentífrico|dentifrico|pasta de dientes|desodorante|compresa|maquinilla|crema|colonia'],
+    ['Bebé y niños', 'pañal|panal|toallitas|bebé|bebe|papilla'],
+    ['Congelados', 'congelad|helado|croqueta'],
+    ['Pescado', 'pescado|merluza|salmón|salmon|atún|atun|gambas|pulpo|sardina|bacalao|mejillón|mejillon'],
+    ['Carnes', 'pollo|pavo|ternera|cerdo|carne|hamburguesa|chorizo|salchich|jamón|jamon|longaniza|bacon|filete|pechuga|picadillo|lomo|costilla'],
+    ['Despensa', 'triturado|galleta|cereal|muesli|arroz|pasta|macarr|espagueti|harina|aceite|vinagre|sal |azúcar|azucar|legumbre|lenteja|garbanzo|alubia|conserva|cacao|salsa|mayonesa|ketchup|miel|mermelada|tortita|nuez|almendra|frutos secos|patatas fritas|snack|chocolate|colacao|ñoquis|noquis|sopa'],
+    ['Lácteos', 'leche|yogur|yogurt|queso|mantequilla|nata|huevo|kéfir|kefir|requesón'],
+    ['Bebidas', 'agua|zumo|refresco|cerveza|vino|yerba|té |infusión|tónica|tonica|cola|café|cafe|bebida|sidra|cava'],
+    ['Panadería', 'pan |pan$|pan de|baguette|bollo|magdalena|bizcocho|croissant|tostada'],
+    ['Frutas y verduras', 'manzana|plátan|platan|banana|naranja|pera|tomate|patata|cebolla|calabaza|lechuga|zanahoria|fruta|verdura|limón|limon|kiwi|uva|fresa|pimiento|ajo|champiñ|champin|pepino|aguacate|cebolleta|puerro|espinaca|melón|melon|sandía|sandia|mandarina']
+  ];
+
+  function categoryFor(name) {
+    var n = ' ' + String(name || '').toLowerCase() + ' ';
+    for (var i = 0; i < SHOP_KEYWORDS.length; i++) {
+      var parts = SHOP_KEYWORDS[i][1].split('|');
+      for (var j = 0; j < parts.length; j++) {
+        if (n.indexOf(parts[j]) >= 0) return SHOP_KEYWORDS[i][0];
+      }
+    }
+    return 'Otros';
+  }
+
+  function categoryOf(item) {
+    return item.category || categoryFor(item.name);
+  }
+
+  function catOptions(selected) {
+    return SHOP_CATEGORIES.map(function (c) {
+      return '<option value="' + esc(c) + '"' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('');
+  }
+
   // Para quién es un extra: Casa o el nombre de un hijo.
   function forName(x) {
     if (!x.for_who || x.for_who === 'casa') return 'Casa';
@@ -1761,17 +1802,42 @@
 
     html += '<div class="card form"><h2>Compra habitual</h2>' +
       '<label>Producto<input id="shop-compra-name" maxlength="80" placeholder="Ej: leche"></label>' +
-      '<button type="button" class="btn primary block" data-action="add-shop" data-kind="compra">Añadir a la compra</button></div>';
+      '<button type="button" class="btn primary block" data-action="add-shop" data-kind="compra">Añadir a la compra</button>' +
+      '<p class="muted">Toca un producto dos veces (o el lápiz) para cambiar el nombre o la categoría.</p></div>';
     if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
+
+    // Agrupar por categoría; pendientes arriba dentro de cada una.
+    SHOP_CATEGORIES.forEach(function (cat) {
+      var group = compra.filter(function (x) { return categoryOf(x) === cat; })
+        .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
+      if (!group.length) return;
+      var pend = group.filter(function (x) { return !x.done; }).length;
+      html += '<h3>' + esc(cat) + ' <span class="muted">(' + pend + ' por comprar)</span></h3>';
+      group.forEach(function (x) {
+        if (S.shopEditId === x.id) {
+          html += '<form id="shop-edit-form" class="card form compact" data-id="' + esc(x.id) + '">' +
+            '<label>Nombre<input name="sname" maxlength="80" required value="' + esc(x.name) + '"></label>' +
+            '<label>Categoría<select name="scat">' + catOptions(categoryOf(x)) + '</select></label>' +
+            '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
+            '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
+          return;
+        }
+        html += '<div class="item list-row' + (x.done ? ' house-paid' : ' house-pending') + '" data-shop-row="' + esc(x.id) + '">' +
+          '<div class="item-main"><div class="item-title">' + esc(x.name) + '</div>' +
+          (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') + '</div>' +
+          '<button type="button" class="btn ' + (x.done ? '' : 'primary') + '" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
+          (x.done ? 'Desmarcar' : 'Comprado') + '</button>' +
+          '<button type="button" class="btn" data-action="edit-shop" data-id="' + esc(x.id) + '">✎</button>' +
+          '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
+          '</div>';
+      });
+    });
+
+    // Productos sin categoría guardada: se guarda la calculada, una sola vez.
     compra.forEach(function (x) {
-      html += '<div class="item list-row' + (x.done ? ' house-paid' : '') + '"><div class="item-main">' +
-        '<div class="item-title' + (x.done ? '' : '') + '">' + esc(x.name) + '</div>' +
-        (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') +
-        '</div>' +
-        '<button type="button" class="btn ' + (x.done ? '' : 'primary') + '" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
-        (x.done ? 'Desmarcar' : 'Comprado') + '</button>' +
-        '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
-        '</div>';
+      if (!x.category) {
+        sb.from('shopping_items').update({ category: categoryFor(x.name) }).eq('id', x.id).then(function () {});
+      }
     });
 
     html += '<div class="card form"><h2>Extras</h2>' +
@@ -1815,6 +1881,7 @@
     var name = nameEl.value.trim();
     if (!name) { toast('Escribe qué hace falta', true); return; }
     var payload = { household_id: S.householdId, kind: kind, name: name, created_by: meId() };
+    if (kind === 'compra') payload.category = categoryFor(name);
     if (kind === 'extra') payload.for_who = $('shop-extra-for').value || 'casa';
     sb.from('shopping_items').insert(payload).then(function (r) {
       if (r.error) throw r.error;
@@ -1823,6 +1890,18 @@
     }).then(function () {
       renderAll();
       setTab('listas');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function saveShopEdit(form) {
+    var id = form.getAttribute('data-id');
+    var name = form.elements.sname.value.trim();
+    if (!name) { toast('Pon un nombre', true); return; }
+    var cat = form.elements.scat.value || categoryFor(name);
+    sb.from('shopping_items').update({ name: name, category: cat }).eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      S.shopEditId = null;
+      return refreshListas();
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
@@ -2345,6 +2424,14 @@
       case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
+      case 'edit-shop':
+        S.shopEditId = id;
+        renderListas();
+        break;
+      case 'cancel-shop-edit':
+        S.shopEditId = null;
+        renderListas();
+        break;
       case 'delete-shop': deleteShop(id); break;
       case 'buy-extra':
         S.shopBuyId = S.shopBuyId === id ? null : id;
@@ -2380,6 +2467,7 @@
       case 'ticket-confirm-form': saveTicketRead(f); break;
       case 'gemini-form': saveGeminiKey(f); break;
       case 'extra-buy-form': saveExtraBuy(f); break;
+      case 'shop-edit-form': saveShopEdit(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
@@ -2428,6 +2516,12 @@
     document.addEventListener('click', onClick);
     document.addEventListener('submit', onSubmit);
     document.addEventListener('change', onChange);
+    document.addEventListener('dblclick', function (ev) {
+      var row = ev.target.closest ? ev.target.closest('[data-shop-row]') : null;
+      if (!row) return;
+      S.shopEditId = row.getAttribute('data-shop-row');
+      renderListas();
+    });
     registerSW();
     sb.auth.getSession().then(function (r) {
       S.session = r.data.session;
