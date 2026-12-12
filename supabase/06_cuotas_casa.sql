@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Casa: gastos fraccionados con calendario de pagos, y gastos sin fecha todavía.
--- Ejecutar en Supabase > SQL Editor DESPUÉS de casa_y_ninos.sql. Es idempotente.
+-- Ejecutar en Supabase > SQL Editor DESPUÉS de 05_casa_y_ninos.sql. Es idempotente.
 -- =====================================================================
 alter table public.house_items drop constraint if exists house_items_frequency_check;
 alter table public.house_items add constraint house_items_frequency_check

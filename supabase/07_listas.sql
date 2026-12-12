@@ -2,11 +2,11 @@
 -- Listas: compra habitual y extras (ropa, calzado...). Ejecutar en Supabase > SQL Editor.
 -- Es idempotente.
 -- =====================================================================
--- Requiere que ya exista account_movements (lo crea cambios_cuotas_cuenta.sql).
+-- Requiere que ya exista account_movements (lo crea 03_cambios_cuotas_cuenta.sql).
 do $$
 begin
   if to_regclass('public.account_movements') is null then
-    raise exception 'Ejecuta antes supabase/cambios_cuotas_cuenta.sql (falta la tabla account_movements)';
+    raise exception 'Ejecuta antes supabase/03_cambios_cuotas_cuenta.sql (falta la tabla account_movements)';
   end if;
 end $$;
 

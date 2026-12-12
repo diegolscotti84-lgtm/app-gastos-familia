@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Casa y niños: gastos habituales mensuales o bimestrales con estado pagado/pendiente.
--- Ejecutar en Supabase > SQL Editor después de schema.sql y cambios_cuotas_cuenta.sql.
+-- Ejecutar en Supabase > SQL Editor después de 01_schema.sql y 03_cambios_cuotas_cuenta.sql.
 -- Es idempotente. Los importes del seed salen del Word del acuerdo y del Excel (luz, agua, gas).
 -- =====================================================================
 create table if not exists public.house_items (

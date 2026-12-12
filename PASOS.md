@@ -1,0 +1,59 @@
+# Pasos para poner en marcha Gastos Familia
+
+Todo lo que sigue se hace una sola vez, salvo que se indique lo contrario.
+
+## 1. Ejecutar los SQL en Supabase (en este orden)
+
+Abre Supabase, entra en tu proyecto, pulsa **SQL Editor** (menú izquierdo) y **New query**.
+Para cada archivo: abre el archivo en GitHub, copia todo su contenido, pégalo y pulsa **Run**.
+Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos.
+
+| Orden | Archivo | Estado |
+|---|---|---|
+| 1 | `supabase/01_schema.sql` | Ejecutado |
+| 2 | `supabase/02_fix_permisos.sql` | Ejecutado |
+| 3 | `supabase/03_cambios_cuotas_cuenta.sql` | Ejecutado |
+| 4 | `supabase/04_seed_deudas_etapa1.sql` | Ejecutado (solo si no lo cargaste ya) |
+| 5 | `supabase/05_casa_y_ninos.sql` | Ejecutado |
+| 6 | `supabase/06_cuotas_casa.sql` | Ejecutado |
+| 7 | `supabase/07_listas.sql` | Ejecutado |
+| 8 | `supabase/08_metodos_pago.sql` | **Pendiente** |
+| 9 | `supabase/09_supermercado.sql` | **Pendiente** |
+| 10 | `supabase/10_extras_para.sql` | **Pendiente** |
+| 11 | `supabase/11_listas_habituales.sql` | **Pendiente** |
+
+Si sale un error, copia el texto y envíamelo.
+
+## 2. Configurar Supabase (una vez)
+
+1. En Supabase, menú izquierdo: **Authentication**, luego **URL Configuration**.
+2. En **Site URL** escribe: `https://diegolscotti84-lgtm.github.io/app-gastos-familia/`
+3. En **Redirect URLs** añade esa misma dirección, y pulsa **Save**.
+
+## 3. Configurar Google Cloud (una vez, y otra vez si cambia el permiso)
+
+Lo usas para el inicio de sesión con Google y para la Agenda.
+
+1. Entra en https://console.cloud.google.com y elige el proyecto de la app.
+2. **APIs y servicios**, luego **Biblioteca**: busca **Google Calendar API** y pulsa **Habilitar**.
+3. **APIs y servicios**, luego **Pantalla de consentimiento de OAuth**.
+4. En **Permisos (scopes)**, debe estar `.../auth/calendar.readonly`. Para crear eventos más adelante, añade también `.../auth/calendar.events`.
+5. En **Usuarios de prueba**, añade los dos correos que van a entrar (el tuyo y el de la segunda cuenta).
+
+## 4. Ajustes dentro de la app (en el móvil)
+
+Entra en la app y ve a **Ajustes**:
+
+1. **Tu nombre:** escribe el tuyo, por ejemplo Diego.
+2. **Tu aportación mensual a la cuenta común:** tú pones 2.001,17 € y tu pareja 1.399,30 €. Cada uno en su propio móvil.
+3. **Lectura de tickets (Gemini):** opcional. Pega tu clave de Gemini y pulsa **Guardar clave**. La clave se queda solo en ese móvil.
+
+## 5. Conectar el calendario (en cada móvil)
+
+1. Abre la pestaña **Agenda**.
+2. Pulsa **Conectar calendario** y elige tu cuenta de Google.
+3. Acepta el permiso de lectura. Si Google avisa de que la app no está verificada, pulsa **Avanzado** y luego **Continuar**.
+
+## 6. Actualizar la app
+
+Si no ves un cambio reciente, pulsa **↻ Actualizar** arriba en la app. No cierra tu sesión ni borra tus datos.

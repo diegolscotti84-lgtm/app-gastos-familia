@@ -2,7 +2,7 @@
 -- Carga de las 6 partidas de deuda del Acuerdo Etapa 1 (48 meses sin intereses)
 -- y fija las aportaciones mensuales (Diego 2.001,17 € y Florencia 1.399,30 €).
 -- Primer mes de cada cuota: 2026-01 (48 meses hasta dic 2029). Revísalo en la app.
--- Ejecutar en Supabase > SQL Editor, después de schema.sql Y de crear el hogar en la app.
+-- Ejecutar en Supabase > SQL Editor, después de 01_schema.sql Y de crear el hogar en la app.
 -- Es seguro repetirlo: si ya hay partidas, no añade más.
 -- Requiere el hogar creado por Diego y una segunda cuenta unida con el código de invitación.
 -- Florencia = la otra cuenta. Cuando ella use su propia cuenta, se reasigna en la app (Editar).

@@ -8,12 +8,12 @@ PWA sencilla para repartir gastos familiares entre dos personas (cuenta común, 
 - `lib.js`: cálculo de importes, reparto y saldo (en céntimos).
 - `config.js`: URL y clave pública de Supabase.
 - `manifest.webmanifest`, `sw.js`, `icons/`: instalación como app y caché offline de los estáticos.
-- `supabase/schema.sql`: tablas, funciones, RLS y bucket `tickets`.
+- `supabase/01_schema.sql`: tablas, funciones, RLS y bucket `tickets`.
 
 ## 1. Crear la base de datos en Supabase
 
 1. Entra en tu proyecto de Supabase y abre **SQL Editor > New query**.
-2. Copia el contenido de `supabase/schema.sql`, pégalo y pulsa **Run**.
+2. Copia el contenido de `supabase/01_schema.sql`, pégalo y pulsa **Run**.
 3. Comprueba en **Table Editor** que existen `households`, `household_members`, `children`, `expenses` y `settlements`, y en **Storage** el bucket `tickets` (privado).
 
 ## 2. Autenticación
@@ -43,3 +43,6 @@ En la tablet, ábrela con Chrome y usa **Añadir a pantalla de inicio** (o *Inst
 
 - Si cambias archivos y quieres forzar la actualización en los dispositivos, sube el nombre de `CACHE` en `sw.js` (p. ej. `gastos-familia-v2`).
 - Un gasto reparte según `split_pct` (30, 50 o 70) entre `split_member` y el otro miembro. Las liquidaciones suman al saldo del que paga y restan al que recibe.
+
+
+> Pasos completos, con el orden de los SQL y la configuración de Supabase, Google y la app: **[PASOS.md](PASOS.md)**.
