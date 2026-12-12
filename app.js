@@ -36,6 +36,8 @@
     ticketRead: null,
     welcomeShown: false,
     geminiModels: null,
+    debtLedger: [],
+    debtForgiveness: [],
     transferPicks: [],
     ticketTargetId: null,
     viewMonth: null,
@@ -224,7 +226,15 @@
         S.shoppingItems = res[10].data || [];
         S.houseSchedule = res[11].data || [];
         S.transferPicks = res[12].data || [];
-        return true;
+        // Tablas nuevas (archivos 15 y 16): si aún no existen, la app sigue funcionando sin ellas.
+        return Promise.all([
+          sb.from('debt_ledger').select('*').eq('household_id', S.householdId),
+          sb.from('debt_forgiveness').select('*').eq('household_id', S.householdId)
+        ]).then(function (r) {
+          S.debtLedger = r[0].error ? [] : (r[0].data || []);
+          S.debtForgiveness = r[1].error ? [] : (r[1].data || []);
+          return true;
+        });
       });
     });
   }
@@ -558,12 +568,12 @@
         '<button type="button" class="btn danger" data-action="delete-debt" data-id="' + esc(d.id) + '">Borrar</button>' +
         '</div>';
 
+      html += forgivenessHtml(d);
       if (open) {
         html += '<div class="card form compact">' +
           '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select id="pay-how-' + esc(d.id) + '">' + methodOptions(null) + '</select></label>' +
-          (rem > 0 ? '<button type="button" class="btn primary block" data-action="pay-all" data-id="' + esc(d.id) +
-            '">Saldar todo lo pendiente (' + GF.formatCents(rem) + ')</button>' : '') +
+          payOptionsHtml(d, cuotas, rem) +
           '</div>';
         cuotas.forEach(function (x) {
           var isPaid = !!x.paid_on;
@@ -582,6 +592,8 @@
         });
       }
     });
+
+    html += ledgerHtml();
 
     var editing = null;
     S.debts.forEach(function (d) { if (d.id === S.editingDebtId) editing = d; });
@@ -608,6 +620,156 @@
     $('deudas-content').innerHTML = html;
   }
 
+  // Próximas cuotas, resumen y botones de saldar (una, dos o todas).
+  function payOptionsHtml(d, cuotas, rem) {
+    var pend = cuotas.filter(function (x) { return !x.paid_on; })
+      .sort(function (x, y) { return x.number - y.number; });
+    if (!pend.length) return '';
+    var uniform = pend.every(function (x) { return x.amount_cents === pend[0].amount_cents; });
+    var two = pend.length > 1 ? pend[0].amount_cents + pend[1].amount_cents : 0;
+    var s = '<p class="muted">Te quedan <b>' + pend.length + '</b> cuotas' +
+      (uniform ? ' de ' + GF.formatCents(pend[0].amount_cents) : ' (importes distintos)') +
+      ' · pendiente real <b>' + GF.formatCents(rem) + '</b></p>';
+    s += '<button type="button" class="btn primary block" data-action="pay-next" data-n="1" data-id="' + esc(d.id) +
+      '">Saldar la próxima cuota (' + esc(monthLabel(pend[0].due_month)) + ', ' + GF.formatCents(pend[0].amount_cents) + ')</button>';
+    if (pend.length > 1) {
+      s += '<button type="button" class="btn primary block" data-action="pay-next" data-n="2" data-id="' + esc(d.id) +
+        '">Saldar las 2 próximas (' + GF.formatCents(two) + ')</button>';
+    }
+    s += '<button type="button" class="btn block" data-action="pay-all" data-id="' + esc(d.id) +
+      '">Saldar todas las pendientes (' + pend.length + ' · ' + GF.formatCents(rem) + ')</button>';
+    return s;
+  }
+
+  function payNext(debtId, n) {
+    var ids = S.installments.filter(function (x) { return x.debt_id === debtId && !x.paid_on; })
+      .sort(function (x, y) { return x.number - y.number; })
+      .slice(0, n).map(function (x) { return x.id; });
+    if (ids.length) paySelected(ids, debtId);
+  }
+
+  // Si uno paga al 100 % una cuota que era de los dos, el otro queda debiendo su parte (historial).
+  function addLedgerForPayments(ids, who) {
+    if (!who) return Promise.resolve();
+    var p = partnerRow();
+    var other = who === meId() ? (p ? p.user_id : null) : meId();
+    if (!other) return Promise.resolve();
+    var rows = [];
+    ids.forEach(function (id) {
+      var x = S.installments.filter(function (i) { return i.id === id; })[0];
+      var d = x ? S.debts.filter(function (dd) { return dd.id === x.debt_id; })[0] : null;
+      if (!d) return;
+      var pct = d.assigned_to ? (d.assigned_to === other ? 100 : 0) : 50;
+      var amt = Math.round(x.amount_cents * pct / 100);
+      if (amt > 0) {
+        rows.push({ household_id: S.householdId, debt_id: d.id, debtor_id: other, creditor_id: who,
+          amount_cents: amt, origin: d.name + ' · cuota ' + x.number, origin_date: todayIso(), created_by: meId() });
+      }
+    });
+    if (!rows.length) return Promise.resolve();
+    return sb.from('debt_ledger').insert(rows).then(function (r) {
+      if (r.error) throw r.error;
+    }).catch(function (e) {
+      toast('Cuotas saldadas, pero no se guardó la diferencia: ' + errMsg(e), true);
+    });
+  }
+
+  function ledgerHtml() {
+    var open = S.debtLedger.filter(function (x) { return !x.settled_on; });
+    var done = S.debtLedger.length - open.length;
+    if (!open.length && !done) return '';
+    var s = '<div class="card"><h2>Diferencias entre vosotros</h2>' +
+      '<p class="muted">Cuando uno paga al 100 % una cuota que era de los dos, el otro queda debiendo su parte hasta que se salde.</p>';
+    if (!open.length) s += '<p class="empty">No hay diferencias pendientes.</p>';
+    open.forEach(function (x) {
+      s += '<div class="item"><div class="item-main"><div class="item-title">' + esc(memberName(x.debtor_id)) +
+        ' debe a ' + esc(memberName(x.creditor_id)) + ' <b>' + GF.formatCents(x.amount_cents) + '</b></div>' +
+        '<div class="item-sub">' + esc(x.origin) + ' · ' + fmtDate(x.origin_date) + '</div></div>' +
+        '<button type="button" class="btn primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div>';
+    });
+    if (done) s += '<p class="muted">Saldadas: ' + done + '</p>';
+    return s + '</div>';
+  }
+
+  function settleLedger(id) {
+    sb.from('debt_ledger').update({ settled_on: todayIso(), settled_by: meId() }).eq('id', id)
+      .then(function (r) {
+        if (r.error) throw r.error;
+        return loadAll();
+      }).then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // Perdón: cada miembro pulsa y elige quién asume al 100 %. Solo se aplica cuando los dos coinciden.
+  function forgivenessHtml(d) {
+    if (d.forgiven_on) {
+      return '<div class="item-sub">Perdonada el ' + fmtDate(d.forgiven_on) + ' · asume ' +
+        esc(d.assigned_to ? memberName(d.assigned_to) : '—') + ' al 100 %</div>';
+    }
+    var a = meId();
+    var p = partnerRow();
+    var b = p ? p.user_id : null;
+    var votes = S.debtForgiveness.filter(function (v) { return v.debt_id === d.id; });
+    var mine = votes.filter(function (v) { return v.member_id === a; })[0] || null;
+    var theirs = b ? (votes.filter(function (v) { return v.member_id === b; })[0] || null) : null;
+    var btns = '<button type="button" class="btn" data-action="forgive-debt" data-id="' + esc(d.id) +
+      '" data-assumer="' + esc(a) + '">Perdonar y asumo yo (100 %)</button>' +
+      (b ? '<button type="button" class="btn" data-action="forgive-debt" data-id="' + esc(d.id) +
+        '" data-assumer="' + esc(b) + '">Perdonar y asume ' + esc(partnerName()) + ' (100 %)</button>' : '');
+    var s = '<div class="card compact"><b>Perdón de deuda</b>';
+    if (!votes.length) {
+      s += '<p class="muted">Hace falta que lo pulsen los dos y elijan quién asume.</p>' + btns;
+    } else if (mine && !theirs) {
+      s += '<p>Estado: <b>perdón solicitado</b>. Asume ' + esc(memberName(mine.assumer_id)) +
+        '. Falta que lo pulse ' + esc(partnerName()) + '.</p>' +
+        '<button type="button" class="btn" data-action="unforgive-debt" data-id="' + esc(d.id) + '">Retirar mi petición</button>';
+    } else if (!mine && theirs) {
+      s += '<p>Estado: <b>perdón solicitado</b> por ' + esc(partnerName()) + ' (asume ' +
+        esc(memberName(theirs.assumer_id)) + '). Pulsa tú para confirmar.</p>' + btns;
+    } else if (mine.assumer_id === theirs.assumer_id) {
+      s += '<p>Estado: <b>perdón confirmado</b>, se aplicará al actualizar.</p>';
+    } else {
+      s += '<p>Estado: <b>perdón solicitado</b>, pero no coincidís en quién asume. Elegid la misma opción.</p>' + btns;
+    }
+    return s + '</div>';
+  }
+
+  function forgiveDebt(debtId, assumerId) {
+    sb.from('debt_forgiveness').upsert({
+      debt_id: debtId, household_id: S.householdId, member_id: meId(), assumer_id: assumerId
+    }, { onConflict: 'debt_id,member_id' }).then(function (r) {
+      if (r.error) throw r.error;
+      return loadAll();
+    }).then(function () {
+      return applyForgiveness(debtId);
+    }).then(function () {
+      return loadAll();
+    }).then(function () {
+      toast('Perdón registrado');
+      renderAll();
+      setTab('deudas');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function applyForgiveness(debtId) {
+    var votes = S.debtForgiveness.filter(function (v) { return v.debt_id === debtId; });
+    var d = S.debts.filter(function (x) { return x.id === debtId; })[0];
+    if (!d || d.forgiven_on || votes.length < 2 || votes[0].assumer_id !== votes[1].assumer_id) {
+      return Promise.resolve();
+    }
+    return sb.from('debts').update({ assigned_to: votes[0].assumer_id, forgiven_on: todayIso() })
+      .eq('id', debtId).then(function (r) { if (r.error) throw r.error; });
+  }
+
+  function unforgiveDebt(debtId) {
+    sb.from('debt_forgiveness').delete().eq('debt_id', debtId).eq('member_id', meId())
+      .then(function (r) {
+        if (r.error) throw r.error;
+        return loadAll();
+      }).then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { toast(errMsg(e), true); });
+  }
+
   function paySelected(ids, debtId) {
     var who = debtId ? $('pay-who-' + debtId).value : '';
     var how = debtId ? $('pay-how-' + debtId).value : 'Domiciliado';
@@ -615,6 +777,8 @@
       paid_on: todayIso(), paid_by: who || null, payment_method: how || null
     }).in('id', ids).then(function (r) {
       if (r.error) throw r.error;
+      return addLedgerForPayments(ids, who || null);
+    }).then(function () {
       toast('Cuotas saldadas');
       return loadAll();
     }).then(function () {
@@ -2466,7 +2630,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '14';
+  var APP_VERSION = '15';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
@@ -2565,6 +2729,10 @@
         if (pending.length) paySelected(pending, id);
         break;
       case 'undo-installment': undoInstallment(id); break;
+      case 'pay-next': payNext(id, parseInt(el.getAttribute('data-n'), 10) || 1); break;
+      case 'settle-ledger': settleLedger(id); break;
+      case 'forgive-debt': forgiveDebt(id, el.getAttribute('data-assumer')); break;
+      case 'unforgive-debt': unforgiveDebt(id); break;
       case 'new-movement':
         S.movementKind = el.getAttribute('data-kind');
         renderAll();
