@@ -1814,6 +1814,15 @@
     }).join('');
   }
 
+  function shopView() {
+    try { return localStorage.getItem('gf_shop_view') === 'alfabetico' ? 'alfabetico' : 'categorias'; } catch (e) { return 'categorias'; }
+  }
+
+  function setShopView(v) {
+    try { localStorage.setItem('gf_shop_view', v); } catch (e) { /* ignorar */ }
+    renderListas();
+  }
+
   function renderListas() {
     var html = '';
     // Pendientes arriba; los comprados bajan. Desmarcar un producto lo sube otra vez.
@@ -1827,32 +1836,47 @@
       '<p class="muted">Toca un producto dos veces (o el lápiz) para cambiar el nombre o la categoría.</p></div>';
     if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
 
-    // Agrupar por categoría; pendientes arriba dentro de cada una.
-    SHOP_CATEGORIES.forEach(function (cat) {
-      var group = compra.filter(function (x) { return categoryOf(x) === cat; })
-        .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
-      if (!group.length) return;
-      var pend = group.filter(function (x) { return !x.done; }).length;
-      html += '<h3>' + esc(cat) + ' <span class="muted">(' + pend + ' por comprar)</span></h3>';
-      group.forEach(function (x) {
-        if (S.shopEditId === x.id) {
-          html += '<form id="shop-edit-form" class="card form compact" data-id="' + esc(x.id) + '">' +
-            '<label>Nombre<input name="sname" maxlength="80" required value="' + esc(x.name) + '"></label>' +
-            '<label>Categoría<select name="scat">' + catOptions(categoryOf(x)) + '</select></label>' +
-            '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
-            '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
-          return;
-        }
-        html += '<div class="item list-row' + (x.done ? ' house-paid' : ' house-pending') + '" data-shop-row="' + esc(x.id) + '">' +
-          '<div class="item-main"><div class="item-title">' + esc(x.name) + '</div>' +
-          (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') + '</div>' +
-          '<button type="button" class="btn ' + (x.done ? '' : 'primary') + '" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
-          (x.done ? 'Desmarcar' : 'Comprado') + '</button>' +
-          '<button type="button" class="btn" data-action="edit-shop" data-id="' + esc(x.id) + '">✎</button>' +
-          '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
-          '</div>';
+    // Vista elegida: por categorías (con cabeceras) o alfabética (una sola lista). Pendientes arriba en ambas.
+    var view = shopView();
+    html += '<div class="shop-view">' +
+      '<button type="button" class="btn' + (view === 'categorias' ? ' primary' : '') + '" data-action="shop-view" data-view="categorias">Por categorías</button>' +
+      '<button type="button" class="btn' + (view === 'alfabetico' ? ' primary' : '') + '" data-action="shop-view" data-view="alfabetico">Alfabético</button></div>';
+
+    var byPend = function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); };
+    var byName = function (x, y) { return String(x.name).localeCompare(String(y.name), 'es'); };
+    var rowHtml = function (x) {
+      if (S.shopEditId === x.id) {
+        return '<form id="shop-edit-form" class="card form compact" data-id="' + esc(x.id) + '">' +
+          '<label>Nombre<input name="sname" maxlength="80" required value="' + esc(x.name) + '"></label>' +
+          '<label>Categoría<select name="scat">' + catOptions(categoryOf(x)) + '</select></label>' +
+          '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
+          '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
+      }
+      return '<div class="item list-row' + (x.done ? ' house-paid' : ' house-pending') + '" data-shop-row="' + esc(x.id) + '">' +
+        '<div class="item-main"><div class="item-title">' + esc(x.name) + '</div>' +
+        (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') + '</div>' +
+        '<button type="button" class="btn ' + (x.done ? '' : 'primary') + '" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
+        (x.done ? 'Desmarcar' : 'Comprado') + '</button>' +
+        '<button type="button" class="btn" data-action="edit-shop" data-id="' + esc(x.id) + '">✎</button>' +
+        '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
+        '</div>';
+    };
+
+    if (view === 'alfabetico') {
+      compra.slice().sort(function (x, y) { return byPend(x, y) || byName(x, y); }).forEach(function (x) {
+        html += rowHtml(x);
       });
-    });
+    } else {
+      // Por categorías: dentro de cada grupo, pendientes arriba y orden alfabético.
+      SHOP_CATEGORIES.forEach(function (cat) {
+        var group = compra.filter(function (x) { return categoryOf(x) === cat; })
+          .sort(function (x, y) { return byPend(x, y) || byName(x, y); });
+        if (!group.length) return;
+        var pend = group.filter(function (x) { return !x.done; }).length;
+        html += '<h3>' + esc(cat) + ' <span class="muted">(' + pend + ' por comprar)</span></h3>';
+        group.forEach(function (x) { html += rowHtml(x); });
+      });
+    }
 
     // Productos sin categoría guardada: se guarda la calculada, una sola vez.
     compra.forEach(function (x) {
@@ -2297,7 +2321,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '9';
+  var APP_VERSION = '10';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
@@ -2454,6 +2478,7 @@
       case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
+      case 'shop-view': setShopView(el.getAttribute('data-view')); break;
       case 'edit-shop':
         S.shopEditId = id;
         renderListas();
