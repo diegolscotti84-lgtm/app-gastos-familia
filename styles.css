@@ -241,3 +241,6 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 .tile-label { font-size: 11px; color: #5b6275; margin-top: 2px; }
 .tile.ok { background: #e8f7ec; }
 .tile.warn { background: #fff4e5; }
+
+/* Selector de transferencia por gasto */
+.xfer-row select { width: auto; min-width: 84px; padding: 6px; font-size: 14px; }

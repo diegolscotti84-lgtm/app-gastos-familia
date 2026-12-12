@@ -34,6 +34,7 @@
     ticketItemId: null,
     ticketRead: null,
     welcomeShown: false,
+    transferPicks: [],
     viewMonth: null,
     tab: 'casa',
     editingId: null,
@@ -201,7 +202,8 @@
         sb.from('house_items').select('*').eq('household_id', hid).order('name', { ascending: true }),
         sb.from('house_payments').select('*').eq('household_id', hid),
         sb.from('shopping_items').select('*').eq('household_id', hid).order('created_at', { ascending: true }),
-        sb.from('house_schedule').select('*').eq('household_id', hid).order('due_month', { ascending: true })
+        sb.from('house_schedule').select('*').eq('household_id', hid).order('due_month', { ascending: true }),
+        sb.from('transfer_picks').select('*').eq('household_id', hid)
       ]).then(function (res) {
         for (var j = 0; j < res.length; j++) {
           if (res[j].error) throw res[j].error;
@@ -218,6 +220,7 @@
         S.housePayments = res[9].data || [];
         S.shoppingItems = res[10].data || [];
         S.houseSchedule = res[11].data || [];
+        S.transferPicks = res[12].data || [];
         return true;
       });
     });
@@ -639,7 +642,64 @@
           '</div>';
       });
     }
+    html += transferBlockHtml(S.viewMonth || budgetMonth());
     el.innerHTML = html;
+  }
+
+  // Reparto por defecto de un gasto de casa para mi parte (en %).
+  function defaultPctFor(it) {
+    if (it.split_pct === 50) return 50;
+    if (it.split_pct === 100) return it.split_member === meId() ? 100 : 0;
+    return it.split_member === meId() ? it.split_pct : 100 - it.split_pct;
+  }
+
+  function pickFor(itemId, month) {
+    for (var i = 0; i < S.transferPicks.length; i++) {
+      var x = S.transferPicks[i];
+      if (x.item_id === itemId && x.due_month === month && x.member_id === meId()) return x.pct;
+    }
+    return null;
+  }
+
+  // Cuánto transfiero yo este mes desde mi cuenta personal a la común.
+  function transferBlockHtml(month) {
+    var entries = houseEntries(month);
+    var total = 0;
+    var rows = '';
+    entries.forEach(function (en) {
+      var it = en.item;
+      var pct = pickFor(it.id, month);
+      if (pct === null) pct = defaultPctFor(it);
+      var mine = Math.round(en.amount * pct / 100);
+      total += mine;
+      var sel = '<select data-xfer="' + esc(it.id) + '" data-month="' + esc(month) + '">' +
+        [0, 30, 50, 70, 100].map(function (v) {
+          return '<option value="' + v + '"' + (v === pct ? ' selected' : '') + '>' + v + ' %</option>';
+        }).join('') + '</select>';
+      rows += '<div class="item xfer-row"><div class="item-main"><div class="item-title">' + esc(it.name) + '</div>' +
+        '<div class="item-sub">Total ' + GF.formatCents(en.amount) + ' · mi parte ' + GF.formatCents(mine) + '</div></div>' +
+        sel + '</div>';
+    });
+    return '<div class="card"><h2>Lo que transfiero este mes</h2>' +
+      '<p class="muted">Elige qué parte de cada gasto te toca. La suma es lo que transfieres a la cuenta común.</p>' +
+      (rows || '<p class="empty">Este mes no hay gastos de casa.</p>') +
+      '<p>Total a transferir: <b>' + GF.formatCents(total) + '</b></p></div>';
+  }
+
+  function saveTransferPick(itemId, month, pct) {
+    sb.from('transfer_picks').upsert({
+      household_id: S.householdId,
+      member_id: meId(),
+      item_id: itemId,
+      due_month: month,
+      pct: pct
+    }, { onConflict: 'member_id,item_id,due_month' }).then(function (r) {
+      if (r.error) throw r.error;
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab(S.tab);
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   function movementFormHtml(kind) {
@@ -2169,6 +2229,10 @@
   }
 
   function onChange(ev) {
+    if (ev.target.getAttribute && ev.target.getAttribute('data-xfer')) {
+      saveTransferPick(ev.target.getAttribute('data-xfer'), ev.target.getAttribute('data-month'), parseInt(ev.target.value, 10));
+      return;
+    }
     if (ev.target.id === 'ticket-file') {
       var file = ev.target.files && ev.target.files[0];
       ev.target.value = '';
