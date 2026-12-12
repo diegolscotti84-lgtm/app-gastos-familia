@@ -27,6 +27,8 @@
     houseItems: [],
     housePayments: [],
     housePayItem: null,
+    shoppingItems: [],
+    shopBuyId: null,
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -191,7 +193,8 @@
         sb.from('account_movements').select('*').eq('household_id', hid)
           .order('movement_date', { ascending: false }).order('created_at', { ascending: false }),
         sb.from('house_items').select('*').eq('household_id', hid).order('name', { ascending: true }),
-        sb.from('house_payments').select('*').eq('household_id', hid)
+        sb.from('house_payments').select('*').eq('household_id', hid),
+        sb.from('shopping_items').select('*').eq('household_id', hid).order('created_at', { ascending: true })
       ]).then(function (res) {
         for (var j = 0; j < res.length; j++) {
           if (res[j].error) throw res[j].error;
@@ -206,6 +209,7 @@
         S.movements = res[7].data || [];
         S.houseItems = res[8].data || [];
         S.housePayments = res[9].data || [];
+        S.shoppingItems = res[10].data || [];
         return true;
       });
     });
@@ -237,7 +241,7 @@
 
   function setTab(tab) {
     S.tab = tab;
-    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', ajustes: 'tab-ajustes', form: 'tab-form' };
+    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
     });
@@ -259,6 +263,7 @@
     else if (S.tab === 'deudas') renderDeudas();
     else if (S.tab === 'agenda') renderAgenda();
     else if (S.tab === 'casa') renderCasa();
+    else if (S.tab === 'listas') renderListas();
     else if (S.tab === 'ajustes') renderAjustes();
   }
 
@@ -1015,6 +1020,157 @@
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
+  // ---------- listas: compra habitual y extras ----------
+  function renderListas() {
+    var html = '';
+    var compra = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; });
+    var extras = S.shoppingItems.filter(function (x) { return x.kind === 'extra'; });
+
+    html += '<div class="card form"><h2>Compra habitual</h2>' +
+      '<label>Producto<input id="shop-compra-name" maxlength="80" placeholder="Ej: leche"></label>' +
+      '<button type="button" class="btn primary block" data-action="add-shop" data-kind="compra">Añadir a la compra</button></div>';
+    if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
+    compra.forEach(function (x) {
+      html += '<div class="item' + (x.done ? ' house-paid' : '') + '"><div class="item-main">' +
+        '<div class="item-title' + (x.done ? '' : '') + '">' + esc(x.name) + '</div>' +
+        (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') +
+        '</div>' +
+        '<button type="button" class="btn ' + (x.done ? '' : 'primary') + '" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
+        (x.done ? 'Desmarcar' : 'Comprado') + '</button>' +
+        '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
+        '</div>';
+    });
+
+    html += '<div class="card form"><h2>Extras</h2>' +
+      '<label>Qué hace falta<input id="shop-extra-name" maxlength="80" placeholder="Ej: abrigo, zapatillas"></label>' +
+      '<label>Para quién<select id="shop-extra-for">' + memberOptions(null, 'La familia') + '</select></label>' +
+      '<button type="button" class="btn primary block" data-action="add-shop" data-kind="extra">Añadir extra</button></div>';
+    if (!extras.length) html += '<p class="empty">No hay extras pendientes.</p>';
+    extras.forEach(function (x) {
+      var who = x.assigned_to ? memberName(x.assigned_to) : 'La familia';
+      html += '<div class="item' + (x.done ? ' house-paid' : ' house-pending') + '"><div class="item-main">' +
+        '<div class="item-title">' + esc(x.name) + '</div>' +
+        '<div class="item-sub">Para ' + esc(who) + (x.done ? ' · comprado el ' + fmtDate(x.done_on) : '') + '</div>' +
+        '</div>' +
+        (x.done
+          ? '<button type="button" class="btn" data-action="undo-extra" data-id="' + esc(x.id) + '">Deshacer</button>'
+          : '<button type="button" class="btn primary" data-action="buy-extra" data-id="' + esc(x.id) + '">' +
+            (S.shopBuyId === x.id ? 'Cerrar' : 'Comprado') + '</button>') +
+        '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
+        '</div>';
+      if (!x.done && S.shopBuyId === x.id) {
+        html += '<form id="extra-buy-form" class="card form">' +
+          '<input type="hidden" name="xid" value="' + esc(x.id) + '">' +
+          '<label>Importe (€)<input name="xamount" inputmode="decimal" required placeholder="0,00"></label>' +
+          '<label>Fecha<input name="xdate" type="date" required value="' + todayIso() + '"></label>' +
+          '<label>Quién pagó<select name="xpaidby">' + memberOptions(meId(), null) + '</select></label>' +
+          '<label>Reparto<select name="xsplit">' +
+          '<option value="50|">50 / 50</option>' +
+          '<option value="70|' + esc(meId()) + '">70 % yo / 30 % pareja</option>' +
+          (partnerRow() ? '<option value="30|' + esc(meId()) + '">30 % yo / 70 % pareja</option>' : '') +
+          '</select></label>' +
+          '<button type="submit" class="btn primary block">Guardar como gasto extra</button>' +
+          '</form>';
+      }
+    });
+    $('listas-content').innerHTML = html;
+  }
+
+  function addShopItem(kind) {
+    var nameEl = kind === 'compra' ? $('shop-compra-name') : $('shop-extra-name');
+    var name = nameEl.value.trim();
+    if (!name) { toast('Escribe qué hace falta', true); return; }
+    var payload = { household_id: S.householdId, kind: kind, name: name, created_by: meId() };
+    if (kind === 'extra') payload.assigned_to = $('shop-extra-for').value || null;
+    sb.from('shopping_items').insert(payload).then(function (r) {
+      if (r.error) throw r.error;
+      nameEl.value = '';
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('listas');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function refreshListas() {
+    return loadAll().then(function () {
+      renderAll();
+      setTab('listas');
+    });
+  }
+
+  function toggleShop(id) {
+    var item = null;
+    S.shoppingItems.forEach(function (x) { if (x.id === id) item = x; });
+    if (!item) return;
+    sb.from('shopping_items').update({ done: !item.done, done_on: item.done ? null : todayIso() })
+      .eq('id', id).then(function (r) {
+        if (r.error) throw r.error;
+        return refreshListas();
+      }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function deleteShop(id) {
+    if (!window.confirm('¿Borrar este elemento de la lista?')) return;
+    sb.from('shopping_items').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      return refreshListas();
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // Un extra comprado queda como gasto extraordinario en la cuenta común.
+  function saveExtraBuy(form) {
+    var cents = GF.parseEuros(form.elements.xamount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var item = null;
+    S.shoppingItems.forEach(function (x) { if (x.id === form.elements.xid.value) item = x; });
+    if (!item) return;
+    var parts = form.elements.xsplit.value.split('|');
+    setBusy(form, true);
+    sb.from('account_movements').insert({
+      household_id: S.householdId,
+      kind: 'salida',
+      amount_cents: cents,
+      movement_date: form.elements.xdate.value,
+      member_id: form.elements.xpaidby.value || meId(),
+      description: 'Extra: ' + item.name + (item.assigned_to ? ' (' + memberName(item.assigned_to) + ')' : ''),
+      category: 'Ropa',
+      split_pct: parseInt(parts[0], 10),
+      split_member: parts[1] || null,
+      created_by: meId()
+    }).select('id').single().then(function (r) {
+      if (r.error) throw r.error;
+      return sb.from('shopping_items').update({
+        done: true, done_on: form.elements.xdate.value, movement_id: r.data.id
+      }).eq('id', item.id);
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      S.shopBuyId = null;
+      toast('Extra comprado y registrado como gasto');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('listas');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  // Deshacer un extra quita también el gasto que se registró.
+  function undoExtra(id) {
+    var item = null;
+    S.shoppingItems.forEach(function (x) { if (x.id === id) item = x; });
+    if (!item) return;
+    var chain = item.movement_id
+      ? sb.from('account_movements').delete().eq('id', item.movement_id)
+      : Promise.resolve({ error: null });
+    chain.then(function (r) {
+      if (r.error) throw r.error;
+      return sb.from('shopping_items').update({ done: false, done_on: null, movement_id: null }).eq('id', id);
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      return refreshListas();
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
   // ---------- formulario de gasto ----------
   function openExpenseForm(id) {
     var e = null;
@@ -1351,6 +1507,14 @@
         renderCasa();
         break;
       case 'undo-house': undoHousePayment(id); break;
+      case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
+      case 'toggle-shop': toggleShop(id); break;
+      case 'delete-shop': deleteShop(id); break;
+      case 'buy-extra':
+        S.shopBuyId = S.shopBuyId === id ? null : id;
+        renderListas();
+        break;
+      case 'undo-extra': undoExtra(id); break;
       case 'connect-calendar': connectCalendar(); break;
       case 'refresh-agenda': S.agenda = null; S.agendaError = ''; renderAgenda(); break;
       case 'delete-debt-payment': deleteDebtPayment(id); break;
@@ -1373,6 +1537,7 @@
       case 'debt-form': saveDebt(f); break;
       case 'movement-form': saveMovement(f); break;
       case 'house-pay-form': saveHousePayment(f); break;
+      case 'extra-buy-form': saveExtraBuy(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
