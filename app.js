@@ -1364,6 +1364,25 @@
   }
 
   // ---------- listas: compra habitual y extras ----------
+  // Para quién es un extra: Casa o el nombre de un hijo.
+  function forName(x) {
+    if (!x.for_who || x.for_who === 'casa') return 'Casa';
+    var pos = parseInt(x.for_who.replace('hijo', ''), 10);
+    var child = S.children[pos - 1];
+    return child ? child.name : 'Hijo ' + pos;
+  }
+
+  function forOptions(selected) {
+    var list = [['casa', 'Casa']];
+    for (var i = 1; i <= 3; i++) {
+      var c = S.children[i - 1];
+      list.push(['hijo' + i, c ? c.name : 'Hijo ' + i]);
+    }
+    return list.map(function (o) {
+      return '<option value="' + o[0] + '"' + (selected === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+    }).join('');
+  }
+
   function renderListas() {
     var html = '';
     // Pendientes arriba; los comprados bajan. Desmarcar un producto lo sube otra vez.
@@ -1388,11 +1407,11 @@
 
     html += '<div class="card form"><h2>Extras</h2>' +
       '<label>Qué hace falta<input id="shop-extra-name" maxlength="80" placeholder="Ej: abrigo, zapatillas"></label>' +
-      '<label>Para quién<select id="shop-extra-for">' + memberOptions(null, 'La familia') + '</select></label>' +
+      '<label>Para quién<select id="shop-extra-for">' + forOptions('casa') + '</select></label>' +
       '<button type="button" class="btn primary block" data-action="add-shop" data-kind="extra">Añadir extra</button></div>';
     if (!extras.length) html += '<p class="empty">No hay extras pendientes.</p>';
     extras.forEach(function (x) {
-      var who = x.assigned_to ? memberName(x.assigned_to) : 'La familia';
+      var who = forName(x);
       html += '<div class="item' + (x.done ? ' house-paid' : ' house-pending') + '"><div class="item-main">' +
         '<div class="item-title">' + esc(x.name) + '</div>' +
         '<div class="item-sub">Para ' + esc(who) + (x.done ? ' · comprado el ' + fmtDate(x.done_on) : '') + '</div>' +
@@ -1427,7 +1446,7 @@
     var name = nameEl.value.trim();
     if (!name) { toast('Escribe qué hace falta', true); return; }
     var payload = { household_id: S.householdId, kind: kind, name: name, created_by: meId() };
-    if (kind === 'extra') payload.assigned_to = $('shop-extra-for').value || null;
+    if (kind === 'extra') payload.for_who = $('shop-extra-for').value || 'casa';
     sb.from('shopping_items').insert(payload).then(function (r) {
       if (r.error) throw r.error;
       nameEl.value = '';
@@ -1480,7 +1499,7 @@
       amount_cents: cents,
       movement_date: form.elements.xdate.value,
       member_id: form.elements.xpaidby.value || null,
-      description: 'Extra: ' + item.name + (item.assigned_to ? ' (' + memberName(item.assigned_to) + ')' : ''),
+      description: 'Extra: ' + item.name + (item.for_who && item.for_who !== 'casa' ? ' (' + forName(item) + ')' : ''),
       category: 'Ropa',
       payment_method: form.elements.xmethod.value || null,
       split_pct: parseInt(parts[0], 10),
