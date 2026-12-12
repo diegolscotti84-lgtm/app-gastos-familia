@@ -509,7 +509,7 @@
         '</div>';
 
       if (open) {
-        html += '<div class="card form">' +
+        html += '<div class="card form compact">' +
           '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select id="pay-how-' + esc(d.id) + '">' + methodOptions(null) + '</select></label>' +
           (rem > 0 ? '<button type="button" class="btn primary block" data-action="pay-all" data-id="' + esc(d.id) +
@@ -1024,7 +1024,7 @@
           '<button type="button" class="btn" data-action="edit-house" data-id="' + esc(it.id) + '">Editar</button>' +
           '</div>';
         if (!pay && S.housePayItem === it.id) {
-          html += '<form id="house-pay-form" class="card form">' +
+          html += '<form id="house-pay-form" class="card form compact">' +
             '<input type="hidden" name="hitem" value="' + esc(it.id) + '">' +
             '<input type="hidden" name="hmonth" value="' + esc(month) + '">' +
             '<label>Importe (€)<input name="hamount" inputmode="decimal" required value="' +
@@ -1254,7 +1254,7 @@
         '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
         '</div>';
       if (!x.done && S.shopBuyId === x.id) {
-        html += '<form id="extra-buy-form" class="card form">' +
+        html += '<form id="extra-buy-form" class="card form compact">' +
           '<input type="hidden" name="xid" value="' + esc(x.id) + '">' +
           '<label>Importe (€)<input name="xamount" inputmode="decimal" required placeholder="0,00"></label>' +
           '<label>Fecha<input name="xdate" type="date" required value="' + todayIso() + '"></label>' +

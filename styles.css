@@ -206,3 +206,10 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 /* Casa y niños: estado de cada gasto habitual */
 .house-paid { background: #e8f7ec; border-left: 4px solid #2e9e4f; }
 .house-pending { background: #fff4e5; border-left: 4px solid #f0a13a; }
+
+/* Formularios de pago compactos (Casa, Deudas, Listas) */
+.form.compact { padding: 10px; gap: 6px; font-size: 14px; }
+.form.compact h2 { font-size: 16px; margin: 0; }
+.form.compact label { font-size: 13px; gap: 2px; }
+.form.compact input, .form.compact select { padding: 6px 8px; font-size: 14px; }
+.form.compact .btn { padding: 8px 10px; font-size: 14px; }
