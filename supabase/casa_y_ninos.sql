@@ -107,7 +107,7 @@ begin
   (v_hid, 'Gas (bimestral)', 'casa', 10000, 50, null, 'bimestral', '2026-01', null),
   (v_hid, 'Movistar', 'casa', 20490, 50, null, 'mensual', '2026-01', null),
   (v_hid, 'Google', 'casa', 1000, 50, null, 'mensual', '2026-01', null),
-  (v_hid, 'Spotify (temporal)', 'casa', 2100, 50, null, 'mensual', '2026-01', null),
+  (v_hid, 'Spotify', 'casa', 2100, 50, null, 'mensual', '2026-01', null),
   -- Casa (70/30)
   (v_hid, 'Supermercado', 'casa', 75000, 70, v_diego, 'mensual', '2026-01', null),
   (v_hid, 'Coche Hyundai i30 (temporal)', 'casa', 14055, 70, v_diego, 'mensual', '2026-01', null),

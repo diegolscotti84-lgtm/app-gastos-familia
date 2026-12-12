@@ -75,3 +75,7 @@ begin
     values (v_hid, 'Seguro del hogar', 'casa', 34000, 50, 'fraccionado');
   end if;
 end $$;
+
+-- Spotify no es temporal: solo se llama Spotify.
+update public.house_items set name = 'Spotify'
+  where name in ('Spotify (temporal)', 'Spotify (plan familiar compartido — temporal Etapa 1)');
