@@ -252,7 +252,7 @@
 
   // ---------- renderizado ----------
   function renderAll() {
-    $('household-title').textContent = S.household ? S.household.name : 'Gastos Familia';
+    $('household-title').textContent = 'GGC - Gestión de Gastos Compartidos';
     if (S.tab === 'form') S.tab = 'gastos';
     setTab(S.tab);
   }
@@ -2321,12 +2321,14 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '10';
+  var APP_VERSION = '11';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
   // No toca la sesión de Supabase (localStorage) ni las cookies, ni los datos (están en Supabase).
   function refreshApp() {
+    var btn = document.querySelector('.topbar .refresh-btn');
+    if (btn) btn.classList.add('spinning');
     var tasks = [];
     if ('serviceWorker' in navigator) {
       tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
