@@ -437,7 +437,7 @@
 
   // Quién paga: la cuenta común (null en la base de datos) o un miembro.
   var COMMON_ACCOUNT = 'Cuenta común Santander';
-  var PAY_METHODS = ['Domiciliado', 'Transferencia', 'Tarjeta'];
+  var PAY_METHODS = ['Domiciliado', 'Transferencia', 'Tarjeta Diego', 'Tarjeta Florencia'];
 
   function payerName(uid) {
     return uid ? memberName(uid) : COMMON_ACCOUNT;
@@ -1233,10 +1233,10 @@
 
   // Tarjeta por sus últimos 4 dígitos.
   function cardInfo(last4) {
-    if (last4 === '1039') return { payer: meId(), method: 'Tarjeta ING 1039' };
-    if (last4 === '3939') return { payer: '', method: 'Tarjeta Florencia 3939' };
-    if (last4 === '9086') return { payer: '', method: 'Tarjeta Diego 9086' };
-    return { payer: '', method: last4 ? 'Tarjeta ' + last4 : 'Tarjeta' };
+    if (last4 === '1039') return { payer: meId(), method: 'Tarjeta Diego' };
+    if (last4 === '3939') return { payer: '', method: 'Tarjeta Florencia' };
+    if (last4 === '9086') return { payer: '', method: 'Tarjeta Diego' };
+    return { payer: '', method: 'Domiciliado' };
   }
 
   function ticketConfirmHtml() {
