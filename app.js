@@ -35,7 +35,7 @@
     ticketRead: null,
     welcomeShown: false,
     viewMonth: null,
-    tab: 'gastos',
+    tab: 'casa',
     editingId: null,
     filterMonth: null,
     filterChild: '',
@@ -2018,7 +2018,7 @@
       S.children = [];
       S.expenses = [];
       S.settlements = [];
-      S.tab = 'gastos';
+      S.tab = 'casa';
       S.filterMonth = null;
       S.filterChild = '';
       S.showSettlement = false;
