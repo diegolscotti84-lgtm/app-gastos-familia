@@ -29,6 +29,8 @@
     housePayItem: null,
     shoppingItems: [],
     shopBuyId: null,
+    houseSchedule: [],
+    houseEditId: null,
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -194,7 +196,8 @@
           .order('movement_date', { ascending: false }).order('created_at', { ascending: false }),
         sb.from('house_items').select('*').eq('household_id', hid).order('name', { ascending: true }),
         sb.from('house_payments').select('*').eq('household_id', hid),
-        sb.from('shopping_items').select('*').eq('household_id', hid).order('created_at', { ascending: true })
+        sb.from('shopping_items').select('*').eq('household_id', hid).order('created_at', { ascending: true }),
+        sb.from('house_schedule').select('*').eq('household_id', hid).order('due_month', { ascending: true })
       ]).then(function (res) {
         for (var j = 0; j < res.length; j++) {
           if (res[j].error) throw res[j].error;
@@ -210,6 +213,7 @@
         S.houseItems = res[8].data || [];
         S.housePayments = res[9].data || [];
         S.shoppingItems = res[10].data || [];
+        S.houseSchedule = res[11].data || [];
         return true;
       });
     });
@@ -936,43 +940,70 @@
       (item.split_member === meId() ? partnerName() : memberName(meId()));
   }
 
+  // Cuotas de la casa que caen en un mes: { item, amount }
+  function houseEntries(month) {
+    var out = [];
+    S.houseItems.forEach(function (it) {
+      if (it.frequency === 'fraccionado') {
+        S.houseSchedule.forEach(function (sc) {
+          if (sc.item_id === it.id && sc.due_month === month) out.push({ item: it, amount: sc.amount_cents });
+        });
+      } else if (it.start_month && isDue(it, month)) {
+        out.push({ item: it, amount: it.amount_cents });
+      }
+    });
+    return out;
+  }
+
+  function houseUnset() {
+    return S.houseItems.filter(function (it) {
+      if (it.frequency === 'fraccionado') {
+        return !S.houseSchedule.some(function (sc) { return sc.item_id === it.id; });
+      }
+      return !it.start_month;
+    });
+  }
+
   function renderCasa() {
     var month = currentMonth();
-    var due = S.houseItems.filter(function (it) { return isDue(it, month); });
-    var paid = 0, pending = 0, n = 0;
-    due.forEach(function (it) {
-      var pay = housePaymentOf(it.id, month);
-      if (pay) paid += pay.amount_cents; else pending += it.amount_cents;
+    var entries = houseEntries(month);
+    var paid = 0, pending = 0;
+    entries.forEach(function (en) {
+      var pay = housePaymentOf(en.item.id, month);
+      if (pay) paid += pay.amount_cents; else pending += en.amount;
     });
     var html = '<div class="card"><h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
-      '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa un gasto para registrar quién lo pagó y cómo.</p></div>';
+      '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' +
+      '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
 
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
-      var list = due.filter(function (it) { return it.group_name === g[0]; });
+      var list = entries.filter(function (en) { return en.item.group_name === g[0]; });
       html += '<h3>' + g[1] + '</h3>';
       if (!list.length) html += '<p class="empty">Nada este mes.</p>';
-      list.forEach(function (it) {
+      list.forEach(function (en) {
+        var it = en.item;
         var pay = housePaymentOf(it.id, month);
         html += '<div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
-          '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') + '</div>' +
+          '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
+          (it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
           (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(memberName(pay.paid_by)) +
             (pay.payment_method ? ' con ' + esc(pay.payment_method) : '') + '</div>' : '') +
-          '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : it.amount_cents) + '</div></div>';
-        if (pay) {
-          html += '<div class="item-actions"><button type="button" class="btn" data-action="undo-house" data-id="' +
-            esc(pay.id) + '">Deshacer pago</button></div>';
-        } else {
-          html += '<div class="item-actions"><button type="button" class="btn primary" data-action="pay-house" data-id="' +
-            esc(it.id) + '">' + (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button></div>';
-        }
+          '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
+        html += '<div class="item-actions">' +
+          (pay
+            ? '<button type="button" class="btn" data-action="undo-house" data-id="' + esc(pay.id) + '">Deshacer pago</button>'
+            : '<button type="button" class="btn primary" data-action="pay-house" data-id="' + esc(it.id) + '">' +
+              (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button>') +
+          '<button type="button" class="btn" data-action="edit-house" data-id="' + esc(it.id) + '">Editar</button>' +
+          '</div>';
         if (!pay && S.housePayItem === it.id) {
           html += '<form id="house-pay-form" class="card form">' +
             '<input type="hidden" name="hitem" value="' + esc(it.id) + '">' +
             '<input type="hidden" name="hmonth" value="' + esc(month) + '">' +
             '<label>Importe (€)<input name="hamount" inputmode="decimal" required value="' +
-            GF.centsToInput(it.amount_cents) + '"></label>' +
+            GF.centsToInput(en.amount) + '"></label>' +
             '<label>Fecha<input name="hdate" type="date" required value="' + todayIso() + '"></label>' +
             '<label>Quién pagó<select name="hpaidby">' + memberOptions(meId(), null) + '</select></label>' +
             '<label>Cómo<input name="hmethod" maxlength="60" placeholder="Ej: domiciliado, transferencia, tarjeta ING"></label>' +
@@ -981,7 +1012,146 @@
         }
       });
     });
+
+    var unset = houseUnset();
+    if (unset.length) {
+      html += '<h3>Sin fecha todavía</h3>';
+      unset.forEach(function (it) {
+        html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(it.name) +
+          '</div><div class="item-sub">' + GF.formatCents(it.amount_cents) + ' · ' + splitLabel(it) +
+          '</div></div><button type="button" class="btn primary" data-action="edit-house" data-id="' + esc(it.id) +
+          '">Configurar</button></div>';
+      });
+    }
+
+    if (S.houseEditId) html += houseFormHtml(S.houseEditId);
     $('casa-content').innerHTML = html;
+  }
+
+  function houseFormHtml(id) {
+    var it = null;
+    if (id !== 'new') S.houseItems.forEach(function (x) { if (x.id === id) it = x; });
+    var me = meId();
+    var p = partnerRow();
+    var splitOpts = [
+      ['50|', '50 / 50'],
+      ['70|' + me, '70 % yo / 30 % pareja'],
+      ['30|' + me, '30 % yo / 70 % pareja'],
+      ['100|' + me, '100 % yo']
+    ];
+    if (p) splitOpts.push(['100|' + p.user_id, '100 % ' + esc(p.display_name)]);
+    var curSplit = it ? (it.split_pct === 50 ? '50|' : it.split_pct === 100 ? '100|' + it.split_member : it.split_pct + '|' + it.split_member) : '50|';
+    var lines = '';
+    if (it && it.frequency === 'fraccionado') {
+      S.houseSchedule.forEach(function (sc) {
+        if (sc.item_id === it.id) lines += sc.due_month + ' ' + GF.centsToInput(sc.amount_cents) + '\n';
+      });
+    }
+    return '<form id="house-item-form" class="card form">' +
+      '<h2>' + (it ? 'Editar gasto' : 'Nuevo gasto') + '</h2>' +
+      '<input type="hidden" name="hid" value="' + (it ? esc(it.id) : '') + '">' +
+      '<label>Nombre<input name="hname" maxlength="80" required value="' + esc(it ? it.name : '') + '"></label>' +
+      '<label>Grupo<select name="hgroup"><option value="casa"' + (!it || it.group_name === 'casa' ? ' selected' : '') +
+      '>Casa</option><option value="ninos"' + (it && it.group_name === 'ninos' ? ' selected' : '') + '>Niños</option></select></label>' +
+      '<label>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
+      (it ? GF.centsToInput(it.amount_cents) : '') + '"></label>' +
+      '<label>Reparto<select name="hsplit">' + splitOpts.map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === curSplit ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join('') + '</select></label>' +
+      '<label>Frecuencia<select name="hfreq">' +
+      ['mensual', 'bimestral', 'fraccionado'].map(function (f) {
+        var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses', fraccionado: 'Pagos en meses concretos' }[f];
+        return '<option value="' + f + '"' + (it && it.frequency === f ? ' selected' : '') + '>' + t + '</option>';
+      }).join('') + '</select></label>' +
+      '<label>Primer mes (AAAA-MM, vacío si aún no se sabe)<input name="hstart" type="month" value="' +
+      esc(it && it.start_month ? it.start_month : '') + '"></label>' +
+      '<label>Último mes (opcional)<input name="hend" type="month" value="' +
+      esc(it && it.end_month ? it.end_month : '') + '"></label>' +
+      '<label>Pagos en meses concretos: una línea por pago, "AAAA-MM importe" (ej: 2027-01 94,00)' +
+      '<textarea name="hlines" rows="4">' + esc(lines) + '</textarea></label>' +
+      '<button type="submit" class="btn primary block">Guardar</button>' +
+      (it ? '<button type="button" class="btn danger block" data-action="delete-house" data-id="' + esc(it.id) + '">Borrar gasto</button>' : '') +
+      '<button type="button" class="btn block" data-action="cancel-house">Cancelar</button>' +
+      '</form>';
+  }
+
+  function saveHouseItem(form) {
+    var name = form.elements.hname.value.trim();
+    if (!name) { toast('Pon un nombre', true); return; }
+    var freq = form.elements.hfreq.value;
+    var parts = form.elements.hsplit.value.split('|');
+    var split = parseInt(parts[0], 10);
+    var member = parts[1] || null;
+    var start = form.elements.hstart.value || null;
+    var end = form.elements.hend.value || null;
+    var schedule = [];
+    var amount = GF.parseEuros(form.elements.hamount.value);
+    if (freq === 'fraccionado') {
+      var raw = form.elements.hlines.value.split('\n');
+      var total = 0;
+      for (var i = 0; i < raw.length; i++) {
+        var line = raw[i].trim();
+        if (!line) continue;
+        var m = /^(\d{4}-\d{2})\s+([\d.,]+)$/.exec(line);
+        var c = m ? GF.parseEuros(m[2]) : null;
+        if (!m || c === null) { toast('Revisa esta línea: ' + line, true); return; }
+        schedule.push({ due_month: m[1], amount_cents: c });
+        total += c;
+      }
+      if (!schedule.length) { toast('Pon al menos un pago con su mes', true); return; }
+      amount = total;
+    }
+    if (amount === null || amount < 0) { toast('Importe no válido', true); return; }
+    if (freq !== 'fraccionado' && !start) start = null;
+    var payload = {
+      name: name,
+      group_name: form.elements.hgroup.value,
+      amount_cents: amount,
+      split_pct: split,
+      split_member: member,
+      frequency: freq,
+      start_month: start,
+      end_month: end
+    };
+    var id = form.elements.hid.value;
+    setBusy(form, true);
+    var req = id
+      ? sb.from('house_items').update(payload).eq('id', id).select('id').single()
+      : sb.from('house_items').insert(Object.assign({ household_id: S.householdId }, payload)).select('id').single();
+    req.then(function (r) {
+      if (r.error) throw r.error;
+      var itemId = r.data.id;
+      if (freq !== 'fraccionado' && !id) return itemId;
+      return sb.from('house_schedule').delete().eq('item_id', itemId).then(function (d) {
+        if (d.error) throw d.error;
+        if (!schedule.length) return itemId;
+        return sb.from('house_schedule').insert(schedule.map(function (x) {
+          return { item_id: itemId, household_id: S.householdId, due_month: x.due_month, amount_cents: x.amount_cents };
+        })).then(function (ins) {
+          if (ins.error) throw ins.error;
+          return itemId;
+        });
+      });
+    }).then(function () {
+      S.houseEditId = null;
+      toast('Gasto guardado');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('casa');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function deleteHouseItem(id) {
+    if (!window.confirm('¿Borrar este gasto y sus pagos?')) return;
+    sb.from('house_items').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      S.houseEditId = null;
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('casa');
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   function saveHousePayment(form) {
@@ -1507,6 +1677,19 @@
         renderCasa();
         break;
       case 'undo-house': undoHousePayment(id); break;
+      case 'new-house':
+        S.houseEditId = 'new';
+        renderCasa();
+        break;
+      case 'edit-house':
+        S.houseEditId = id;
+        renderCasa();
+        break;
+      case 'cancel-house':
+        S.houseEditId = null;
+        renderCasa();
+        break;
+      case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
       case 'delete-shop': deleteShop(id); break;
@@ -1537,6 +1720,7 @@
       case 'debt-form': saveDebt(f); break;
       case 'movement-form': saveMovement(f); break;
       case 'house-pay-form': saveHousePayment(f); break;
+      case 'house-item-form': saveHouseItem(f); break;
       case 'extra-buy-form': saveExtraBuy(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
