@@ -202,3 +202,7 @@ h3 { font-size: 1.1rem; margin: 20px 0 8px; }
 /* Botones de acción bajo cada deuda */
 .item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 12px; }
 .item-actions .btn { flex: 1 1 auto; }
+
+/* Casa y niños: estado de cada gasto habitual */
+.house-paid { background: #e8f7ec; border-left: 4px solid #2e9e4f; }
+.house-pending { background: #fff4e5; border-left: 4px solid #f0a13a; }

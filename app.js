@@ -24,6 +24,9 @@
     movements: [],
     openDebtId: null,
     movementKind: null,
+    houseItems: [],
+    housePayments: [],
+    housePayItem: null,
     tab: 'gastos',
     editingId: null,
     filterMonth: null,
@@ -186,7 +189,9 @@
           .order('paid_on', { ascending: false }).order('created_at', { ascending: false }),
         sb.from('debt_installments').select('*').eq('household_id', hid).order('number', { ascending: true }),
         sb.from('account_movements').select('*').eq('household_id', hid)
-          .order('movement_date', { ascending: false }).order('created_at', { ascending: false })
+          .order('movement_date', { ascending: false }).order('created_at', { ascending: false }),
+        sb.from('house_items').select('*').eq('household_id', hid).order('name', { ascending: true }),
+        sb.from('house_payments').select('*').eq('household_id', hid)
       ]).then(function (res) {
         for (var j = 0; j < res.length; j++) {
           if (res[j].error) throw res[j].error;
@@ -199,6 +204,8 @@
         S.debtPayments = res[5].data || [];
         S.installments = res[6].data || [];
         S.movements = res[7].data || [];
+        S.houseItems = res[8].data || [];
+        S.housePayments = res[9].data || [];
         return true;
       });
     });
@@ -230,7 +237,7 @@
 
   function setTab(tab) {
     S.tab = tab;
-    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', ajustes: 'tab-ajustes', form: 'tab-form' };
+    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
     });
@@ -251,6 +258,7 @@
     else if (S.tab === 'saldo') renderSaldo();
     else if (S.tab === 'deudas') renderDeudas();
     else if (S.tab === 'agenda') renderAgenda();
+    else if (S.tab === 'casa') renderCasa();
     else if (S.tab === 'ajustes') renderAjustes();
   }
 
@@ -895,6 +903,118 @@
     $('agenda-content').innerHTML = html;
   }
 
+  // ---------- casa y niños: gastos habituales ----------
+  function monthIndex(ym) {
+    return parseInt(ym.slice(0, 4), 10) * 12 + parseInt(ym.slice(5, 7), 10) - 1;
+  }
+
+  function isDue(item, month) {
+    if (month < item.start_month) return false;
+    if (item.end_month && month > item.end_month) return false;
+    if (item.frequency === 'mensual') return true;
+    return (monthIndex(month) - monthIndex(item.start_month)) % 2 === 0;
+  }
+
+  function housePaymentOf(itemId, month) {
+    for (var i = 0; i < S.housePayments.length; i++) {
+      var x = S.housePayments[i];
+      if (x.item_id === itemId && x.due_month === month) return x;
+    }
+    return null;
+  }
+
+  function splitLabel(item) {
+    if (item.split_pct === 50) return '50 / 50';
+    if (item.split_pct === 100) return '100 % ' + memberName(item.split_member);
+    var other = item.split_pct === 70 ? 30 : 70;
+    return item.split_pct + ' % ' + memberName(item.split_member) + ' / ' + other + ' % ' +
+      (item.split_member === meId() ? partnerName() : memberName(meId()));
+  }
+
+  function renderCasa() {
+    var month = currentMonth();
+    var due = S.houseItems.filter(function (it) { return isDue(it, month); });
+    var paid = 0, pending = 0, n = 0;
+    due.forEach(function (it) {
+      var pay = housePaymentOf(it.id, month);
+      if (pay) paid += pay.amount_cents; else pending += it.amount_cents;
+    });
+    var html = '<div class="card"><h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
+      '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
+      '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa un gasto para registrar quién lo pagó y cómo.</p></div>';
+
+    [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
+      var list = due.filter(function (it) { return it.group_name === g[0]; });
+      html += '<h3>' + g[1] + '</h3>';
+      if (!list.length) html += '<p class="empty">Nada este mes.</p>';
+      list.forEach(function (it) {
+        var pay = housePaymentOf(it.id, month);
+        html += '<div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
+          '<div class="item-title">' + esc(it.name) + '</div>' +
+          '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') + '</div>' +
+          (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(memberName(pay.paid_by)) +
+            (pay.payment_method ? ' con ' + esc(pay.payment_method) : '') + '</div>' : '') +
+          '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : it.amount_cents) + '</div></div>';
+        if (pay) {
+          html += '<div class="item-actions"><button type="button" class="btn" data-action="undo-house" data-id="' +
+            esc(pay.id) + '">Deshacer pago</button></div>';
+        } else {
+          html += '<div class="item-actions"><button type="button" class="btn primary" data-action="pay-house" data-id="' +
+            esc(it.id) + '">' + (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button></div>';
+        }
+        if (!pay && S.housePayItem === it.id) {
+          html += '<form id="house-pay-form" class="card form">' +
+            '<input type="hidden" name="hitem" value="' + esc(it.id) + '">' +
+            '<input type="hidden" name="hmonth" value="' + esc(month) + '">' +
+            '<label>Importe (€)<input name="hamount" inputmode="decimal" required value="' +
+            GF.centsToInput(it.amount_cents) + '"></label>' +
+            '<label>Fecha<input name="hdate" type="date" required value="' + todayIso() + '"></label>' +
+            '<label>Quién pagó<select name="hpaidby">' + memberOptions(meId(), null) + '</select></label>' +
+            '<label>Cómo<input name="hmethod" maxlength="60" placeholder="Ej: domiciliado, transferencia, tarjeta ING"></label>' +
+            '<button type="submit" class="btn primary block">Guardar pago</button>' +
+            '</form>';
+        }
+      });
+    });
+    $('casa-content').innerHTML = html;
+  }
+
+  function saveHousePayment(form) {
+    var cents = GF.parseEuros(form.elements.hamount.value);
+    if (cents === null || cents < 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.hdate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var method = form.elements.hmethod.value.trim();
+    setBusy(form, true);
+    sb.from('house_payments').insert({
+      household_id: S.householdId,
+      item_id: form.elements.hitem.value,
+      due_month: form.elements.hmonth.value,
+      amount_cents: cents,
+      paid_on: date,
+      paid_by: form.elements.hpaidby.value || meId(),
+      payment_method: method || null
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      S.housePayItem = null;
+      toast('Pago registrado');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('casa');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function undoHousePayment(id) {
+    sb.from('house_payments').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('casa');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
   // ---------- formulario de gasto ----------
   function openExpenseForm(id) {
     var e = null;
@@ -1226,6 +1346,11 @@
         renderAll();
         break;
       case 'delete-movement': deleteMovement(id); break;
+      case 'pay-house':
+        S.housePayItem = S.housePayItem === id ? null : id;
+        renderCasa();
+        break;
+      case 'undo-house': undoHousePayment(id); break;
       case 'connect-calendar': connectCalendar(); break;
       case 'refresh-agenda': S.agenda = null; S.agendaError = ''; renderAgenda(); break;
       case 'delete-debt-payment': deleteDebtPayment(id); break;
@@ -1247,6 +1372,7 @@
       case 'settlement-form': saveSettlement(f); break;
       case 'debt-form': saveDebt(f); break;
       case 'movement-form': saveMovement(f); break;
+      case 'house-pay-form': saveHousePayment(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
