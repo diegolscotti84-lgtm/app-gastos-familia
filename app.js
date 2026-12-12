@@ -35,6 +35,7 @@
     ticketRead: null,
     welcomeShown: false,
     transferPicks: [],
+    ticketTargetId: null,
     viewMonth: null,
     tab: 'casa',
     editingId: null,
@@ -1104,7 +1105,8 @@
       GF.formatCents(myTarget) + ' · ' + (b ? esc(memberName(b)) + ': gastado ' + GF.formatCents(pt) + ' de ' + GF.formatCents(partnerTarget) : '') +
       '</div></div></div>';
     html += '<div class="item-actions"><button type="button" class="btn primary" data-action="add-ticket" data-id="' +
-      esc(it.id) + '">' + (S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto') + '</button></div>';
+      esc(it.id) + '">' + (S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto') + '</button>' +
+      '<button type="button" class="btn" data-action="scan-ticket" data-id="' + esc(it.id) + '">Subir foto del ticket</button></div>';
     if (S.ticketItemId === it.id) {
       html += '<form id="ticket-form" class="card form compact">' +
         '<input type="hidden" name="tid" value="' + esc(it.id) + '">' +
@@ -1120,6 +1122,7 @@
       html += '<div class="item"><div class="item-main"><div class="item-sub">' + fmtDate(x.movement_date) + ' · ' +
         esc(payerName(x.member_id)) + (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
         '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
+        (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
         '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button></div>';
     });
     return html;
@@ -1203,7 +1206,9 @@
   function readTicketFile(file) {
     var key = geminiKey();
     if (!key) { toast('Pon tu clave de Gemini en Ajustes', true); return; }
-    S.ticketRead = { status: 'loading' };
+    var fromSuper = !!S.ticketTargetId;
+    S.ticketTargetId = null;
+    S.ticketRead = { status: 'loading', file: file, fromSuper: fromSuper };
     renderCasa();
     imageToBase64(file, function (err, b64) {
       if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
@@ -1222,7 +1227,7 @@
       }).then(function (json) {
         var text = json.candidates[0].content.parts[0].text;
         var data = JSON.parse(text.replace(/^```json\s*|```$/g, '').trim());
-        S.ticketRead = { status: 'ok', data: data };
+        S.ticketRead = { status: 'ok', data: data, file: file, fromSuper: fromSuper };
         renderCasa();
       }).catch(function (e) {
         S.ticketRead = { status: 'error', message: errMsg(e) };
@@ -1248,7 +1253,7 @@
     var d = r.data || {};
     var card = cardInfo(d.card_last4 ? String(d.card_last4) : '');
     var store = String(d.store || '');
-    var isSuper = /lidl|mercadona|carrefour|aldi|dia|supermerc/i.test(store);
+    var isSuper = r.fromSuper || /lidl|mercadona|carrefour|aldi|dia|supermerc/i.test(store);
     var amount = typeof d.total_eur === 'number' ? GF.centsToInput(Math.round(d.total_eur * 100)) : '';
     var me = meId();
     var p = partnerRow();
@@ -1297,9 +1302,19 @@
       house_item_id: supermarket ? item.id : null,
       created_by: meId()
     };
+    var file = S.ticketRead && S.ticketRead.file;
     setBusy(form, true);
-    sb.from('account_movements').insert(payload).then(function (r) {
+    sb.from('account_movements').insert(payload).select('id').single().then(function (r) {
       if (r.error) throw r.error;
+      if (!file) return null;
+      var ext = (file.name && file.name.split('.').pop()) || 'jpg';
+      var path = S.householdId + '/' + r.data.id + '.' + ext.toLowerCase();
+      return sb.storage.from('tickets').upload(path, file, { upsert: true, contentType: file.type || 'image/jpeg' })
+        .then(function (up) {
+          if (up.error) throw up.error;
+          return sb.from('account_movements').update({ receipt_path: path }).eq('id', r.data.id);
+        }).then(function (u) { if (u.error) throw u.error; });
+    }).then(function () {
       S.ticketRead = null;
       toast('Gasto guardado');
       return loadAll();
@@ -1307,6 +1322,13 @@
       renderAll();
       setTab('casa');
     }).catch(function (e) { failForm(form, e); });
+  }
+
+  function viewReceipt(path) {
+    sb.storage.from('tickets').createSignedUrl(path, 300).then(function (r) {
+      if (r.error) throw r.error;
+      window.open(r.data.signedUrl, '_blank');
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   // Mes que se está viendo en Casa y Deudas (por defecto, el de presupuesto).
@@ -2169,6 +2191,11 @@
         renderTab();
         break;
       case 'read-ticket': $('ticket-file').click(); break;
+      case 'scan-ticket':
+        S.ticketTargetId = id;
+        $('ticket-file').click();
+        break;
+      case 'view-receipt': viewReceipt(el.getAttribute('data-path')); break;
       case 'close-ticket':
         S.ticketRead = null;
         renderCasa();
