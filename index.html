@@ -184,7 +184,7 @@
           <button type="button" class="btn block" data-action="refresh-app">Actualizar la app</button>
           <p class="muted center">Descarga la última versión. Tus datos y tu sesión se mantienen.</p>
           <button type="button" class="btn danger block" data-action="logout">Cerrar sesión</button>
-          <p class="muted center">Gastos Familia · versión <span id="app-version">11</span></p>
+          <p class="muted center">Gastos Familia · versión <span id="app-version">12</span></p>
         </div>
       </section>
 
@@ -220,6 +220,7 @@
       </section>
     </main>
 
+    <button type="button" id="sheet-open" class="btn sheet-open" data-action="sheet-open">Ver como tabla</button>
     <nav class="bottom-nav">
       <button type="button" data-tab="casa" class="active">Casa</button>
       <button type="button" data-tab="gastos">Gastos</button>
@@ -230,6 +231,7 @@
     </nav>
   </div>
 
+  <div id="sheet" class="sheet hidden"><div class="sheet-bar"><b id="sheet-title"></b><button type="button" class="btn small" data-action="sheet-close">Cerrar</button></div><div class="sheet-scroll" id="sheet-body"></div></div>
   <div id="welcome" class="welcome hidden">
     <div class="welcome-box" id="welcome-content"></div>
   </div>

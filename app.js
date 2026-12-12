@@ -259,6 +259,7 @@
 
   function setTab(tab) {
     S.tab = tab;
+    $('sheet-open').classList.toggle('hidden', ['casa', 'gastos', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
     var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
@@ -1823,6 +1824,80 @@
     renderListas();
   }
 
+  // ---------- vista en tabla (miniatura, tipo Excel) de cada pestaña ----------
+  function sheetCell(v, cls) {
+    return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + (v === null || v === undefined || v === '' ? '—' : esc(String(v))) + '</td>';
+  }
+
+  function sheetTable(head, rows) {
+    var h = '<tr>' + head.map(function (t, i) { return '<th' + (i >= head.length - 3 && /Importe|Cuota|Total|Pendiente|Pagado|Gastos/.test(t) ? ' class="num"' : '') + '>' + esc(t) + '</th>'; }).join('') + '</tr>';
+    var b = rows.map(function (r) { return '<tr>' + r.join('') + '</tr>'; }).join('');
+    return '<table class="table sheet-table"><thead>' + h + '</thead><tbody>' + (b || '<tr><td colspan="' + head.length + '">Sin datos</td></tr>') + '</tbody></table>';
+  }
+
+  function sheetData(tab) {
+    var a = meId();
+    var p = partnerRow();
+    var b = p ? p.user_id : null;
+    if (tab === 'casa') {
+      var month = viewMonth();
+      var head = ['Concepto', 'Grupo', 'Importe mes', 'Reparto', 'Estado', 'Pagado por', 'Cómo', 'Fecha pago'];
+      var rows = houseEntries(month).map(function (en) {
+        var pay = housePaymentOf(en.item.id, month);
+        return sheetCell(en.item.name) + sheetCell(en.item.group_name === 'ninos' ? 'Niños' : 'Casa') +
+          sheetCell(GF.formatCents(pay ? pay.amount_cents : en.amount), 'num') + sheetCell(splitLabel(en.item)) +
+          sheetCell(pay ? 'Pagado' : 'Pendiente', pay ? 'st-paid' : 'st-pend') +
+          sheetCell(pay ? (pay.paid_by ? memberName(pay.paid_by) : 'Cuenta común') : '') +
+          sheetCell(pay ? pay.payment_method : '') + sheetCell(pay ? fmtDate(pay.paid_on) : '');
+      });
+      return { title: 'Casa y niños · ' + monthLabel(month), head: head, rows: rows };
+    }
+    if (tab === 'gastos' || tab === 'resumen' || tab === 'saldo') {
+      var gh = ['Fecha', 'Descripción', 'Categoría', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
+      var gr = filteredExpenses().map(function (e) {
+        return sheetCell(fmtDate(e.expense_date)) + sheetCell(e.description) + sheetCell(e.category) +
+          sheetCell(childName(e.child_id)) + sheetCell(GF.formatCents(e.amount_cents), 'num') +
+          sheetCell(memberName(e.paid_by)) + sheetCell(splitText(e));
+      });
+      return { title: 'Gastos (con los filtros actuales)', head: gh, rows: gr };
+    }
+    if (tab === 'listas') {
+      var lh = ['Tipo', 'Producto', 'Categoría / para', 'Estado', 'Fecha'];
+      var lr = S.shoppingItems.map(function (x) {
+        return sheetCell(x.kind === 'extra' ? 'Extra' : 'Compra') + sheetCell(x.name) +
+          sheetCell(x.kind === 'extra' ? forName(x) : categoryOf(x)) +
+          sheetCell(x.done ? 'Comprado' : 'Pendiente', x.done ? 'st-paid' : 'st-pend') +
+          sheetCell(x.done && x.done_on ? fmtDate(x.done_on) : '');
+      });
+      return { title: 'Listas', head: lh, rows: lr };
+    }
+    if (tab === 'deudas') {
+      var dh = ['Deuda', 'Total', 'Cuotas', 'Pagadas', 'Cuota mensual', 'Pendiente', 'Reparto', 'Adelantó', 'Cómo'];
+      var dr = S.debts.map(function (d) {
+        var st = GF.debtStatus(d, [], a, b);
+        var cuotas = instOf(d.id);
+        var rem = 0, paidN = 0;
+        cuotas.forEach(function (x) { if (x.paid_on) paidN++; else rem += x.amount_cents; });
+        return sheetCell(d.name) + sheetCell(GF.formatCents(d.total_cents), 'num') +
+          sheetCell(cuotas.length) + sheetCell(paidN + ' de ' + cuotas.length) +
+          sheetCell(GF.formatCents(st.monthly), 'num') +
+          sheetCell(GF.formatCents(rem), 'num' + (rem === 0 ? ' st-paid' : '')) +
+          sheetCell(debtAssignedText(d)) + sheetCell(d.paid_by ? memberName(d.paid_by) : '') + sheetCell(d.payment_method);
+      });
+      return { title: 'Deudas', head: dh, rows: dr };
+    }
+    return null;
+  }
+
+  function openSheet() {
+    var data = sheetData(S.tab);
+    if (!data) { toast('Esta pestaña no tiene tabla', true); return; }
+    $('sheet-title').textContent = data.title;
+    $('sheet-body').innerHTML = sheetTable(data.head, data.rows);
+    $('sheet').classList.remove('hidden');
+    $('sheet-body').scrollTop = 0;
+  }
+
   function renderListas() {
     var html = '';
     // Pendientes arriba; los comprados bajan. Desmarcar un producto lo sube otra vez.
@@ -2321,7 +2396,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '11';
+  var APP_VERSION = '12';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
@@ -2480,6 +2555,8 @@
       case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
+      case 'sheet-open': openSheet(); break;
+      case 'sheet-close': $('sheet').classList.add('hidden'); break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
       case 'edit-shop':
         S.shopEditId = id;

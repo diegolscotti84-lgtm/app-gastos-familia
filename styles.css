@@ -282,3 +282,17 @@ main { padding: 10px 10px 90px; }
 .topbar .refresh-btn svg { display: block; }
 @keyframes gf-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .topbar .refresh-btn.spinning svg { animation: gf-spin 0.8s linear infinite; }
+
+/* Vista en tabla (miniatura, tipo Excel) */
+.sheet { position: fixed; inset: 0; background: #fff; z-index: 60; display: flex; flex-direction: column; }
+.sheet.hidden { display: none; }
+.sheet-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #ccc; }
+.sheet-bar b { font-size: 13px; }
+.sheet-scroll { flex: 1 1 auto; overflow: auto; -webkit-overflow-scrolling: touch; }
+.sheet-table { font-size: 10px; border-collapse: collapse; white-space: nowrap; width: max-content; min-width: 100%; }
+.sheet-table th, .sheet-table td { border: 1px solid #ccc; padding: 2px 4px; text-align: left; vertical-align: top; }
+.sheet-table th { position: sticky; top: 0; background: #f0f0f0; z-index: 1; }
+.sheet-table td.num, .sheet-table th.num { text-align: right; }
+.sheet-table .st-paid { background: #d9f2d9; }
+.sheet-table .st-pend { background: #ffe0b3; }
+.sheet-open { position: fixed; right: 10px; bottom: 70px; z-index: 40; min-height: 30px; padding: 4px 10px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
