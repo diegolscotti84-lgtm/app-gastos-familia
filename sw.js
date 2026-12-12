@@ -1,6 +1,6 @@
 /* Service worker básico: cachea los archivos estáticos de la app.
  * Al desplegar cambios, sube CACHE (p. ej. 'gastos-familia-v2') para forzar la actualización. */
-var CACHE = 'gastos-familia-v1-deudas';
+var CACHE = 'gastos-familia-v2';
 var CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 var ASSETS = [
   './',
@@ -48,16 +48,16 @@ self.addEventListener('fetch', function (event) {
   // Las llamadas a Supabase (API y auth) no se cachean.
   if (!sameOrigin && req.url !== CDN) return;
 
+  // Red primero: así llega siempre la última versión. Sin red, se usa la copia guardada.
   event.respondWith(
     caches.open(CACHE).then(function (cache) {
-      return cache.match(req.url).then(function (cached) {
-        if (cached) return cached;
-        return fetch(req).then(function (res) {
-          if (res && (res.ok || res.type === 'opaque')) {
-            cache.put(req.url, res.clone());
-          }
-          return res;
-        });
+      return fetch(req).then(function (res) {
+        if (res && (res.ok || res.type === 'opaque')) {
+          cache.put(req.url, res.clone());
+        }
+        return res;
+      }).catch(function () {
+        return cache.match(req.url);
       });
     })
   );
