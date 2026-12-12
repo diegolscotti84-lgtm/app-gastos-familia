@@ -1074,6 +1074,26 @@
     return out;
   }
 
+  // Gastos ya activos en el periodo que este mes no tocan (p. ej. bimestrales): se muestran como "No aplica".
+  function notAppliesItems(month, entries) {
+    var due = {};
+    entries.forEach(function (en) { due[en.item.id] = true; });
+    var out = [];
+    S.houseItems.forEach(function (it) {
+      if (due[it.id]) return;
+      if (it.frequency === 'fraccionado') {
+        var months = S.houseSchedule.filter(function (x) { return x.item_id === it.id; })
+          .map(function (x) { return x.due_month; }).sort();
+        if (!months.length || month < months[0] || month > months[months.length - 1]) return;
+      } else {
+        if (!it.start_month || month < it.start_month) return;
+        if (it.end_month && month > it.end_month) return;
+      }
+      out.push(it);
+    });
+    return out;
+  }
+
   // Tickets de un gasto con seguimiento (supermercado) en un mes.
   function ticketsOf(itemId, month) {
     return S.movements.filter(function (x) {
@@ -1513,6 +1533,7 @@
       var py = housePaymentOf(y.item.id, month) ? 1 : 0;
       return px - py;
     });
+    var notApplies = notAppliesItems(month, entries);
     var paid = 0, pending = 0;
     entries.forEach(function (en) {
       var pay = housePaymentOf(en.item.id, month);
@@ -1527,8 +1548,9 @@
 
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
       var list = entries.filter(function (en) { return en.item.group_name === g[0]; });
+      var na = notApplies.filter(function (it) { return it.group_name === g[0]; });
       html += '<h3>' + g[1] + '</h3>';
-      if (!list.length) html += '<p class="empty">Nada este mes.</p>';
+      if (!list.length && !na.length) html += '<p class="empty">Nada este mes.</p>';
       list.forEach(function (en) {
         var it = en.item;
         if (it.tickets) {
@@ -1562,6 +1584,13 @@
             '<button type="submit" class="btn primary block">Guardar pago</button>' +
             '</form>';
         }
+      });
+      na.forEach(function (it) {
+        html += '<div class="item house-na"><div class="item-main">' +
+          '<div class="item-title">' + esc(it.name) + '</div>' +
+          '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
+          (it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
+          '</div><div class="item-amount">No aplica</div></div>';
       });
     });
 
@@ -1849,6 +1878,10 @@
           sheetCell(pay ? 'Pagado' : 'Pendiente', pay ? 'st-paid' : 'st-pend') +
           sheetCell(pay ? (pay.paid_by ? memberName(pay.paid_by) : 'Cuenta común') : '') +
           sheetCell(pay ? pay.payment_method : '') + sheetCell(pay ? fmtDate(pay.paid_on) : '');
+      });
+      notAppliesItems(month, houseEntries(month)).forEach(function (it) {
+        rows.push(sheetCell(it.name) + sheetCell(it.group_name === 'ninos' ? 'Niños' : 'Casa') +
+          sheetCell('No aplica') + sheetCell(splitLabel(it)) + sheetCell('No aplica') + sheetCell('') + sheetCell('') + sheetCell(''));
       });
       return { title: 'Casa y niños · ' + monthLabel(month), head: head, rows: rows };
     }
@@ -2396,7 +2429,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '12';
+  var APP_VERSION = '13';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.

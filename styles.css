@@ -296,3 +296,6 @@ main { padding: 10px 10px 90px; }
 .sheet-table .st-paid { background: #d9f2d9; }
 .sheet-table .st-pend { background: #ffe0b3; }
 .sheet-open { position: fixed; right: 10px; bottom: 70px; z-index: 40; min-height: 30px; padding: 4px 10px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+
+.house-na { background: #f2f2f2; color: #777; }
+.house-na .item-amount { color: #777; font-style: italic; }
