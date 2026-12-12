@@ -91,6 +91,7 @@
     <main>
       <!-- Gastos -->
       <section id="tab-gastos" class="tab">
+        <div id="cuenta-content"></div>
         <button type="button" class="btn primary block big" data-action="new-expense">+ Nuevo gasto</button>
         <p id="gastos-total" class="muted"></p>
         <div id="list-expenses"></div>
@@ -122,6 +123,9 @@
           <h2>Tu nombre</h2>
           <label>Nombre que ve tu pareja
             <input id="profile-name" type="text" maxlength="40" required>
+          </label>
+          <label>Tu aportación mensual a la cuenta común (€)
+            <input id="profile-contrib" type="text" inputmode="decimal" placeholder="0,00">
           </label>
           <button type="submit" class="btn primary block">Guardar nombre</button>
         </form>
