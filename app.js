@@ -676,8 +676,15 @@
         [0, 30, 50, 70, 100].map(function (v) {
           return '<option value="' + v + '"' + (v === pct ? ' selected' : '') + '>' + v + ' %</option>';
         }).join('') + '</select>';
+      var adj = '';
+      if (it.tickets) {
+        var spent = ticketsOf(it.id, month).reduce(function (t, x) { return t + x.amount_cents; }, 0);
+        var diff = en.amount - spent;
+        adj = '<div class="item-sub">Tickets: ' + GF.formatCents(spent) + ' · ' +
+          (diff >= 0 ? 'te faltan ' + GF.formatCents(diff) : 'te pasaste ' + GF.formatCents(-diff)) + '</div>';
+      }
       rows += '<div class="item xfer-row"><div class="item-main"><div class="item-title">' + esc(it.name) + '</div>' +
-        '<div class="item-sub">Total ' + GF.formatCents(en.amount) + ' · mi parte ' + GF.formatCents(mine) + '</div></div>' +
+        '<div class="item-sub">Presupuesto ' + GF.formatCents(en.amount) + ' · mi parte ' + GF.formatCents(mine) + '</div>' + adj + '</div>' +
         sel + '</div>';
     });
     return '<div class="card"><h2>Lo que transfiero este mes</h2>' +
