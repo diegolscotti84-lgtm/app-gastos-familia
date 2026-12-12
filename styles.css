@@ -375,3 +375,14 @@ main { padding: 10px 10px 90px; }
 .splash img { width: 200px; height: 200px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
 .wel-logo { text-align: center; margin: 2px 0 6px; }
 .wel-logo img { width: 160px; height: 160px; border-radius: 24px; display: inline-block; }
+
+/* Bienvenida: marco visible, tarjetas pulsables y bloque de casa destacado */
+.welcome-box { border: 3px solid var(--brand); border-radius: 20px; box-shadow: 0 12px 32px rgba(0,0,0,.35); max-height: 92vh; overflow-y: auto; }
+.wel-go { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); cursor: pointer; border: 1px solid var(--line); }
+.wel-go:active { transform: scale(.99); }
+.wel-kpis .wel-go { margin-bottom: 0; }
+.wel-main { background: var(--card); border: 2px solid var(--accent); }
+.wel-huge { font-size: 40px; font-weight: 800; line-height: 1.1; margin: 2px 0 8px; color: var(--ink); }
+.wel-more { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--accent); }
+.wel-hero .wel-more { color: #fff; }
+.wel-hero { border: 0; }

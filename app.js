@@ -2641,27 +2641,32 @@
     var html = '<div class="wel-logo"><img src="icons/loader.gif" alt="" width="160" height="160"></div>' +
       '<div class="wel-head"><div class="wel-sub">Hola ' + esc(nombre) + '</div>' +
       '<h2>Resumen de ' + esc(monthLabel(month)) + '</h2></div>' +
-      '<div class="wel-card wel-hero"><div class="wel-label">Deuda pendiente total</div>' +
+      // Casa: primero y más grande. Cada tarjeta lleva a su pestaña.
+      '<button type="button" class="wel-card wel-main wel-go" data-action="welcome-go" data-tab="casa">' +
+      '<div class="wel-label">Casa · total del mes</div>' +
+      '<div class="wel-huge">' + GF.formatCents(totalMes) + '</div>' +
+      '<div class="wel-bar"><div style="width:' + pct + '%"></div></div>' +
+      '<div class="wel-row"><div><span>Pagado</span><b class="ok-txt">' + GF.formatCents(paidC) + '</b> · ' + paidN +
+      '</div><div><span>Pendiente</span><b class="warn-txt">' + GF.formatCents(pendC) + '</b> · ' + pendN + '</div></div>' +
+      '<div class="wel-more">Ir a Casa ›</div></button>' +
+      '<button type="button" class="wel-card wel-hero wel-go" data-action="welcome-go" data-tab="deudas">' +
+      '<div class="wel-label">Deuda pendiente total</div>' +
       '<div class="wel-big">' + GF.formatCents(debtRem) + '</div>' +
       '<div class="wel-row"><div><span>Tú debes</span><b>' + GF.formatCents(myDebt) + '</b></div>' +
       '<div><span>' + esc(partnerName()) + ' debe</span><b>' + GF.formatCents(partnerDebt) + '</b></div></div>' +
       (ledgerOpen.length ? '<div class="wel-foot">Diferencias sin saldar: tú debes ' + GF.formatCents(ledgerMe) +
-        ' · te deben ' + GF.formatCents(ledgerPartner) + '</div>' : '') + '</div>' +
-      '<div class="wel-card"><div class="wel-label">Casa · total del mes</div>' +
-      '<div class="wel-big">' + GF.formatCents(totalMes) + '</div>' +
-      '<div class="wel-bar"><div style="width:' + pct + '%"></div></div>' +
-      '<div class="wel-row"><div><span>Pagado</span><b class="ok-txt">' + GF.formatCents(paidC) + '</b> · ' + paidN +
-      '</div><div><span>Pendiente</span><b class="warn-txt">' + GF.formatCents(pendC) + '</b> · ' + pendN + '</div></div></div>' +
+        ' · te deben ' + GF.formatCents(ledgerPartner) + '</div>' : '') +
+      '<div class="wel-more">Ir a Deudas ›</div></button>' +
       '<div class="wel-kpis">' +
-      '<div class="wel-card"><div class="wel-label">Por comprar</div><div class="wel-big">' + comprar + '</div></div>' +
-      '<div class="wel-card"><div class="wel-label">Extras pendientes</div><div class="wel-big">' + extrasPend + '</div></div>' +
+      '<button type="button" class="wel-card wel-go" data-action="welcome-go" data-tab="listas"><div class="wel-label">Por comprar</div><div class="wel-big">' + comprar + '</div></button>' +
+      '<button type="button" class="wel-card wel-go" data-action="welcome-go" data-tab="listas"><div class="wel-label">Extras pendientes</div><div class="wel-big">' + extrasPend + '</div></button>' +
       '</div>' +
       '<button type="button" class="btn primary block big" data-action="close-welcome">Entrar</button>';
     $('welcome-content').innerHTML = html;
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '18';
+  var APP_VERSION = '19';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2886,6 +2891,10 @@
       case 'refresh-app': refreshApp(); break;
       case 'check-gemini': checkGemini(); break;
       case 'close-welcome': $('welcome').classList.add('hidden'); break;
+      case 'welcome-go':
+        $('welcome').classList.add('hidden');
+        setTab(el.getAttribute('data-tab'));
+        break;
       default: break;
     }
   }
