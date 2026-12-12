@@ -386,3 +386,9 @@ main { padding: 10px 10px 90px; }
 .wel-more { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--accent); }
 .wel-hero .wel-more { color: #fff; }
 .wel-hero { border: 0; }
+
+/* Cabecera en una sola línea: título más pequeño con puntos suspensivos si no cabe, botón de actualizar mínimo */
+.topbar h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.topbar { padding: 10px 12px; }
+.topbar .refresh-btn { padding: 2px 4px; min-height: 0; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
+.topbar .refresh-btn svg { width: 14px; height: 14px; }

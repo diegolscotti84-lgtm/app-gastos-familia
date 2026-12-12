@@ -2666,7 +2666,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '19';
+  var APP_VERSION = '20';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
