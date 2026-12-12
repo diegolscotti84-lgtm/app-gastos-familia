@@ -345,3 +345,27 @@ main { padding: 10px 10px 90px; }
 .theme-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .theme-row .btn { flex: 1 1 0; min-width: 110px; font-size: 13px; }
 .theme-row .btn.primary { outline: 3px solid var(--focus); }
+
+/* Pantalla de bienvenida: tarjetas con cifras grandes en azul */
+.welcome-box { max-width: 440px; padding: 12px; background: var(--bg); }
+.wel-head { padding: 4px 4px 8px; }
+.wel-head h2 { margin: 0; font-size: 18px; color: var(--ink); }
+.wel-sub { font-size: 13px; color: var(--muted); }
+.wel-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; margin-bottom: 8px; }
+.wel-hero { background: linear-gradient(135deg, var(--brand), var(--accent)); color: #fff; border: 0; }
+.wel-hero .wel-label, .wel-hero .wel-row span, .wel-hero .wel-foot { color: rgba(255,255,255,.85); }
+.wel-hero .wel-row b { color: #fff; }
+.wel-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.wel-big { font-size: 30px; font-weight: 800; line-height: 1.15; margin: 2px 0 6px; }
+.wel-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.wel-row span { display: block; color: var(--muted); }
+.wel-row b { font-size: 16px; }
+.wel-foot { font-size: 12px; margin-top: 8px; }
+.wel-bar { height: 10px; background: var(--soft); border-radius: 6px; overflow: hidden; margin: 6px 0; }
+.wel-bar > div { height: 100%; background: var(--paid-line); border-radius: 6px; }
+.ok-txt { color: var(--paid-line); }
+.warn-txt { color: var(--pend-line); }
+.wel-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wel-kpis .wel-card { margin-bottom: 0; background: var(--tile); }
+.wel-kpis .wel-big { font-size: 26px; color: var(--brand); }
+[data-theme="dark"] .wel-kpis .wel-big { color: var(--ink); }

@@ -2615,22 +2615,52 @@
     var comprar = S.shoppingItems.filter(function (x) { return x.kind === 'compra' && !x.done; }).length;
     var comprados = S.shoppingItems.filter(function (x) { return x.kind === 'compra' && x.done; }).length;
     var extrasPend = S.shoppingItems.filter(function (x) { return x.kind === 'extra' && !x.done; }).length;
-    var html = '<h2>Resumen · ' + esc(monthLabel(month)) + '</h2>' +
-      '<div class="tiles">' +
-      tile('Pagado', GF.formatCents(paidC) + ' · ' + paidN, 'ok') +
-      tile('Pendiente', GF.formatCents(pendC) + ' · ' + pendN, 'warn') +
-      '</div>' +
-      '<div class="tiles">' +
-      tile('Por comprar', String(comprar), comprar ? 'warn' : 'ok') +
-      tile('Ya comprados', String(comprados), 'ok') +
-      tile('Extras pendientes', String(extrasPend), extrasPend ? 'warn' : 'ok') +
+    // Deuda pendiente real: lo que queda por pagar de cada partida, repartido entre los dos.
+    var a = meId();
+    var pr = partnerRow();
+    var b = pr ? pr.user_id : null;
+    var debtRem = 0, myDebt = 0, partnerDebt = 0;
+    S.debts.forEach(function (d) {
+      var st = GF.debtStatus(d, [], a, b);
+      var rem = 0;
+      instOf(d.id).forEach(function (x) { if (!x.paid_on) rem += x.amount_cents; });
+      debtRem += rem;
+      var mine = d.total_cents ? Math.round(rem * st.shareA / d.total_cents) : 0;
+      myDebt += mine;
+      partnerDebt += rem - mine;
+    });
+    var ledgerOpen = S.debtLedger.filter(function (x) { return !x.settled_on; });
+    var ledgerMe = 0, ledgerPartner = 0;
+    ledgerOpen.forEach(function (x) {
+      if (x.debtor_id === a) ledgerMe += x.amount_cents; else ledgerPartner += x.amount_cents;
+    });
+    var totalMes = paidC + pendC;
+    var pct = totalMes ? Math.round(paidC * 100 / totalMes) : 0;
+    var nombre = memberName(a);
+
+    var html = '<div class="wel-head"><div class="wel-sub">Hola ' + esc(nombre) + '</div>' +
+      '<h2>Resumen de ' + esc(monthLabel(month)) + '</h2></div>' +
+      '<div class="wel-card wel-hero"><div class="wel-label">Deuda pendiente total</div>' +
+      '<div class="wel-big">' + GF.formatCents(debtRem) + '</div>' +
+      '<div class="wel-row"><div><span>Tú debes</span><b>' + GF.formatCents(myDebt) + '</b></div>' +
+      '<div><span>' + esc(partnerName()) + ' debe</span><b>' + GF.formatCents(partnerDebt) + '</b></div></div>' +
+      (ledgerOpen.length ? '<div class="wel-foot">Diferencias sin saldar: tú debes ' + GF.formatCents(ledgerMe) +
+        ' · te deben ' + GF.formatCents(ledgerPartner) + '</div>' : '') + '</div>' +
+      '<div class="wel-card"><div class="wel-label">Casa · total del mes</div>' +
+      '<div class="wel-big">' + GF.formatCents(totalMes) + '</div>' +
+      '<div class="wel-bar"><div style="width:' + pct + '%"></div></div>' +
+      '<div class="wel-row"><div><span>Pagado</span><b class="ok-txt">' + GF.formatCents(paidC) + '</b> · ' + paidN +
+      '</div><div><span>Pendiente</span><b class="warn-txt">' + GF.formatCents(pendC) + '</b> · ' + pendN + '</div></div></div>' +
+      '<div class="wel-kpis">' +
+      '<div class="wel-card"><div class="wel-label">Por comprar</div><div class="wel-big">' + comprar + '</div></div>' +
+      '<div class="wel-card"><div class="wel-label">Extras pendientes</div><div class="wel-big">' + extrasPend + '</div></div>' +
       '</div>' +
       '<button type="button" class="btn primary block big" data-action="close-welcome">Entrar</button>';
     $('welcome-content').innerHTML = html;
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '16';
+  var APP_VERSION = '17';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
