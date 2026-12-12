@@ -2,6 +2,14 @@
 -- Listas: compra habitual y extras (ropa, calzado...). Ejecutar en Supabase > SQL Editor.
 -- Es idempotente.
 -- =====================================================================
+-- Requiere que ya exista account_movements (lo crea cambios_cuotas_cuenta.sql).
+do $$
+begin
+  if to_regclass('public.account_movements') is null then
+    raise exception 'Ejecuta antes supabase/cambios_cuotas_cuenta.sql (falta la tabla account_movements)';
+  end if;
+end $$;
+
 create table if not exists public.shopping_items (
   id            uuid primary key default gen_random_uuid(),
   household_id  uuid not null references public.households(id) on delete cascade,
