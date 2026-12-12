@@ -1187,6 +1187,18 @@
     $('gemini-key').value = '';
   }
 
+  // Muestra en Ajustes qué modelo usaría la app con esta clave (y la versión de la app que se está ejecutando).
+  function checkGemini() {
+    var key = geminiKey();
+    var out = $('gemini-model');
+    if (!key) { out.textContent = 'Primero guarda tu clave de Gemini.'; return; }
+    S.geminiModels = null;
+    out.textContent = 'Consultando modelos...';
+    pickGeminiModels(key, function (err, list) {
+      out.textContent = err ? err.message : ('Modelo que usa la app: ' + list[0] + ' (app versión ' + APP_VERSION + ')');
+    });
+  }
+
   // Pide a Google la lista de modelos de esta clave y elige uno de visión que sirva para generateContent.
   function pickGeminiModels(key, cb) {
     if (S.geminiModels) { cb(null, S.geminiModels); return; }
@@ -1247,7 +1259,7 @@
         if (!res.ok) {
           var detail = '';
           try { detail = JSON.parse(body).error.message; } catch (e) { detail = body.slice(0, 160); }
-          cb(new Error('Gemini (modelo ' + model + ') respondió error ' + res.status + ': ' + detail));
+          cb(new Error('Gemini (modelo ' + model + ', app versión ' + APP_VERSION + ') respondió error ' + res.status + ': ' + detail));
           return;
         }
         try {
@@ -2277,7 +2289,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '7';
+  var APP_VERSION = '8';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
@@ -2454,6 +2466,7 @@
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;
       case 'refresh-app': refreshApp(); break;
+      case 'check-gemini': checkGemini(); break;
       case 'close-welcome': $('welcome').classList.add('hidden'); break;
       default: break;
     }
