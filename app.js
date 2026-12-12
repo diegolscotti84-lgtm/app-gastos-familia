@@ -1366,7 +1366,9 @@
   // ---------- listas: compra habitual y extras ----------
   function renderListas() {
     var html = '';
-    var compra = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; });
+    // Pendientes arriba; los comprados bajan. Desmarcar un producto lo sube otra vez.
+    var compra = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; })
+      .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
     var extras = S.shoppingItems.filter(function (x) { return x.kind === 'extra'; });
 
     html += '<div class="card form"><h2>Compra habitual</h2>' +
