@@ -1106,7 +1106,8 @@
       '</div></div></div>';
     html += '<div class="item-actions"><button type="button" class="btn primary" data-action="add-ticket" data-id="' +
       esc(it.id) + '">' + (S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto') + '</button>' +
-      '<button type="button" class="btn" data-action="scan-ticket" data-id="' + esc(it.id) + '">Foto del ticket</button></div>';
+      '<button type="button" class="btn" data-action="scan-ticket" data-id="' + esc(it.id) + '">Hacer foto del ticket</button>' +
+      '<button type="button" class="btn" data-action="scan-ticket-gallery" data-id="' + esc(it.id) + '">Elegir de galería</button></div>';
     if (S.ticketItemId === it.id) {
       html += '<form id="ticket-form" class="card form compact">' +
         '<input type="hidden" name="tid" value="' + esc(it.id) + '">' +
@@ -1378,7 +1379,8 @@
     var html = '<div class="card">' + monthNavHtml(month) + '<h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
       '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' +
-      '<button type="button" class="btn primary block" data-action="read-ticket">Foto del ticket (cámara o galería)</button>' +
+      '<button type="button" class="btn primary block" data-action="read-ticket">Hacer foto del ticket</button>' +
+      '<button type="button" class="btn block" data-action="read-ticket-gallery">Elegir foto de la galería</button>' +
       '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
 
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
@@ -2190,8 +2192,13 @@
         S.viewMonth = null;
         renderTab();
         break;
-      case 'read-ticket': $('ticket-file').click(); break;
+      case 'read-ticket': $('ticket-cam').click(); break;
+      case 'read-ticket-gallery': $('ticket-file').click(); break;
       case 'scan-ticket':
+        S.ticketTargetId = id;
+        $('ticket-cam').click();
+        break;
+      case 'scan-ticket-gallery':
         S.ticketTargetId = id;
         $('ticket-file').click();
         break;
@@ -2267,7 +2274,7 @@
       saveTransferPick(ev.target.getAttribute('data-xfer'), ev.target.getAttribute('data-month'), parseInt(ev.target.value, 10));
       return;
     }
-    if (ev.target.id === 'ticket-file') {
+    if (ev.target.id === 'ticket-file' || ev.target.id === 'ticket-cam') {
       var file = ev.target.files && ev.target.files[0];
       ev.target.value = '';
       if (file) readTicketFile(file);
