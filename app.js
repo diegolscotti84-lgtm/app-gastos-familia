@@ -1341,6 +1341,9 @@
       '<label>Quién pagó<select name="tcpaidby">' + payerOptions(card.payer || null) + '</select></label>' +
       '<label>Cómo<select name="tcmethod">' + methodOptions(card.method) + '</select></label>' +
       '<label><input type="checkbox" name="tcsuper"' + (isSuper ? ' checked' : '') + '> Es supermercado (suma a los 750 €)</label>' +
+      '<label>Categoría (si no es supermercado)<select name="tccat">' +
+      GF.CATEGORIES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('') +
+      '</select></label>' +
       '<label>Si no es supermercado, reparto<select name="tcsplit">' +
       '<option value="50|">50 / 50</option>' +
       '<option value="70|' + esc(me) + '">70 % yo / 30 % pareja</option>' +
@@ -1371,7 +1374,7 @@
       movement_date: date,
       member_id: form.elements.tcpaidby.value || null,
       description: form.elements.tcstore.value.trim() || (supermarket ? 'Supermercado' : 'Ticket'),
-      category: supermarket ? 'Alimentación' : 'Otros',
+      category: supermarket ? 'Alimentación' : form.elements.tccat.value,
       split_pct: supermarket ? item.split_pct : parseInt(parts[0], 10),
       split_member: supermarket ? item.split_member : (parts[1] || null),
       payment_method: form.elements.tcmethod.value || null,
