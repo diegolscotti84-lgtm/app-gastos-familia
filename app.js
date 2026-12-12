@@ -1429,7 +1429,7 @@
           '<label>Fecha<input name="xdate" type="date" required value="' + todayIso() + '"></label>' +
           '<label>Quién pagó<select name="xpaidby">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select name="xmethod">' + methodOptions(null) + '</select></label>' +
-          '<div id="xsplit-wrap"' + '><label>Reparto (solo si lo paga uno de los dos)<select name="xsplit">' +
+          '<div id="xsplit-wrap" style="display:none"><label>¿El reparto es 50/50 o 70/30?<select name="xsplit">' +
           '<option value="50|">50 / 50</option>' +
           '<option value="70|' + esc(meId()) + '">70 % yo / 30 % pareja</option>' +
           (partnerRow() ? '<option value="30|' + esc(meId()) + '">30 % yo / 70 % pareja</option>' : '') +
