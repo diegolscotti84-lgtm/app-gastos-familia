@@ -1948,6 +1948,28 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // Borra la caché de la app y el service worker, y recarga la última versión.
+  // No toca la sesión de Supabase (localStorage) ni las cookies, ni los datos (están en Supabase).
+  function refreshApp() {
+    var tasks = [];
+    if ('serviceWorker' in navigator) {
+      tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+        return Promise.all(regs.map(function (r) { return r.unregister(); }));
+      }));
+    }
+    if ('caches' in window) {
+      tasks.push(caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      }));
+    }
+    toast('Actualizando la app…');
+    Promise.all(tasks).then(function () {
+      window.location.href = window.location.pathname + '?v=' + Date.now();
+    }).catch(function () {
+      window.location.reload();
+    });
+  }
+
   function logout() {
     gcalClear();
     sb.auth.signOut().then(function () {
@@ -2075,6 +2097,7 @@
       case 'delete-debt-payment': deleteDebtPayment(id); break;
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;
+      case 'refresh-app': refreshApp(); break;
       default: break;
     }
   }
