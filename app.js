@@ -456,6 +456,12 @@
   function renderAjustes() {
     var v = document.getElementById('app-version');
     if (v) v.textContent = APP_VERSION;
+    var us = document.getElementById('update-status');
+    if (us) {
+      var um = null;
+      try { um = localStorage.getItem('gf_update_msg'); } catch (e) { um = null; }
+      us.textContent = (um ? um + ' · ' : '') + 'Versión instalada: ' + APP_VERSION;
+    }
     var me = memberRow(meId());
     $('profile-name').value = me ? me.display_name : '';
     $('profile-contrib').value = me ? GF.centsToInput(me.monthly_contribution_cents || 0) : '0,00';
@@ -2666,7 +2672,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '20';
+  var APP_VERSION = '21';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2707,29 +2713,51 @@
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
   // No toca la sesión de Supabase (localStorage) ni las cookies, ni los datos (están en Supabase).
+  // Actualizar: compara con version.json, borra SW y cachés, refresca los archivos de la app y recarga la versión publicada.
+  function withTimeout(p, ms) {
+    return Promise.race([p, new Promise(function (res) { setTimeout(function () { res(null); }, ms); })]);
+  }
+
+  function cleanCaches() {
+    var jobs = [];
+    if ('serviceWorker' in navigator) {
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+        return Promise.all(regs.map(function (r) { return r.unregister(); }));
+      }).catch(function () { return null; }));
+    }
+    if ('caches' in window) {
+      jobs.push(caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      }).catch(function () { return null; }));
+    }
+    return Promise.all(jobs);
+  }
+
   function refreshApp() {
     var btn = document.querySelector('.topbar .refresh-btn');
     if (btn) btn.classList.add('spinning');
-    var tasks = [];
-    if ('serviceWorker' in navigator) {
-      tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
-        return Promise.all(regs.map(function (r) { return r.unregister(); }));
-      }));
-    }
-    if ('caches' in window) {
-      tasks.push(caches.keys().then(function (keys) {
-        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-      }));
-    }
-    toast('Actualizando la app…');
-    var remote = fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+    toast('Comprobando la última versión…');
+    var local = APP_VERSION;
+    var remoteP = withTimeout(fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) { return String(j.version); })
-      .catch(function () { return null; });
-    Promise.all([remote].concat(tasks)).then(function (res) {
-      var v = res[0];
-      var url = window.location.pathname + '?v=' + (v || 'x') + '-' + Date.now();
-      window.location.href = url;
+      .catch(function () { return null; }), 5000);
+    remoteP.then(function (remote) {
+      var msg = !remote ? 'No se pudo comprobar la última versión. Versión instalada: ' + local + '.'
+        : (remote === local ? 'Ya tenías la última versión (' + local + ').'
+          : 'Actualizada de la versión ' + local + ' a la ' + remote + '.');
+      try { localStorage.setItem('gf_update_msg', msg); } catch (e) { /* ignorar */ }
+      // 1) Quitar el service worker y las cachés (sin depender de que respondan).
+      return withTimeout(cleanCaches(), 4000).then(function () {
+        // 2) Volver a pedir los archivos de la app, para que el navegador guarde la copia nueva.
+        var files = ['index.html', 'app.js', 'lib.js', 'config.js', 'styles.css', 'sw.js', 'version.json'];
+        return Promise.all(files.map(function (f) {
+          return withTimeout(fetch(f, { cache: 'reload' }).catch(function () { return null; }), 4000);
+        }));
+      }).then(function () {
+        // 3) Abrir la página con una dirección nueva para no reutilizar la copia vieja.
+        window.location.replace(window.location.pathname + '?v=' + (remote || 'x') + '&t=' + Date.now());
+      });
     }).catch(function () {
       window.location.reload();
     });
