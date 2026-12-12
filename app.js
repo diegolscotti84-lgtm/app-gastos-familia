@@ -1168,8 +1168,7 @@
 
   // ---------- lectura de tickets con Gemini ----------
   var GEMINI_KEY = 'gf_gemini_key';
-  // Modelos de visión a probar en orden: si uno no existe (404), se prueba el siguiente.
-  var GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+  // Sin nombres fijos de modelo: el modelo sale siempre de la lista que Google devuelve para tu clave.
   var TICKET_PROMPT = 'Eres un lector de tickets de compra de España. Devuelve SOLO JSON con: ' +
     'store (nombre del comercio), date (YYYY-MM-DD), total_eur (total pagado, número con punto decimal), ' +
     'card_last4 (últimos 4 dígitos de la tarjeta si aparecen, si no null), ' +
@@ -1221,14 +1220,14 @@
 
   // Llama a Gemini con el primer modelo de la lista que responda; si uno da 404, pasa al siguiente.
   function askGemini(key, b64, idx, cb) {
-    if (idx === 0 && !S.geminiModels) {
-      pickGeminiModels(key, function (err, list) {
+    if (!S.geminiModels) {
+      pickGeminiModels(key, function (err) {
         if (err) { cb(err); return; }
         askGemini(key, b64, 0, cb);
       });
       return;
     }
-    var models = S.geminiModels || GEMINI_MODELS;
+    var models = S.geminiModels;
     if (idx >= models.length) { cb(new Error('Ningún modelo de Gemini respondió. Prueba más tarde.')); return; }
     var model = models[idx];
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model +
@@ -2278,7 +2277,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '6';
+  var APP_VERSION = '7';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
