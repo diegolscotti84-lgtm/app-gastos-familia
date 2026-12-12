@@ -1260,11 +1260,11 @@
           '<label>Fecha<input name="xdate" type="date" required value="' + todayIso() + '"></label>' +
           '<label>Quién pagó<select name="xpaidby">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select name="xmethod">' + methodOptions(null) + '</select></label>' +
-          '<label>Reparto<select name="xsplit">' +
+          '<div id="xsplit-wrap"' + '><label>Reparto (solo si lo paga uno de los dos)<select name="xsplit">' +
           '<option value="50|">50 / 50</option>' +
           '<option value="70|' + esc(meId()) + '">70 % yo / 30 % pareja</option>' +
           (partnerRow() ? '<option value="30|' + esc(meId()) + '">30 % yo / 70 % pareja</option>' : '') +
-          '</select></label>' +
+          '</select></label></div>' +
           '<button type="submit" class="btn primary block">Guardar como gasto extra</button>' +
           '</form>';
       }
@@ -1321,7 +1321,8 @@
     var item = null;
     S.shoppingItems.forEach(function (x) { if (x.id === form.elements.xid.value) item = x; });
     if (!item) return;
-    var parts = form.elements.xsplit.value.split('|');
+    // Si lo paga la cuenta común, el reparto es 50/50 de forma automática.
+    var parts = (form.elements.xpaidby.value ? form.elements.xsplit.value : '50|').split('|');
     setBusy(form, true);
     sb.from('account_movements').insert({
       household_id: S.householdId,
@@ -1758,6 +1759,11 @@
   }
 
   function onChange(ev) {
+    if (ev.target.name === 'xpaidby') {
+      var wrap = document.getElementById('xsplit-wrap');
+      if (wrap) wrap.style.display = ev.target.value ? '' : 'none';
+      return;
+    }
     if (ev.target.id === 'filter-month') {
       S.filterMonth = ev.target.value;
       renderTab();
