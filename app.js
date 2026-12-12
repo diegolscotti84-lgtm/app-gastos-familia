@@ -458,7 +458,7 @@
     var a = meId();
     var p = partnerRow();
     var b = p ? p.user_id : null;
-    var month = currentMonth();
+    var month = budgetMonth();
     var totalRem = 0, myRem = 0, partnerRem = 0, monthDue = 0;
     var html = '';
 
@@ -965,6 +965,19 @@
       (item.split_member === meId() ? partnerName() : memberName(meId()));
   }
 
+  // Mes de presupuesto: a partir del día 28 ya cuenta el mes siguiente (los ingresos entran el 28).
+  function budgetMonth() {
+    var parts = todayIso().split('-');
+    var y = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    var d = parseInt(parts[2], 10);
+    if (d >= 28) {
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+    }
+    return y + '-' + pad(m);
+  }
+
   // Cuotas de la casa que caen en un mes: { item, amount }
   function houseEntries(month) {
     var out = [];
@@ -990,8 +1003,14 @@
   }
 
   function renderCasa() {
-    var month = currentMonth();
+    var month = budgetMonth();
     var entries = houseEntries(month);
+    // Pendientes arriba; los pagados bajan.
+    entries.sort(function (x, y) {
+      var px = housePaymentOf(x.item.id, month) ? 1 : 0;
+      var py = housePaymentOf(y.item.id, month) ? 1 : 0;
+      return px - py;
+    });
     var paid = 0, pending = 0;
     entries.forEach(function (en) {
       var pay = housePaymentOf(en.item.id, month);
