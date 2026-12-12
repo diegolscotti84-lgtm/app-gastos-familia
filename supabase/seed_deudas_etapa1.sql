@@ -1,6 +1,7 @@
 -- =====================================================================
 -- Carga de las 6 partidas de deuda del Acuerdo Etapa 1 (48 meses sin intereses).
--- Ejecutar UNA vez en Supabase > SQL Editor, después de schema.sql.
+-- Ejecutar en Supabase > SQL Editor, después de schema.sql Y de crear el hogar en la app.
+-- Es seguro repetirlo: si ya hay partidas, no añade más.
 -- Requiere que ya existan el hogar y los dos miembros con nombres "Diego" y "Florencia".
 -- Si cambias el primer mes de pago, edítalo después en la app (botón Editar).
 -- =====================================================================
@@ -12,10 +13,20 @@ declare
   v_count integer;
 begin
   select count(*) into v_count from public.households;
-  if v_count <> 1 then
-    raise exception 'Se esperaba un único hogar y hay %', v_count;
+  if v_count = 0 then
+    raise exception 'Primero crea el hogar en la app (entra, crea el hogar y une a Florencia) y vuelve a ejecutar este script';
+  end if;
+  if v_count > 1 then
+    raise exception 'Hay % hogares. Este script solo sirve con uno', v_count;
   end if;
   select id into v_hid from public.households limit 1;
+
+  -- Idempotente: si ya hay partidas, no las duplica.
+  select count(*) into v_count from public.debts where household_id = v_hid;
+  if v_count > 0 then
+    raise notice 'Ya hay % partidas en el hogar; no se cargan de nuevo', v_count;
+    return;
+  end if;
 
   select user_id into v_diego from public.household_members
     where household_id = v_hid and display_name = 'Diego' limit 1;
