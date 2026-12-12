@@ -1,0 +1,719 @@
+/* Gastos Familia: interfaz y acceso a Supabase.
+ * Estilo ES5 (var/function) para Chrome antiguo. Sin build. */
+(function () {
+  'use strict';
+
+  var sb = null;
+  var S = {
+    session: null,
+    user: null,
+    householdId: null,
+    household: null,
+    members: [],
+    children: [],
+    expenses: [],
+    settlements: [],
+    tab: 'gastos',
+    editingId: null,
+    filterMonth: null,
+    filterChild: '',
+    showSettlement: false,
+    authMode: 'login'
+  };
+  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+    'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  var toastTimer = null;
+
+  // ---------- utilidades ----------
+  function $(id) { return document.getElementById(id); }
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function todayIso() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function currentMonth() { return todayIso().slice(0, 7); }
+
+  function monthLabel(ym) {
+    var p = ym.split('-');
+    return MESES[parseInt(p[1], 10) - 1] + ' ' + p[0];
+  }
+
+  function fmtDate(iso) {
+    var p = iso.split('-');
+    return p[2] + '/' + p[1] + '/' + p[0];
+  }
+
+  function errMsg(e) {
+    var m = (e && e.message) ? e.message : 'Ha ocurrido un error';
+    if (/Invalid login credentials/i.test(m)) return 'Email o contraseña incorrectos';
+    if (/already registered/i.test(m)) return 'Ese email ya está registrado';
+    if (/Password should be/i.test(m)) return 'La contraseña debe tener al menos 6 caracteres';
+    return m;
+  }
+
+  function toast(msg, isError) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 3500);
+  }
+
+  function showView(name) {
+    ['loading', 'auth', 'setup', 'main'].forEach(function (v) {
+      $('view-' + v).classList.toggle('hidden', v !== name);
+    });
+  }
+
+  function setBusy(form, busy) {
+    var btns = form.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = busy;
+  }
+
+  function failForm(form, e) {
+    setBusy(form, false);
+    toast(errMsg(e), true);
+  }
+
+  function displayNameFromSession() {
+    var m = S.user && S.user.user_metadata;
+    return (m && m.display_name) ? m.display_name : 'Yo';
+  }
+
+  // ---------- datos y helpers ----------
+  function meId() { return S.user ? S.user.id : null; }
+
+  function memberRow(uid) {
+    for (var i = 0; i < S.members.length; i++) {
+      if (S.members[i].user_id === uid) return S.members[i];
+    }
+    return null;
+  }
+
+  function partnerRow() {
+    for (var i = 0; i < S.members.length; i++) {
+      if (S.members[i].user_id !== meId()) return S.members[i];
+    }
+    return null;
+  }
+
+  function memberName(uid) {
+    var r = memberRow(uid);
+    return r ? r.display_name : 'Pareja';
+  }
+
+  function partnerName() {
+    var p = partnerRow();
+    return p ? p.display_name : 'Pareja';
+  }
+
+  function otherId(uid) {
+    if (uid === meId()) {
+      var p = partnerRow();
+      return p ? p.user_id : null;
+    }
+    return meId();
+  }
+
+  function childName(id) {
+    if (!id) return 'General';
+    for (var i = 0; i < S.children.length; i++) {
+      if (S.children[i].id === id) return S.children[i].name;
+    }
+    return 'General';
+  }
+
+  function splitText(e) {
+    if (e.split_pct === 50) return '50% / 50%';
+    var other = otherId(e.split_member);
+    return memberName(e.split_member) + ' ' + e.split_pct + '% · ' +
+      (other ? memberName(other) : 'Pareja') + ' ' + (100 - e.split_pct) + '%';
+  }
+
+  function filteredExpenses() {
+    return S.expenses.filter(function (e) {
+      return GF.matchesFilter(e, S.filterMonth, S.filterChild);
+    });
+  }
+
+  function sumCents(list) {
+    var t = 0;
+    list.forEach(function (e) { t += e.amount_cents; });
+    return t;
+  }
+
+  function loadAll() {
+    return sb.from('household_members').select('user_id, household_id, display_name').then(function (r) {
+      if (r.error) throw r.error;
+      var rows = r.data || [];
+      var mine = null;
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].user_id === meId()) mine = rows[i];
+      }
+      if (!mine) return false;
+      S.householdId = mine.household_id;
+      S.members = rows;
+      var hid = S.householdId;
+      return Promise.all([
+        sb.from('households').select('*').eq('id', hid).single(),
+        sb.from('children').select('*').eq('household_id', hid).order('position', { ascending: true }),
+        sb.from('expenses').select('*').eq('household_id', hid)
+          .order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
+        sb.from('settlements').select('*').eq('household_id', hid)
+          .order('paid_on', { ascending: false }).order('created_at', { ascending: false })
+      ]).then(function (res) {
+        for (var j = 0; j < res.length; j++) {
+          if (res[j].error) throw res[j].error;
+        }
+        S.household = res[0].data;
+        S.children = res[1].data || [];
+        S.expenses = res[2].data || [];
+        S.settlements = res[3].data || [];
+        return true;
+      });
+    });
+  }
+
+  function route() {
+    if (!S.session) {
+      S.user = null;
+      showView('auth');
+      return Promise.resolve();
+    }
+    S.user = S.session.user;
+    return loadAll().then(function (hasHousehold) {
+      if (!hasHousehold) { showView('setup'); return; }
+      showView('main');
+      renderAll();
+    }).catch(function (e) {
+      $('loading-text').textContent = errMsg(e);
+      showView('loading');
+    });
+  }
+
+  // ---------- renderizado ----------
+  function renderAll() {
+    $('household-title').textContent = S.household ? S.household.name : 'Gastos Familia';
+    if (S.tab === 'form') S.tab = 'gastos';
+    setTab(S.tab);
+  }
+
+  function setTab(tab) {
+    S.tab = tab;
+    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', ajustes: 'tab-ajustes', form: 'tab-form' };
+    Object.keys(map).forEach(function (k) {
+      $(map[k]).classList.toggle('hidden', k !== tab);
+    });
+    var btns = document.querySelectorAll('.bottom-nav [data-tab]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-tab') === tab);
+    }
+    $('filter-bar').classList.toggle('hidden', tab !== 'gastos' && tab !== 'resumen');
+    renderTab();
+    window.scrollTo(0, 0);
+  }
+
+  function renderTab() {
+    if (!S.household) return;
+    if (S.tab === 'gastos' || S.tab === 'resumen') renderFilters();
+    if (S.tab === 'gastos') renderGastos();
+    else if (S.tab === 'resumen') renderResumen();
+    else if (S.tab === 'saldo') renderSaldo();
+    else if (S.tab === 'ajustes') renderAjustes();
+  }
+
+  function renderFilters() {
+    if (S.filterMonth === null) S.filterMonth = currentMonth();
+    var months = GF.monthsFrom(S.expenses, currentMonth());
+    if (S.filterMonth && months.indexOf(S.filterMonth) < 0) {
+      months.push(S.filterMonth);
+      months.sort();
+      months.reverse();
+    }
+    var mh = '<option value="">Todos los meses</option>';
+    months.forEach(function (m) {
+      mh += '<option value="' + m + '"' + (m === S.filterMonth ? ' selected' : '') + '>' + esc(monthLabel(m)) + '</option>';
+    });
+    $('filter-month').innerHTML = mh;
+
+    var ch = '<option value="">Todos los hijos</option>' +
+      '<option value="general"' + (S.filterChild === 'general' ? ' selected' : '') + '>General</option>';
+    S.children.forEach(function (c) {
+      ch += '<option value="' + esc(c.id) + '"' + (c.id === S.filterChild ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+    });
+    $('filter-child').innerHTML = ch;
+  }
+
+  function expenseItemHtml(e) {
+    return '<button type="button" class="item" data-action="edit-expense" data-id="' + esc(e.id) + '">' +
+      '<div class="item-main">' +
+      '<div class="item-title">' + esc(e.description) + '</div>' +
+      '<div class="item-sub">' + fmtDate(e.expense_date) + ' · ' + esc(e.category) + ' · ' + esc(childName(e.child_id)) + '</div>' +
+      '<div class="item-sub">Pagó: ' + esc(memberName(e.paid_by)) + ' · Reparto: ' + esc(splitText(e)) + '</div>' +
+      '</div>' +
+      '<div class="item-amount">' + GF.formatCents(e.amount_cents) + '</div>' +
+      '</button>';
+  }
+
+  function renderGastos() {
+    var list = filteredExpenses();
+    $('gastos-total').textContent = list.length + (list.length === 1 ? ' gasto' : ' gastos') +
+      ' · total ' + GF.formatCents(sumCents(list));
+    if (!list.length) {
+      $('list-expenses').innerHTML = '<p class="empty">No hay gastos con este filtro.</p>';
+      return;
+    }
+    $('list-expenses').innerHTML = list.map(expenseItemHtml).join('');
+  }
+
+  function renderResumen() {
+    var list = filteredExpenses();
+    var groups = S.children.map(function (c) { return { id: c.id, name: c.name }; });
+    groups.push({ id: null, name: 'General' });
+
+    var html = '<h3>Por hijo</h3><table class="table"><thead><tr><th>Hijo</th>' +
+      '<th class="num">Gastos</th><th class="num">Importe</th></tr></thead><tbody>';
+    groups.forEach(function (g) {
+      var sub = list.filter(function (e) { return (e.child_id || null) === g.id; });
+      html += '<tr><td>' + esc(g.name) + '</td><td class="num">' + sub.length + '</td><td class="num">' +
+        GF.formatCents(sumCents(sub)) + '</td></tr>';
+    });
+    html += '<tr><th>Total</th><th class="num">' + list.length + '</th><th class="num">' +
+      GF.formatCents(sumCents(list)) + '</th></tr></tbody></table>';
+
+    var paidMe = 0, paidPartner = 0, shareMe = 0, sharePartner = 0;
+    list.forEach(function (e) {
+      var s = GF.splitAmount(e.amount_cents, e.split_pct);
+      if (e.paid_by === meId()) paidMe += e.amount_cents;
+      else paidPartner += e.amount_cents;
+      if (e.split_member === meId()) { shareMe += s.bearer; sharePartner += s.rest; }
+      else { sharePartner += s.bearer; shareMe += s.rest; }
+    });
+    html += '<h3>Reparto del periodo</h3><table class="table"><tbody>' +
+      '<tr><td>Pagado por ti</td><td class="num">' + GF.formatCents(paidMe) + '</td></tr>' +
+      '<tr><td>Pagado por ' + esc(partnerName()) + '</td><td class="num">' + GF.formatCents(paidPartner) + '</td></tr>' +
+      '<tr><td>Te corresponde a ti</td><td class="num">' + GF.formatCents(shareMe) + '</td></tr>' +
+      '<tr><td>Le corresponde a ' + esc(partnerName()) + '</td><td class="num">' + GF.formatCents(sharePartner) + '</td></tr>' +
+      '</tbody></table>';
+    $('resumen-content').innerHTML = html;
+  }
+
+  function renderSaldo() {
+    var p = partnerRow();
+    if (!p) {
+      $('saldo-content').innerHTML = '<div class="card"><p>Tu pareja aún no se ha unido al hogar. ' +
+        'Cuando se una, aquí verás quién debe a quién.</p><p>Código de invitación: <span class="code">' +
+        esc(S.household.invite_code) + '</span></p></div>';
+      return;
+    }
+    var r = GF.computeBalance(S.expenses, S.settlements, meId(), p.user_id);
+    var html = '';
+    if (!r.amount) {
+      S.showSettlement = false;
+      html += '<div class="card"><p class="big">Estáis en paz</p><p class="muted">No hay deudas pendientes.</p></div>';
+    } else {
+      html += '<div class="card"><p class="big">' + esc(memberName(r.debtorId)) + ' debe a ' +
+        esc(memberName(r.creditorId)) + '</p><p class="huge">' + GF.formatCents(r.amount) + '</p>' +
+        '<button type="button" class="btn primary block" data-action="toggle-settlement">' +
+        (S.showSettlement ? 'Cerrar' : 'Registrar liquidación') + '</button></div>';
+    }
+
+    if (r.amount && S.showSettlement) {
+      html += '<form id="settlement-form" class="card form">' +
+        '<p class="big">' + (r.debtorId === meId()
+          ? 'Vas a pagar a ' + esc(memberName(r.creditorId))
+          : esc(memberName(r.debtorId)) + ' te paga a ti') + '</p>' +
+        '<label>Importe (€)<input name="amount" inputmode="decimal" value="' + GF.centsToInput(r.amount) + '" required></label>' +
+        '<label>Fecha<input name="date" type="date" value="' + todayIso() + '" required></label>' +
+        '<label>Nota (opcional)<input name="note" maxlength="120" placeholder="Ej: transferencia"></label>' +
+        '<input type="hidden" name="from" value="' + esc(r.debtorId) + '">' +
+        '<input type="hidden" name="to" value="' + esc(r.creditorId) + '">' +
+        '<button type="submit" class="btn primary block">Guardar liquidación</button>' +
+        '</form>';
+    }
+
+    html += '<h3>Liquidaciones registradas</h3>';
+    if (!S.settlements.length) html += '<p class="empty">Todavía no hay liquidaciones.</p>';
+    S.settlements.forEach(function (st) {
+      html += '<div class="item"><div class="item-main">' +
+        '<div class="item-title">' + esc(memberName(st.from_member)) + ' pagó a ' + esc(memberName(st.to_member)) + '</div>' +
+        '<div class="item-sub">' + fmtDate(st.paid_on) + (st.note ? ' · ' + esc(st.note) : '') + '</div>' +
+        '</div><div class="item-amount">' + GF.formatCents(st.amount_cents) + '</div>' +
+        '<button type="button" class="btn danger" data-action="delete-settlement" data-id="' + esc(st.id) + '">Borrar</button>' +
+        '</div>';
+    });
+    $('saldo-content').innerHTML = html;
+  }
+
+  function renderAjustes() {
+    var me = memberRow(meId());
+    $('profile-name').value = me ? me.display_name : '';
+    $('household-name').value = S.household.name;
+    for (var i = 0; i < 3; i++) {
+      $('child-name-' + (i + 1)).value = S.children[i] ? S.children[i].name : 'Hijo ' + (i + 1);
+    }
+    $('invite-box').classList.toggle('hidden', !!partnerRow());
+    $('invite-code').textContent = S.household.invite_code;
+  }
+
+  // ---------- formulario de gasto ----------
+  function openExpenseForm(id) {
+    var e = null;
+    if (id) {
+      for (var i = 0; i < S.expenses.length; i++) {
+        if (S.expenses[i].id === id) e = S.expenses[i];
+      }
+    }
+    S.editingId = e ? e.id : null;
+    var p = partnerRow();
+
+    $('ef-title').textContent = e ? 'Editar gasto' : 'Nuevo gasto';
+    $('ef-delete').classList.toggle('hidden', !e);
+
+    $('ef-payer').innerHTML = '<option value="' + esc(meId()) + '">Yo</option>' +
+      (p ? '<option value="' + esc(p.user_id) + '">' + esc(p.display_name) + '</option>' : '');
+    $('ef-split').innerHTML = '<option value="50">50% / 50%</option>' +
+      '<option value="70">70% yo / 30% pareja</option>' +
+      '<option value="30">30% yo / 70% pareja</option>';
+    var ch = '<option value="">General</option>';
+    S.children.forEach(function (c) {
+      ch += '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
+    });
+    $('ef-child').innerHTML = ch;
+    var cats = '';
+    GF.CATEGORIES.forEach(function (c) {
+      cats += '<option value="' + esc(c) + '">' + esc(c) + '</option>';
+    });
+    $('ef-category').innerHTML = cats;
+
+    $('ef-desc').value = e ? e.description : '';
+    $('ef-amount').value = e ? GF.centsToInput(e.amount_cents) : '';
+    $('ef-date').value = e ? e.expense_date : todayIso();
+    $('ef-payer').value = e ? e.paid_by : meId();
+    var split = '50';
+    if (e && e.split_pct !== 50) {
+      split = String(e.split_member === meId() ? e.split_pct : 100 - e.split_pct);
+    }
+    $('ef-split').value = split;
+    $('ef-child').value = e && e.child_id ? e.child_id : '';
+    $('ef-category').value = e ? e.category : 'Otros';
+    setTab('form');
+  }
+
+  function saveExpense(form) {
+    var desc = $('ef-desc').value.trim();
+    if (!desc) { toast('Escribe una descripción', true); return; }
+    var cents = GF.parseEuros($('ef-amount').value);
+    if (cents === null || cents <= 0) { toast('Importe no válido (ej: 12,50)', true); return; }
+    var date = $('ef-date').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+
+    var payload = {
+      household_id: S.householdId,
+      description: desc,
+      amount_cents: cents,
+      expense_date: date,
+      paid_by: $('ef-payer').value,
+      split_pct: parseInt($('ef-split').value, 10),
+      split_member: meId(),
+      child_id: $('ef-child').value || null,
+      category: $('ef-category').value
+    };
+    if (!S.editingId) payload.created_by = meId();
+
+    setBusy(form, true);
+    var req = S.editingId
+      ? sb.from('expenses').update(payload).eq('id', S.editingId)
+      : sb.from('expenses').insert(payload);
+    req.then(function (r) {
+      if (r.error) throw r.error;
+      S.editingId = null;
+      toast('Gasto guardado');
+      return loadAll();
+    }).then(function () {
+      setBusy(form, false);
+      renderAll();
+      setTab('gastos');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function deleteExpense() {
+    if (!S.editingId) return;
+    if (!window.confirm('¿Borrar este gasto?')) return;
+    sb.from('expenses').delete().eq('id', S.editingId).then(function (r) {
+      if (r.error) throw r.error;
+      S.editingId = null;
+      toast('Gasto borrado');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('gastos');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // ---------- liquidaciones ----------
+  function saveSettlement(form) {
+    var cents = GF.parseEuros(form.elements.amount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.date.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var note = form.elements.note.value.trim();
+    setBusy(form, true);
+    sb.from('settlements').insert({
+      household_id: S.householdId,
+      from_member: form.elements.from.value,
+      to_member: form.elements.to.value,
+      amount_cents: cents,
+      paid_on: date,
+      note: note || null,
+      created_by: meId()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      S.showSettlement = false;
+      toast('Liquidación registrada');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('saldo');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function deleteSettlement(id) {
+    if (!window.confirm('¿Borrar esta liquidación?')) return;
+    sb.from('settlements').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Liquidación borrada');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('saldo');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // ---------- ajustes ----------
+  function saveProfile(form) {
+    var name = $('profile-name').value.trim();
+    if (!name) { toast('Escribe tu nombre', true); return; }
+    setBusy(form, true);
+    sb.from('household_members').update({ display_name: name }).eq('user_id', meId()).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Nombre guardado');
+      return loadAll();
+    }).then(function () {
+      setBusy(form, false);
+      renderAll();
+      setTab('ajustes');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function saveHousehold(form) {
+    var name = $('household-name').value.trim();
+    if (!name) { toast('Escribe un nombre para el hogar', true); return; }
+    setBusy(form, true);
+    sb.from('households').update({ name: name }).eq('id', S.householdId).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Nombre del hogar guardado');
+      return loadAll();
+    }).then(function () {
+      setBusy(form, false);
+      renderAll();
+      setTab('ajustes');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function saveChildren(form) {
+    var jobs = [];
+    S.children.forEach(function (c, i) {
+      var name = $('child-name-' + (i + 1)).value.trim() || ('Hijo ' + (i + 1));
+      jobs.push(sb.from('children').update({ name: name }).eq('id', c.id));
+    });
+    setBusy(form, true);
+    Promise.all(jobs).then(function (res) {
+      for (var i = 0; i < res.length; i++) {
+        if (res[i].error) throw res[i].error;
+      }
+      toast('Nombres de hijos guardados');
+      return loadAll();
+    }).then(function () {
+      setBusy(form, false);
+      renderAll();
+      setTab('ajustes');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  // ---------- autenticación y hogar ----------
+  function setAuthMode(mode) {
+    S.authMode = mode;
+    $('login-form').classList.toggle('hidden', mode !== 'login');
+    $('signup-form').classList.toggle('hidden', mode !== 'signup');
+    $('toggle-auth').textContent = mode === 'login' ? '¿No tienes cuenta? Regístrate' : 'Ya tengo cuenta, entrar';
+  }
+
+  function submitLogin(form) {
+    setBusy(form, true);
+    sb.auth.signInWithPassword({
+      email: $('li-email').value.trim(),
+      password: $('li-password').value
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      setBusy(form, false);
+      S.session = r.data.session;
+      return route();
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function submitSignup(form) {
+    var name = $('su-name').value.trim();
+    setBusy(form, true);
+    sb.auth.signUp({
+      email: $('su-email').value.trim(),
+      password: $('su-password').value,
+      options: { data: { display_name: name || 'Yo' } }
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      setBusy(form, false);
+      if (r.data.session) {
+        S.session = r.data.session;
+        return route();
+      }
+      toast('Revisa tu correo para confirmar la cuenta y luego entra con tu email y contraseña.');
+      setAuthMode('login');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function createHousehold(form) {
+    setBusy(form, true);
+    sb.rpc('create_household', {
+      p_name: $('create-name').value.trim(),
+      p_display_name: displayNameFromSession()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      setBusy(form, false);
+      toast('Hogar creado');
+      return route();
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function joinHousehold(form) {
+    var code = $('join-code').value.trim().toUpperCase();
+    if (!code) { toast('Escribe el código de invitación', true); return; }
+    setBusy(form, true);
+    sb.rpc('join_household', {
+      p_code: code,
+      p_display_name: displayNameFromSession()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      setBusy(form, false);
+      toast('Te has unido al hogar');
+      return route();
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function logout() {
+    sb.auth.signOut().then(function () {
+      S.session = null;
+      S.household = null;
+      S.members = [];
+      S.children = [];
+      S.expenses = [];
+      S.settlements = [];
+      S.tab = 'gastos';
+      S.filterMonth = null;
+      S.filterChild = '';
+      S.showSettlement = false;
+      return route();
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // ---------- eventos (delegación) ----------
+  function onClick(ev) {
+    var el = ev.target.closest ? ev.target.closest('[data-tab],[data-action]') : null;
+    if (!el) return;
+    if (el.hasAttribute('data-tab')) {
+      setTab(el.getAttribute('data-tab'));
+      return;
+    }
+    var id = el.getAttribute('data-id');
+    switch (el.getAttribute('data-action')) {
+      case 'new-expense': openExpenseForm(null); break;
+      case 'edit-expense': openExpenseForm(id); break;
+      case 'cancel-form': setTab('gastos'); break;
+      case 'delete-expense': deleteExpense(); break;
+      case 'toggle-settlement':
+        S.showSettlement = !S.showSettlement;
+        renderSaldo();
+        break;
+      case 'delete-settlement': deleteSettlement(id); break;
+      case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
+      case 'logout': logout(); break;
+      default: break;
+    }
+  }
+
+  function onSubmit(ev) {
+    ev.preventDefault();
+    var f = ev.target;
+    switch (f.id) {
+      case 'login-form': submitLogin(f); break;
+      case 'signup-form': submitSignup(f); break;
+      case 'create-form': createHousehold(f); break;
+      case 'join-form': joinHousehold(f); break;
+      case 'expense-form': saveExpense(f); break;
+      case 'settlement-form': saveSettlement(f); break;
+      case 'profile-form': saveProfile(f); break;
+      case 'household-form': saveHousehold(f); break;
+      case 'children-form': saveChildren(f); break;
+      default: break;
+    }
+  }
+
+  function onChange(ev) {
+    if (ev.target.id === 'filter-month') {
+      S.filterMonth = ev.target.value;
+      renderTab();
+    } else if (ev.target.id === 'filter-child') {
+      S.filterChild = ev.target.value;
+      renderTab();
+    }
+  }
+
+  function registerSW() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+  }
+
+  function init() {
+    if (!window.supabase || !window.supabase.createClient) {
+      $('loading-text').textContent = 'No se pudo cargar Supabase. Revisa la conexión y recarga la página.';
+      return;
+    }
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    document.addEventListener('click', onClick);
+    document.addEventListener('submit', onSubmit);
+    document.addEventListener('change', onChange);
+    registerSW();
+    sb.auth.getSession().then(function (r) {
+      S.session = r.data.session;
+      return route();
+    }).catch(function (e) {
+      toast(errMsg(e), true);
+      showView('auth');
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

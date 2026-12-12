@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  <meta name="theme-color" content="#1f6f6b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Gastos Familia</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Carga -->
+  <div id="view-loading" class="view">
+    <p id="loading-text" class="center">Cargando…</p>
+  </div>
+
+  <!-- Login / registro -->
+  <div id="view-auth" class="view hidden">
+    <div class="brand">
+      <h1>Gastos Familia</h1>
+      <p class="muted">Reparto de gastos entre dos personas</p>
+    </div>
+
+    <form id="login-form" class="card form">
+      <label>Email
+        <input id="li-email" type="email" autocomplete="username" required>
+      </label>
+      <label>Contraseña
+        <input id="li-password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="btn primary block">Entrar</button>
+    </form>
+
+    <form id="signup-form" class="card form hidden">
+      <label>Tu nombre
+        <input id="su-name" type="text" maxlength="40" autocomplete="name" required>
+      </label>
+      <label>Email
+        <input id="su-email" type="email" autocomplete="username" required>
+      </label>
+      <label>Contraseña (mínimo 6 caracteres)
+        <input id="su-password" type="password" minlength="6" autocomplete="new-password" required>
+      </label>
+      <button type="submit" class="btn primary block">Crear cuenta</button>
+    </form>
+
+    <button type="button" id="toggle-auth" class="btn link block" data-action="toggle-auth">¿No tienes cuenta? Regístrate</button>
+  </div>
+
+  <!-- Crear o unirse a un hogar -->
+  <div id="view-setup" class="view hidden">
+    <div class="brand">
+      <h1>Vuestro hogar</h1>
+      <p class="muted">Crea un hogar nuevo o únete con el código que te dé tu pareja.</p>
+    </div>
+
+    <form id="create-form" class="card form">
+      <h2>Crear hogar</h2>
+      <label>Nombre del hogar
+        <input id="create-name" type="text" maxlength="60" placeholder="Nuestra familia">
+      </label>
+      <button type="submit" class="btn primary block">Crear hogar</button>
+    </form>
+
+    <form id="join-form" class="card form">
+      <h2>Unirme con código</h2>
+      <label>Código de invitación
+        <input id="join-code" type="text" maxlength="12" autocapitalize="characters" required>
+      </label>
+      <button type="submit" class="btn primary block">Unirme</button>
+    </form>
+
+    <button type="button" class="btn link block" data-action="logout">Salir</button>
+  </div>
+
+  <!-- Aplicación principal -->
+  <div id="view-main" class="view hidden">
+    <header class="topbar">
+      <h1 id="household-title">Gastos Familia</h1>
+    </header>
+
+    <div id="filter-bar" class="filters">
+      <label>Mes <select id="filter-month"></select></label>
+      <label>Hijo <select id="filter-child"></select></label>
+    </div>
+
+    <main>
+      <!-- Gastos -->
+      <section id="tab-gastos" class="tab">
+        <button type="button" class="btn primary block big" data-action="new-expense">+ Nuevo gasto</button>
+        <p id="gastos-total" class="muted"></p>
+        <div id="list-expenses"></div>
+      </section>
+
+      <!-- Resumen por hijo -->
+      <section id="tab-resumen" class="tab hidden">
+        <div id="resumen-content"></div>
+      </section>
+
+      <!-- Saldo -->
+      <section id="tab-saldo" class="tab hidden">
+        <div id="saldo-content"></div>
+      </section>
+
+      <!-- Ajustes -->
+      <section id="tab-ajustes" class="tab hidden">
+        <form id="profile-form" class="card form">
+          <h2>Tu nombre</h2>
+          <label>Nombre que ve tu pareja
+            <input id="profile-name" type="text" maxlength="40" required>
+          </label>
+          <button type="submit" class="btn primary block">Guardar nombre</button>
+        </form>
+
+        <form id="household-form" class="card form">
+          <h2>Hogar</h2>
+          <label>Nombre del hogar
+            <input id="household-name" type="text" maxlength="60" required>
+          </label>
+          <button type="submit" class="btn primary block">Guardar hogar</button>
+        </form>
+
+        <div id="invite-box" class="card">
+          <h2>Invitar a tu pareja</h2>
+          <p>Pídele que se registre y use este código al unirse:</p>
+          <p class="big code" id="invite-code"></p>
+        </div>
+
+        <form id="children-form" class="card form">
+          <h2>Hijos</h2>
+          <label>Hijo 1
+            <input id="child-name-1" type="text" maxlength="40">
+          </label>
+          <label>Hijo 2
+            <input id="child-name-2" type="text" maxlength="40">
+          </label>
+          <label>Hijo 3
+            <input id="child-name-3" type="text" maxlength="40">
+          </label>
+          <button type="submit" class="btn primary block">Guardar nombres</button>
+        </form>
+
+        <div class="card">
+          <button type="button" class="btn danger block" data-action="logout">Cerrar sesión</button>
+          <p class="muted center">Gastos Familia v1.0</p>
+        </div>
+      </section>
+
+      <!-- Formulario de gasto -->
+      <section id="tab-form" class="tab hidden">
+        <h2 id="ef-title">Nuevo gasto</h2>
+        <form id="expense-form" class="card form">
+          <label>Descripción
+            <input id="ef-desc" type="text" maxlength="120" required>
+          </label>
+          <label>Importe (€)
+            <input id="ef-amount" type="text" inputmode="decimal" placeholder="0,00" required>
+          </label>
+          <label>Fecha
+            <input id="ef-date" type="date" required>
+          </label>
+          <label>Quién pagó
+            <select id="ef-payer"></select>
+          </label>
+          <label>Reparto
+            <select id="ef-split"></select>
+          </label>
+          <label>Hijo
+            <select id="ef-child"></select>
+          </label>
+          <label>Categoría
+            <select id="ef-category"></select>
+          </label>
+          <button type="submit" class="btn primary block">Guardar gasto</button>
+          <button type="button" class="btn block" data-action="cancel-form">Cancelar</button>
+          <button type="button" id="ef-delete" class="btn danger block hidden" data-action="delete-expense">Borrar gasto</button>
+        </form>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button type="button" data-tab="gastos" class="active">Gastos</button>
+      <button type="button" data-tab="resumen">Resumen</button>
+      <button type="button" data-tab="saldo">Saldo</button>
+      <button type="button" data-tab="ajustes">Ajustes</button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="lib.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
