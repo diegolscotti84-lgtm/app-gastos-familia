@@ -410,6 +410,8 @@
   }
 
   function renderAjustes() {
+    var v = document.getElementById('app-version');
+    if (v) v.textContent = APP_VERSION;
     var me = memberRow(meId());
     $('profile-name').value = me ? me.display_name : '';
     $('profile-contrib').value = me ? GF.centsToInput(me.monthly_contribution_cents || 0) : '0,00';
@@ -2276,7 +2278,10 @@
     $('welcome').classList.remove('hidden');
   }
 
-  // Borra la caché de la app y el service worker, y recarga la última versión.
+  var APP_VERSION = '6';
+
+  // Borra la caché de la app y el service worker, y recarga la última versión publicada.
+  // Compara con version.json para avisar si hay una versión nueva.
   // No toca la sesión de Supabase (localStorage) ni las cookies, ni los datos (están en Supabase).
   function refreshApp() {
     var tasks = [];
@@ -2291,8 +2296,14 @@
       }));
     }
     toast('Actualizando la app…');
-    Promise.all(tasks).then(function () {
-      window.location.href = window.location.pathname + '?v=' + Date.now();
+    var remote = fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { return String(j.version); })
+      .catch(function () { return null; });
+    Promise.all([remote].concat(tasks)).then(function (res) {
+      var v = res[0];
+      var url = window.location.pathname + '?v=' + (v || 'x') + '-' + Date.now();
+      window.location.href = url;
     }).catch(function () {
       window.location.reload();
     });
