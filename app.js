@@ -1214,14 +1214,16 @@
           var list = (JSON.parse(body).models || []).filter(function (m) {
             var methods = m.supportedGenerationMethods || [];
             var name = String(m.name || '').replace('models/', '');
+            // Solo modelos estables (sin preview ni experimental) de uso general, que no sean de audio, imagen o voz.
             return methods.indexOf('generateContent') >= 0 && /gemini/.test(name) &&
-              /flash/.test(name) && !/lite|tts|image|embedding|live|audio/.test(name);
+              /flash/.test(name) && !/preview|exp|tts|image|embedding|live|audio|thinking/.test(name);
           }).map(function (m) { return String(m.name).replace('models/', ''); });
-          // Los más nuevos primero (2.5 antes que 2.0, 2.0 antes que 1.5).
+          // Orden: versión más nueva primero; a igual versión, flash antes que flash-lite.
           list.sort(function (a, b) {
             var va = (a.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1];
             var vb = (b.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1];
-            return parseFloat(vb) - parseFloat(va);
+            if (parseFloat(vb) !== parseFloat(va)) return parseFloat(vb) - parseFloat(va);
+            return /lite/.test(a) - /lite/.test(b);
           });
           if (!list.length) { cb(new Error('Tu clave no tiene ningún modelo de Gemini con visión disponible.')); return; }
           S.geminiModels = list;
@@ -1231,11 +1233,12 @@
   }
 
   // Llama a Gemini con el primer modelo de la lista que responda; si uno da 404, pasa al siguiente.
-  function askGemini(key, b64, idx, cb) {
+  // Si un modelo va saturado (503) o sin cuota (429), se prueba el siguiente; si todos fallan, se espera 2,5 s y se reintenta una vez.
+  function askGemini(key, b64, idx, cb, retried) {
     if (!S.geminiModels) {
       pickGeminiModels(key, function (err) {
         if (err) { cb(err); return; }
-        askGemini(key, b64, 0, cb);
+        askGemini(key, b64, 0, cb, false);
       });
       return;
     }
@@ -1253,8 +1256,12 @@
       })
     }).then(function (res) {
       return res.text().then(function (body) {
-        if (res.status === 404 && idx + 1 < models.length) {
-          return askGemini(key, b64, idx + 1, cb);
+        var busy = res.status === 503 || res.status === 429;
+        if ((res.status === 404 || busy) && idx + 1 < models.length) {
+          return askGemini(key, b64, idx + 1, cb, retried);
+        }
+        if (busy && !retried) {
+          return setTimeout(function () { askGemini(key, b64, 0, cb, true); }, 2500);
         }
         if (!res.ok) {
           var detail = '';
@@ -1265,6 +1272,7 @@
         try {
           var json = JSON.parse(body);
           var text = json.candidates[0].content.parts[0].text;
+          toast('Ticket leído con el modelo ' + model);
           cb(null, JSON.parse(text.replace(/^```json\s*|```$/g, '').trim()));
         } catch (e) {
           cb(new Error('No pude leer la respuesta de Gemini (modelo ' + model + ')'));
@@ -2289,7 +2297,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '8';
+  var APP_VERSION = '9';
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
