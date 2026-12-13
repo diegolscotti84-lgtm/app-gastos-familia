@@ -1160,11 +1160,13 @@
           trs + '</tbody></table></div>';
       }
     }
-    html += '<form id="opening-form" class="card form compact bal-open" data-month="' + esc(month) + '">' +
-      '<label class="inline">Saldo al empezar ' + esc(monthLabel(month)) + ' (€)' +
-      '<input name="obal" inputmode="decimal" placeholder="0,00" value="' + (opening ? GF.centsToInput(Math.abs(opening)) : '') + '"></label>' +
-      '<label class="inline bal-neg"><input name="oneg" type="checkbox"' + (opening < 0 ? ' checked' : '') + '> En negativo</label>' +
-      '<button type="submit" class="btn">Guardar saldo inicial</button></form>';
+    html += '<form id="opening-form" class="card bal-open" data-month="' + esc(month) + '">' +
+      '<div class="bal-open-t">Saldo al empezar ' + esc(monthLabel(month)) + '</div>' +
+      '<div class="bal-open-r">' +
+      '<input name="obal" inputmode="decimal" placeholder="0,00" aria-label="Saldo inicial en euros" value="' + (opening ? GF.centsToInput(Math.abs(opening)) : '') + '">' +
+      '<span class="bal-eur">€</span>' +
+      '<label class="bal-neg"><input name="oneg" type="checkbox"' + (opening < 0 ? ' checked' : '') + '>Negativo</label>' +
+      '<button type="submit" class="btn primary">Guardar</button></div></form>';
     el.innerHTML = html;
   }
 
@@ -4624,7 +4626,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '93';
+  var APP_VERSION = '94';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

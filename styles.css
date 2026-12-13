@@ -724,3 +724,13 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 93: invitación por enlace */
 .invite-link { font-family: monospace; font-size: 12px; word-break: break-all; background: var(--soft); padding: 8px; border-radius: 8px; }
 #invite-banner { border: 2px solid var(--accent); }
+
+/* Versión 94: saldo inicial compacto en dos líneas */
+.bal-open { padding: 8px 10px; margin-top: 10px; }
+.bal-open-t { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.bal-open-r { display: flex; align-items: center; gap: 8px; }
+.bal-open-r input[name=obal] { flex: 1 1 auto; min-width: 0; max-width: 140px; min-height: 32px; height: 32px; padding: 4px 8px; font-size: 14px; border: 1px solid var(--field-line); border-radius: 8px; background: var(--card); color: var(--ink); }
+.bal-eur { color: var(--muted); font-size: 13px; }
+.bal-neg { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 400; color: var(--muted); margin: 0; white-space: nowrap; }
+.bal-neg input { width: 16px; height: 16px; min-height: 0; margin: 0; }
+.bal-open-r .btn { margin-left: auto; min-height: 32px; height: 32px; padding: 2px 14px; font-size: 13px; }
