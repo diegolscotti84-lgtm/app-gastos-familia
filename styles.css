@@ -487,3 +487,10 @@ body.top-hidden #view-main { padding-top: 0; }
 /* La agenda semanal aprovecha el ancho en tablet y ordenador */
 body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 .btn.mini { min-height: 0; padding: 2px 10px; font-size: 13px; width: auto; }
+/* Tablet en horizontal (modo niños): la semana entera cabe sin desplazarse */
+@media (orientation: landscape) and (min-width: 900px) and (max-height: 900px) {
+  .kids-mode .wk th, .kids-mode .wk td { font-size: 14px; padding: 2px 5px; }
+  .kids-mode .wk-cell { height: calc((100vh - 240px) / 13); }
+  .kids-mode .wk thead th { padding: 3px 2px; }
+  .kids-mode .wk-scroll { margin-top: 2px; }
+}
