@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=95">
+  <link rel="stylesheet" href="styles.css?v=96">
 </head>
 <body>
 
@@ -137,18 +137,23 @@
 
       <!-- Ajustes -->
       <section id="tab-ajustes" class="tab hidden">
-        <form id="profile-form" class="card form">
+        <form id="family-form" class="card form">
+          <h2>Familia</h2>
           <label class="inline">Tu nombre
             <input id="profile-name" type="text" maxlength="40" required>
           </label>
           <label class="hidden">Tu aportación mensual a la cuenta común (€)
             <input id="profile-contrib" type="text" inputmode="decimal" placeholder="0,00">
           </label>
-          <button type="submit" class="btn primary block">Guardar nombre</button>
-        </form>
-
-        <form id="household-form" class="card form">
-          <h2>Hogar</h2>
+          <div class="fam-row"><span>Tu pareja</span><b id="partner-name"></b></div>
+          <div id="children-inputs"></div>
+          <div class="kid-actions">
+            <div class="kid-step" role="group" aria-label="Añadir o quitar hijo">
+              <button type="button" data-action="child-remove" aria-label="Quitar el último hijo">−</button>
+              <span>Hijo</span>
+              <button type="button" data-action="child-add" aria-label="Añadir hijo">+</button>
+            </div>
+          </div>
           <label class="inline">Nombre del hogar
             <input id="household-name" type="text" maxlength="60" required>
           </label>
@@ -156,7 +161,7 @@
             <input id="household-splits" type="text" maxlength="80" placeholder="50/50, 70/30, 100/0">
           </label>
           <p class="muted">Sepáralos por comas. Ej: 50/50, 70/30, 60/40, 100/0. Cada uno sirve en los dos sentidos.</p>
-          <button type="submit" class="btn primary block">Guardar hogar</button>
+          <button type="submit" class="btn primary block">Guardar familia</button>
         </form>
 
         <div id="invite-box" class="card">
@@ -177,19 +182,6 @@
           <p class="muted">O, si lo prefieres, que se registre y escriba este código en "Unirme con código":
             <b class="code" id="invite-code"></b> <button type="button" class="btn mini" data-action="invite-code-copy">Copiar</button></p>
         </div>
-
-        <form id="children-form" class="card form">
-          <h2>Hijos</h2>
-          <div id="children-inputs"></div>
-          <div class="kid-actions">
-            <button type="submit" class="btn primary">Guardar</button>
-            <div class="kid-step" role="group" aria-label="Añadir o quitar hijo">
-              <button type="button" data-action="child-remove" aria-label="Quitar el último hijo">−</button>
-              <span>Hijo</span>
-              <button type="button" data-action="child-add" aria-label="Añadir hijo">+</button>
-            </div>
-          </div>
-        </form>
 
         <form id="agenda-lines-form" class="card form">
           <h2>Agenda: líneas de cada uno</h2>
@@ -310,8 +302,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=95"></script>
-  <script src="lib.js?v=95"></script>
-  <script src="app.js?v=95"></script>
+  <script src="config.js?v=96"></script>
+  <script src="lib.js?v=96"></script>
+  <script src="app.js?v=96"></script>
 </body>
 </html>

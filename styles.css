@@ -734,3 +734,8 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .bal-neg { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 400; color: var(--muted); margin: 0; white-space: nowrap; }
 .bal-neg input { width: 16px; height: 16px; min-height: 0; margin: 0; }
 .bal-open-r .btn { margin-left: auto; min-height: 32px; height: 32px; padding: 2px 14px; font-size: 13px; }
+
+/* Versión 96: Ajustes > Familia en un solo cuadro */
+.fam-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-weight: 600; }
+.fam-row b { font-weight: 400; color: var(--muted); }
+#family-form .kid-actions { justify-content: flex-end; margin: -6px 0 14px; }

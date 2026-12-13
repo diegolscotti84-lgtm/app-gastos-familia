@@ -588,6 +588,7 @@
     }).join('') || '<p class="muted">Sin hijos todavía.</p>';
     // La invitación se ve siempre; si el hogar ya tiene dos miembros se avisa (solo caben dos).
     var pr = partnerRow();
+    $('partner-name').textContent = pr ? pr.display_name : 'Sin invitar todavía';
     $('invite-full').classList.toggle('hidden', !pr);
     if (pr) $('invite-full').textContent = 'El hogar ya tiene dos miembros (tú y ' + pr.display_name + '). Solo caben dos: para que entre otra persona hay que liberar ese hueco antes.';
     $('invite-code').textContent = S.household.invite_code;
@@ -4395,6 +4396,43 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // Ajustes > Familia: tu nombre, hijos, nombre del hogar y repartos en un solo guardado.
+  function saveFamily(form) {
+    var me = $('profile-name').value.trim();
+    if (!me) { toast('Escribe tu nombre', true); return; }
+    var contrib = GF.parseEuros($('profile-contrib').value);
+    if (contrib === null) { toast('Aportación mensual no válida', true); return; }
+    var hname = $('household-name').value.trim();
+    if (!hname) { toast('Escribe un nombre para el hogar', true); return; }
+    var upd = { name: hname };
+    var splitsTxt = $('household-splits').value;
+    if (splitsTxt && splitsTxt !== splitRatiosText()) {
+      var ratios = parseSplitRatios(splitsTxt);
+      if (!ratios) { toast('Revisa los repartos (ej: 50/50, 70/30, 60/40, 100/0)', true); return; }
+      if (!('split_options' in S.household)) { toast('Falta ejecutar el SQL 24 en Supabase', true); return; }
+      upd.split_options = ratios;
+    }
+    var jobs = [
+      sb.from('household_members').update({ display_name: me, monthly_contribution_cents: contrib }).eq('user_id', meId()),
+      sb.from('households').update(upd).eq('id', S.householdId)
+    ];
+    S.children.forEach(function (c, i) {
+      var el = $('child-name-' + (i + 1));
+      var name = (el && el.value.trim()) || ('Hijo ' + (i + 1));
+      if (name !== c.name) jobs.push(sb.from('children').update({ name: name }).eq('id', c.id));
+    });
+    setBusy(form, true);
+    Promise.all(jobs).then(function (res) {
+      for (var i = 0; i < res.length; i++) if (res[i].error) throw res[i].error;
+      toast('Familia guardada');
+      return loadAll();
+    }).then(function () {
+      setBusy(form, false);
+      renderAll();
+      setTab('ajustes');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
   function saveChildren(form) {
     var jobs = [];
     S.children.forEach(function (c, i) {
@@ -4419,7 +4457,7 @@
     var pos = S.children.reduce(function (m, c) { return Math.max(m, c.position || 0); }, 0) + 1;
     sb.from('children').insert({ household_id: S.householdId, position: pos, name: 'Hijo ' + (S.children.length + 1) }).then(function (r) {
       if (r.error) throw r.error;
-      toast('Hijo añadido: cámbiale el nombre y pulsa Guardar');
+      toast('Hijo añadido: cámbiale el nombre y pulsa Guardar familia');
       return loadAll();
     }).then(function () { renderAll(); setTab('ajustes'); })
       .catch(function (e) { toast(/position/.test(errMsg(e)) ? 'Falta ejecutar el SQL 26 en Supabase' : errMsg(e), true); });
@@ -4665,7 +4703,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '95';
+  var APP_VERSION = '96';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5121,6 +5159,7 @@
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
+      case 'family-form': saveFamily(f); break;
       case 'agenda-lines-form': saveAgendaLines(f); break;
       case 'opening-form': saveOpening(f); break;
       case 'import-form': readImportPdf(f); break;
