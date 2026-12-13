@@ -32,6 +32,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 24 | `supabase/24_repartos_y_meses.sql` | **Pendiente** (repartos personalizables y fechas de cada mes; después del 23) |
 | 25 | `supabase/25_agenda_pendiente.sql` | **Pendiente** (copiar semana de la agenda con días pendientes de validar) |
 | 26 | `supabase/26_mas_hijos.sql` | **Pendiente** (poder añadir más de 3 hijos) |
+| 27 | `supabase/27_agenda_semanas_validadas.sql` | **Pendiente** (horarios sin confirmar hasta validar la semana) |
 
 Si sale un error, copia el texto y envíamelo.
 

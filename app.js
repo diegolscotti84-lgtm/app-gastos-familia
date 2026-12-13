@@ -24,6 +24,8 @@
     agendaCells: [],
     agendaEvents: [],
     agendaMissing: false,
+    agendaWeeks: [],
+    agendaWeeksMissing: true,
     budgetCycles: [],
     cycleEdit: false,
     agendaEdit: null,
@@ -267,8 +269,12 @@
           sb.from('agenda_rows').select('*').eq('household_id', S.householdId).order('line', { ascending: true }),
           sb.from('agenda_cells').select('*').eq('household_id', S.householdId),
           sb.from('agenda_events').select('*').eq('household_id', S.householdId).order('start_date', { ascending: true }),
-          sb.from('budget_cycles').select('*').eq('household_id', S.householdId)
+          sb.from('budget_cycles').select('*').eq('household_id', S.householdId),
+          sb.from('agenda_weeks').select('*').eq('household_id', S.householdId)
         ]).then(function (r) {
+          // Semanas validadas (archivo 27). Sin esa tabla no se marca nada como sin confirmar.
+          S.agendaWeeksMissing = !!r[6].error;
+          S.agendaWeeks = r[6].error ? [] : (r[6].data || []).map(function (w) { return w.week_start; });
           S.budgetCycles = r[5].error ? [] : (r[5].data || []);
           S.debtLedger = r[0].error ? [] : (r[0].data || []);
           S.debtForgiveness = r[1].error ? [] : (r[1].data || []);
@@ -1638,9 +1644,29 @@
   function cellText(block, row, date) {
     if (!row) return { text: '', changed: false };
     var c = agendaCell(row.id, date);
-    if (c) return { text: c.text, changed: true, pending: !!c.pending };
+    if (c) return { text: c.text, changed: true, pending: !!c.pending && !isWeekOk(mondayOf(date)) };
     if (block.key !== 'extras' && festivoFor(block.name, date)) return { text: '', changed: false };
-    return { text: standardText(row, date), changed: false };
+    var std = standardText(row, date);
+    // El horario habitual sale sin confirmar en las semanas (desde la actual) que aún no se han validado.
+    return { text: std, changed: false, pending: !!std && !isWeekOk(mondayOf(date)) };
+  }
+
+  function isWeekOk(start) {
+    if (S.agendaWeeksMissing) return true;
+    if (start < mondayOf(todayIso())) return true;
+    return S.agendaWeeks.indexOf(start) >= 0;
+  }
+
+  // Casillas sin confirmar que se ven en la semana que empieza en start.
+  function weekPendingCount(start) {
+    var n = 0;
+    agendaBlocks().forEach(function (b) {
+      for (var line = 1; line <= b.lines; line++) {
+        var row = agendaRow(b.key, line);
+        for (var i = 0; i < 7; i++) if (cellText(b, row, addDays(start, i)).pending) n++;
+      }
+    });
+    return n;
   }
 
   function eventLabel(e) {
@@ -1809,7 +1835,7 @@
       dayPickerHtml('c', 'Solo este día', cur) +
       '<div class="item-actions"><button type="submit" class="btn primary">Guardar este día</button>' +
       '<button type="button" class="btn" data-action="agenda-cell-clear">Vaciar este día</button>' +
-      (cell && cell.pending ? '<button type="button" class="btn primary" data-action="agenda-cell-validate">Validar tal cual</button>' : '') +
+      (b && cellText(b, row, ed.date).pending ? '<button type="button" class="btn primary" data-action="agenda-cell-validate">Validar tal cual</button>' : '') +
       (cell ? '<button type="button" class="btn" data-action="agenda-cell-reset">Volver al habitual</button>' : '') +
       '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
   }
@@ -1836,12 +1862,12 @@
     } else {
       html += '<p class="muted">Toca una casilla para cambiar solo ese día, o el nombre de la línea para su horario habitual. ' +
         '</p>';
-      var nPend = weekPendingCells(start).length;
+      var nPend = weekPendingCount(start);
       html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button>' +
         '<button type="button" class="btn" data-action="agenda-copy-week">Copiar esta semana a la siguiente</button></div>';
       if (nPend) {
         html += '<div class="card wk-pend-card"><p><b>' + nPend + (nPend === 1 ? ' casilla pendiente' : ' casillas pendientes') +
-          ' de validar</b> en esta semana (marcadas en amarillo). Revísalas y valida cuando estén bien.</p>' +
+          ' sin confirmar</b> en esta semana (en amarillo). Toca una casilla para cambiarla, o la línea para su horario habitual, y valida cuando esté bien.</p>' +
           '<button type="button" class="btn primary block" data-action="agenda-validate-week">Validar toda la semana</button></div>';
       }
       html += agendaEditorHtml();
@@ -1957,6 +1983,22 @@
     }).catch(function (e) {
       toast(/pending/.test(errMsg(e)) ? 'Falta ejecutar el SQL 25 en Supabase' : errMsg(e), true);
     });
+  }
+
+  // Valida la semana: la marca como confirmada y quita el "pendiente" de sus casillas copiadas.
+  function validateWeek(start) {
+    var ids = weekPendingCells(start).map(function (c) { return c.id; });
+    var req = S.agendaWeeksMissing ? Promise.resolve({}) : sb.from('agenda_weeks').upsert(
+      { household_id: S.householdId, week_start: start, validated_by: meId() },
+      { onConflict: 'household_id,week_start' });
+    req.then(function (r) {
+      if (r.error) throw r.error;
+      if (!ids.length) return {};
+      return sb.from('agenda_cells').update({ pending: false }).in('id', ids);
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      return afterAgendaSave('Semana validada');
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   function validateCells(ids, msg) {
@@ -3656,7 +3698,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '52';
+  var APP_VERSION = '53';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3994,15 +4036,14 @@
       case 'agenda-copy-week': copyWeekToNext(); break;
       case 'child-add': addChild(); break;
       case 'child-remove': removeChild(); break;
-      case 'agenda-validate-week':
-        validateCells(weekPendingCells(weekStart()).map(function (c) { return c.id; }), 'Semana validada');
-        break;
+      case 'agenda-validate-week': validateWeek(weekStart()); break;
       case 'agenda-cell-validate':
         if (S.agendaEdit) {
           var vp = S.agendaEdit.row.split('|');
           var vr = agendaRow(vp[0], parseInt(vp[1], 10));
           var vc = vr ? agendaCell(vr.id, S.agendaEdit.date) : null;
           if (vc) validateCells([vc.id], 'Día validado');
+          else if (vr) saveAgendaCell(S.agendaEdit.row, S.agendaEdit.date, standardText(vr, S.agendaEdit.date), null);
         }
         break;
       case 'kids-exit': openKidsExit(); break;
