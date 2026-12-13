@@ -3477,7 +3477,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '43';
+  var APP_VERSION = '44';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3623,7 +3623,8 @@
   function onClick(ev) {
     var el = ev.target.closest ? ev.target.closest('[data-tab],[data-action]') : null;
     if (!el) return;
-    if (el.hasAttribute('data-tab')) {
+    // Los botones con data-action (p. ej. las tarjetas de bienvenida) se tratan abajo aunque lleven data-tab.
+    if (el.hasAttribute('data-tab') && !el.hasAttribute('data-action')) {
       setTab(el.getAttribute('data-tab'));
       return;
     }
