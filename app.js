@@ -1698,7 +1698,7 @@
     };
   }
 
-  function fmtHM(h, m) { return h + (m ? ':' + pad(m) : ''); }
+  function fmtHM(h, m) { return h + ':' + pad(m || 0); }
 
   function buildDayText(p) {
     var t = '';
@@ -3601,7 +3601,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '49';
+  var APP_VERSION = '50';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
