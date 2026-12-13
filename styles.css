@@ -420,3 +420,10 @@ body.top-hidden #view-main { padding-top: 0; }
 .grp-tag-casa, .grp-tag-ninos { display: inline-block; font-size: 11px; font-weight: 700; color: #fff; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
 .grp-tag-casa { background: var(--accent); }
 .grp-tag-ninos { background: var(--kids); }
+
+/* Botones flotantes: actualizar (circular) y ver como tabla */
+.fab-row { position: fixed; right: 10px; bottom: 70px; z-index: 40; display: flex; align-items: center; gap: 8px; }
+.fab-row .sheet-open { position: static; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.refresh-fab { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; line-height: 0; background: var(--card); color: var(--accent); border: 1px solid var(--line); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.refresh-fab svg { width: 16px; height: 16px; display: block; }
+.refresh-fab.spinning svg { animation: gf-spin 0.8s linear infinite; }

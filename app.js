@@ -2155,12 +2155,16 @@
   }
 
   function openSheet() {
-    var data = sheetData(S.tab);
-    if (!data) { toast('Esta pestaña no tiene tabla', true); return; }
-    $('sheet-title').textContent = data.title;
-    $('sheet-body').innerHTML = sheetTable(data.head, data.rows);
-    $('sheet').classList.remove('hidden');
-    $('sheet-body').scrollTop = 0;
+    try {
+      var data = sheetData(S.tab);
+      if (!data) { toast('Esta pestaña no tiene tabla', true); return; }
+      $('sheet-title').textContent = data.title;
+      $('sheet-body').innerHTML = sheetTable(data.head, data.rows);
+      $('sheet').classList.remove('hidden');
+      $('sheet-body').scrollTop = 0;
+    } catch (e) {
+      toast('No se pudo crear la tabla: ' + errMsg(e), true);
+    }
   }
 
   function renderListas() {
@@ -2697,7 +2701,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '24';
+  var APP_VERSION = '25';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2759,7 +2763,7 @@
   }
 
   function refreshApp() {
-    var btn = document.querySelector('.topbar .refresh-btn');
+    var btn = document.querySelector('.refresh-fab');
     if (btn) btn.classList.add('spinning');
     toast('Comprobando la última versión…');
     var local = APP_VERSION;
