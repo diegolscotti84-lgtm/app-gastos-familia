@@ -35,6 +35,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 27 | `supabase/27_agenda_semanas_validadas.sql` | **Pendiente** (horarios sin confirmar hasta validar la semana) |
 | 28 | `supabase/28_tickets_para_todos.sql` | **Pendiente** (límite diario de lectura de tickets y foto del ticket en pagos de Casa) |
 | 29 | `supabase/29_formas_de_pago.sql` | **Pendiente** (formas de pago y tarjetas configurables en Ajustes) |
+| 30 | `supabase/30_lineas_agenda.sql` | **Pendiente** (elegir cuántas líneas tiene cada hijo y los padres en la agenda) |
 
 Si sale un error, copia el texto y envíamelo.
 

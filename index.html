@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=67">
+  <link rel="stylesheet" href="styles.css?v=68">
 </head>
 <body>
 
@@ -171,6 +171,13 @@
           </div>
         </form>
 
+        <form id="agenda-lines-form" class="card form">
+          <h2>Agenda: líneas de cada uno</h2>
+          <div id="agenda-lines-inputs"></div>
+          <p class="muted">Añade una línea para apuntar exámenes, festivos u otras cosas de cada uno. Si quitas una línea, lo escrito en ella no se borra: vuelve a salir si la añades otra vez.</p>
+          <button type="submit" class="btn primary block">Guardar líneas</button>
+        </form>
+
         <details class="card fold">
           <summary>Lectura de tickets</summary>
           <form id="gemini-form" class="form">
@@ -282,8 +289,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=67"></script>
-  <script src="lib.js?v=67"></script>
-  <script src="app.js?v=67"></script>
+  <script src="config.js?v=68"></script>
+  <script src="lib.js?v=68"></script>
+  <script src="app.js?v=68"></script>
 </body>
 </html>

@@ -561,6 +561,7 @@
     $('household-name').value = S.household.name;
     $('household-splits').value = splitRatiosText();
     $('methods-box').innerHTML = payMethodsAdminHtml();
+    renderAgendaLinesForm();
     $('children-inputs').innerHTML = S.children.map(function (c, i) {
       return '<label class="inline">Hijo ' + (i + 1) + '<input id="child-name-' + (i + 1) + '" type="text" maxlength="40" value="' + esc(c.name) + '"></label>';
     }).join('') || '<p class="muted">Sin hijos todavía.</p>';
@@ -1680,12 +1681,52 @@
   }
 
   // Bloques de filas: 3 líneas por hijo y 2 de Extras (Diego, Florencia).
+  // El número de líneas de cada bloque se elige en Ajustes > Agenda (SQL 30).
+  var AGENDA_MAX_LINES = 8;
+  function agendaLines(key) {
+    var cfg = (S.household && S.household.agenda_lines) || {};
+    var n = parseInt(cfg[key], 10);
+    if (n >= 1 && n <= AGENDA_MAX_LINES) return n;
+    return key === 'extras' ? 2 : 3;
+  }
+
   function agendaBlocks() {
     var out = S.children.map(function (c, i) {
-      return { key: c.id, name: c.name, cls: 'wk-c' + ((i % 3) + 1), lines: 3 };
+      return { key: c.id, name: c.name, cls: 'wk-c' + ((i % 3) + 1), lines: agendaLines(c.id) };
     });
-    out.push({ key: 'extras', name: 'Extras', cls: 'wk-x', lines: 2 });
+    out.push({ key: 'extras', name: 'Extras', cls: 'wk-x', lines: agendaLines('extras') });
     return out;
+  }
+
+  function agendaLinesSelect(key, label) {
+    var cur = agendaLines(key), opts = '';
+    for (var n = 1; n <= AGENDA_MAX_LINES; n++) opts += '<option value="' + n + '"' + (n === cur ? ' selected' : '') + '>' + n + '</option>';
+    return '<label class="inline">' + esc(label) + '<select data-lines-key="' + esc(key) + '">' + opts + '</select></label>';
+  }
+
+  function renderAgendaLinesForm() {
+    var box = $('agenda-lines-inputs');
+    if (!box) return;
+    box.innerHTML = S.children.map(function (c) { return agendaLinesSelect(c.id, c.name); }).join('') +
+      agendaLinesSelect('extras', 'Padres (Extras)');
+  }
+
+  function saveAgendaLines(form) {
+    if (!('agenda_lines' in S.household)) { toast('Falta ejecutar el SQL 30 en Supabase', true); return; }
+    var cfg = {};
+    form.querySelectorAll('[data-lines-key]').forEach(function (sel) {
+      cfg[sel.getAttribute('data-lines-key')] = parseInt(sel.value, 10);
+    });
+    setBusy(form, true);
+    sb.from('households').update({ agenda_lines: cfg }).eq('id', S.householdId).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Líneas de la agenda guardadas');
+      return loadAll();
+    }).then(function () {
+      setBusy(form, false);
+      renderAll();
+      setTab('ajustes');
+    }).catch(function (e) { failForm(form, e); });
   }
 
   function agendaRow(key, line) {
@@ -3991,7 +4032,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '67';
+  var APP_VERSION = '68';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4401,6 +4442,7 @@
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
+      case 'agenda-lines-form': saveAgendaLines(f); break;
       case 'children-form': saveChildren(f); break;
       case 'agenda-row-form': saveAgendaRow(f); break;
       case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), readDayPicker(f, 'c'), f); break;
