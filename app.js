@@ -352,7 +352,7 @@
     S.tab = tab;
     document.body.classList.toggle('on-agenda', tab === 'agenda');
     showTop();
-    $('sheet-open').classList.toggle('hidden', isKids() || ['casa', 'gastos', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
+    $('sheet-open').classList.toggle('hidden', isKids() || ['casa', 'gastos', 'balance', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
     var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', balance: 'tab-balance', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
@@ -1112,6 +1112,7 @@
       rows.push({ date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents });
     });
     rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (b.cents - a.cents); });
+    S.balanceShown = { month: month, rows: rows };
     var tin = 0, tfijo = 0, textra = 0;
     rows.forEach(function (r) { if (r.type === 'in') tin += r.cents; else if (r.type === 'fijo') tfijo -= r.cents; else textra -= r.cents; });
     var opening = openingBalance(month);
@@ -1218,15 +1219,19 @@
       '<button type="button" class="btn primary block" data-action="new-movement" data-kind="salida">+ Nuevo Gasto</button></div>';
   }
 
+  function movSplitText(x) {
+    return x.split_tbd ? 'reparto a determinar' : x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
+      ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
+      : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja');
+  }
+
   // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
   function movementRowHtml(x) {
     var sub = x.kind === 'ingreso'
       ? 'Ingreso de ' + esc(memberName(x.member_id)) +
         (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
       : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + 'Pagado por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
-        (x.split_tbd ? 'reparto a determinar' : x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
-          ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
-          : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja'));
+        movSplitText(x);
     var h = '<div class="item"><div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
       '<div class="item-title">' + esc(x.description) + '</div>' +
       '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + sub + '</div>' +
@@ -1535,6 +1540,7 @@
     html += '<div class="for-filter">' + forOpts.map(function (o) {
       return '<button type="button" class="btn mini' + (fk === o[0] ? ' primary' : '') + '" data-action="extra-for" data-for="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
     }).join('') + '</div>';
+    S.extraShown = list;
     html += '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto' : ' gastos') + ' · total <b>' +
       GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b></p>';
     html += '<div class="shop-view">' +
@@ -3809,7 +3815,33 @@
       });
       return { title: 'Casa y niños · ' + monthLabel(month), head: head, rows: rows };
     }
-    if (tab === 'gastos' || tab === 'resumen' || tab === 'saldo') {
+    if (tab === 'gastos') {
+      // Misma lista que se ve en Gastos Extra (mes, filtro Para quién y orden actuales).
+      var xl = S.extraShown || [];
+      var xh = ['Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
+      var xr = xl.map(function (x) {
+        return sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
+          sheetCell(forWhoText(x)) + sheetCell(GF.formatCents(x.amount_cents), 'num') + sheetCell(payerName(x.member_id)) +
+          sheetCell(movSplitText(x));
+      });
+      return { title: 'Gastos extra · ' + monthLabel(viewMonth()), head: xh, rows: xr };
+    }
+    if (tab === 'balance') {
+      var bs = S.balanceShown || { month: viewMonth(), rows: [] };
+      var op = openingBalance(bs.month);
+      var run = op;
+      var bh = ['Fecha', 'Concepto', 'Tipo', 'Detalle', 'Importe', 'Saldo'];
+      var br = [];
+      if (op) br.push(sheetCell('') + sheetCell('Saldo inicial') + sheetCell('') + sheetCell('') + sheetCell('') + sheetCell(GF.formatCents(op), 'num'));
+      bs.rows.forEach(function (r) {
+        run += r.cents;
+        br.push(sheetCell(fmtDate(r.date)) + sheetCell(r.text) +
+          sheetCell(r.type === 'in' ? 'Entrada' : r.type === 'fijo' ? 'Gasto fijo' : 'Gasto extra') + sheetCell(r.sub) +
+          sheetCell(GF.formatCents(r.cents), 'num') + sheetCell(GF.formatCents(run), 'num'));
+      });
+      return { title: 'Balance cuenta común · ' + monthLabel(bs.month), head: bh, rows: br };
+    }
+    if (tab === 'resumen' || tab === 'saldo') {
       var gh = ['Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
       var gsorted = filteredExpenses().slice().sort(function (x, y) {
         return EXP_BLOCKS.indexOf(expenseBlock(x)) - EXP_BLOCKS.indexOf(expenseBlock(y)) ||
@@ -4511,7 +4543,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '90';
+  var APP_VERSION = '91';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
