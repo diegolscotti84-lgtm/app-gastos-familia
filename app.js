@@ -1664,11 +1664,15 @@
           (kids ? '' : ' <span class="wk-pen">✎</span>') + '</th>';
         days.forEach(function (d) {
           var ct = cellText(b, row, d);
+          var pt = parseDayText(ct.text);
+          var shown = pt.sh === '' ? esc(ct.text)
+            : '<span class="wk-time">' + esc(fmtHM(pt.sh, pt.sm) + (pt.eh !== '' ? ' a ' + fmtHM(pt.eh, pt.em) : '')) + '</span>' +
+              (pt.note ? '<span class="wk-note">' + esc(pt.note) + '</span>' : '');
           var sel = S.agendaEdit && S.agendaEdit.type === 'cell' && S.agendaEdit.row === rk && S.agendaEdit.date === d;
           html += '<td class="wk-cell' + (d === today ? ' today' : '') + (ct.changed ? ' changed' : '') +
             (festivoFor(b.name, d) && b.key !== 'extras' ? ' fest' : '') + (sel ? ' sel' : '') + '"' +
             (kids ? '' : ' data-action="agenda-cell" data-row="' + esc(rk) + '" data-date="' + d + '"') + '>' +
-            esc(ct.text) + '</td>';
+            shown + '</td>';
         });
         html += '</tr>';
       }
@@ -1721,7 +1725,9 @@
   // Bloque de un día: desde (hora:min), hasta (hora:min) y nota.
   function dayPickerHtml(prefix, label, text) {
     var p = parseDayText(text);
-    return '<div class="tp-day"><div class="tp-name">' + esc(label) + '</div>' +
+    return '<div class="tp-day"><div class="tp-head"><span class="tp-name">' + esc(label) + '</span>' +
+      '<button type="button" class="btn mini" data-action="day-copy" data-prefix="' + prefix + '">Copiar</button>' +
+      '<button type="button" class="btn mini" data-action="day-paste" data-prefix="' + prefix + '">Pegar</button></div>' +
       '<div class="tp-row"><span class="tp-t"><span class="tp-lab">Desde</span>' + hourSelect(prefix + 'sh', p.sh) + ':' + minuteSelect(prefix + 'sm', p.sm) + '</span>' +
       '<span class="tp-t"><span class="tp-lab">Hasta</span>' + hourSelect(prefix + 'eh', p.eh) + ':' + minuteSelect(prefix + 'em', p.em) + '</span></div>' +
       '<input name="' + prefix + 'note" maxlength="30" value="' + esc(p.note) + '" placeholder="Nota (opcional): inglés, judo…"></div>';
@@ -1736,9 +1742,6 @@
     });
   }
 
-  function copyDayPicker(form, from, to) {
-    ['sh', 'sm', 'eh', 'em', 'note'].forEach(function (n) { form.elements[to + n].value = form.elements[from + n].value; });
-  }
 
   function agendaEditorHtml() {
     var ed = S.agendaEdit;
@@ -1774,7 +1777,7 @@
         '<p class="muted">Horario habitual de cada semana. Para cambiar un día concreto, toca su casilla en la tabla.</p>' +
         '<label>Nombre de la línea<input name="rlabel" maxlength="30" value="' + esc(row ? row.label : '') +
         '" placeholder="Ej: insti, jiu jitsu, inglés"></label>' + inputs +
-        '<button type="button" class="btn block" data-action="agenda-copy-mon">Copiar el lunes de lunes a viernes</button>' +
+        '<button type="button" class="btn block" data-action="agenda-paste-week">Pegar lo copiado de lunes a viernes</button>' +
         '<div class="item-actions"><button type="submit" class="btn primary">Guardar horario</button>' +
         '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
     }
@@ -3538,7 +3541,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '47';
+  var APP_VERSION = '48';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3856,9 +3859,21 @@
       case 'agenda-cell-reset':
         if (S.agendaEdit) resetAgendaCell(S.agendaEdit.row, S.agendaEdit.date);
         break;
-      case 'agenda-copy-mon':
-        var rf = $('agenda-row-form');
-        if (rf) for (var di = 2; di <= 5; di++) copyDayPicker(rf, 'd1', 'd' + di);
+      case 'day-copy':
+        var cf = el.closest('form');
+        S.dayClip = {};
+        ['sh', 'sm', 'eh', 'em', 'note'].forEach(function (n) { S.dayClip[n] = cf.elements[el.getAttribute('data-prefix') + n].value; });
+        toast('Horario copiado: ' + (readDayPicker(cf, el.getAttribute('data-prefix')) || 'vacío'));
+        break;
+      case 'day-paste':
+      case 'agenda-paste-week':
+        if (!S.dayClip) { toast('Primero pulsa "Copiar" en un día', true); break; }
+        var pf = el.closest('form');
+        var targets = el.getAttribute('data-action') === 'day-paste' ? [el.getAttribute('data-prefix')] : ['d1', 'd2', 'd3', 'd4', 'd5'];
+        targets.forEach(function (pre) {
+          ['sh', 'sm', 'eh', 'em', 'note'].forEach(function (n) { pf.elements[pre + n].value = S.dayClip[n]; });
+        });
+        toast(targets.length > 1 ? 'Pegado de lunes a viernes' : 'Pegado');
         break;
       case 'agenda-delete-event': deleteAgendaEvent(id); break;
       case 'kids-exit': openKidsExit(); break;

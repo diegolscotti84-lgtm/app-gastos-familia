@@ -503,3 +503,12 @@ body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 .tp-day input { width: 100%; }
 .grp-h { display: flex; align-items: center; }
 .grp-info { margin: 0 0 0 auto; }
+/* Agenda: la hora entra entera en una línea y la nota va debajo */
+.wk { min-width: 800px; }
+.wk-time { display: block; white-space: nowrap; font-size: 11px; letter-spacing: -0.2px; }
+.wk-note { display: block; font-size: 10.5px; font-weight: 600; }
+@media (min-width: 1000px) { .wk-time { font-size: 12.5px; } .wk-note { font-size: 11.5px; } }
+.kids-mode .wk-time { font-size: 12px; }
+@media (min-width: 1200px) { .kids-mode .wk-time { font-size: 14px; } }
+.tp-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.tp-head .tp-name { margin: 0 auto 0 0; }
