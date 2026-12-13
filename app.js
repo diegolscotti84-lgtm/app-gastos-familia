@@ -1206,7 +1206,7 @@
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
       '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
       '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
-      '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo Gasto</button></div>';
+      '<button type="button" class="btn primary block" data-action="new-movement" data-kind="salida">+ Nuevo Gasto</button></div>';
   }
 
   function renderCuenta() {
@@ -1243,7 +1243,6 @@
       GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + ')</p>' +
       '<div class="item-actions">' +
       '<button type="button" class="btn primary" data-action="new-movement" data-kind="ingreso">+ Ingreso</button>' +
-      '<button type="button" class="btn primary" data-action="new-movement" data-kind="salida">+ Salida</button>' +
       '</div></div>';
 
     if (S.movementKind) html += movementFormHtml(S.movementKind);
@@ -1493,7 +1492,7 @@
     var cats = GF.CATEGORIES.slice();
     if (x && x.category && cats.indexOf(x.category) < 0) cats.push(x.category);
     return '<form id="movement-form" class="card form"' + (x ? ' data-id="' + esc(x.id) + '"' : '') + '>' +
-      '<h2>' + (x ? (isSalida ? 'Editar salida' : 'Editar ingreso') : (isSalida ? 'Nueva salida' : 'Nuevo ingreso')) + '</h2>' +
+      '<h2>' + (x ? (isSalida ? 'Editar gasto extra' : 'Editar ingreso') : (isSalida ? 'Nuevo gasto extra' : 'Nuevo ingreso')) + '</h2>' +
       '<input type="hidden" name="kind" value="' + kind + '">' +
       '<label>Importe (€)<input name="mamount" inputmode="decimal" placeholder="0,00" required value="' + (x ? GF.centsToInput(x.amount_cents) : '') + '"></label>' +
       '<label>Fecha<input name="mdate" type="date" value="' + (x ? esc(x.movement_date) : todayIso()) + '" required></label>' +
@@ -1509,7 +1508,9 @@
       (isSalida ? '<label>Categoría<select name="mcategory">' + cats.map(function (c) {
         return '<option value="' + esc(c) + '"' + (x && x.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
       }).join('') + '</select></label>' +
-      '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' : '') +
+      '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' +
+      '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
+      '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
       '<button type="button" class="btn block" data-action="cancel-movement">Cancelar</button>' +
       '</form>';
@@ -1543,13 +1544,26 @@
     if (kind === 'salida') {
       payload.category = form.elements.mcategory.value;
       applySplit(payload, form.elements.msplit.value, S.movements);
+      if (form.elements.mmethod) payload.payment_method = form.elements.mmethod.value || null;
     }
     setBusy(form, true);
+    var file = form.elements.mreceipt && form.elements.mreceipt.files && form.elements.mreceipt.files[0];
     var req = editId
-      ? sb.from('account_movements').update(payload).eq('id', editId)
-      : sb.from('account_movements').insert(payload);
+      ? sb.from('account_movements').update(payload).eq('id', editId).select('id').single()
+      : sb.from('account_movements').insert(payload).select('id').single();
     req.then(function (r) {
       if (r.error) throw r.error;
+      if (!file) return r;
+      // Foto del ticket: se sube al bucket "tickets" y se enlaza al movimiento.
+      var ext = (file.name && file.name.split('.').pop()) || 'jpg';
+      var path = S.householdId + '/' + r.data.id + '.' + ext.toLowerCase();
+      return sb.storage.from('tickets').upload(path, file, { upsert: true, contentType: file.type || 'image/jpeg' })
+        .then(function (up) {
+          if (up.error) throw up.error;
+          return sb.from('account_movements').update({ receipt_path: path }).eq('id', r.data.id);
+        });
+    }).then(function (r) {
+      if (r && r.error) throw r.error;
       S.movementKind = null;
       S.movementEditId = null;
       toast(editId ? 'Cambios guardados' : (kind === 'salida' ? 'Salida registrada' : 'Ingreso registrado'));
@@ -3208,6 +3222,7 @@
     }
 
     if (S.houseEditId) html += houseFormHtml(S.houseEditId);
+    else html += '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo Gasto fijo</button>';
     // "Lo que transfiero este mes" (antes en Gastos): mismo mes que se está viendo aquí.
     html += transferBlockHtml(month);
     if (S.tab === 'casa') html = ticketConfirmHtml() + html;
@@ -4207,7 +4222,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '78';
+  var APP_VERSION = '79';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4411,6 +4426,7 @@
       case 'new-movement':
         S.movementKind = el.getAttribute('data-kind');
         renderAll();
+        scrollToForm('movement-form');
         break;
       case 'edit-movement':
         S.movementKind = null;
