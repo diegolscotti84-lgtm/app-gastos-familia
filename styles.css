@@ -714,3 +714,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .for-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .for-filter .btn.mini { min-height: 28px; padding: 2px 12px; font-size: 12px; border-radius: 14px; }
 .extra-total { margin: 4px 0 8px; }
+
+/* Versión 92: editar desde Ver como tabla */
+.sheet-table tr.sheet-edit { cursor: pointer; }
+.sheet-table tr.sheet-edit.sel td { background: var(--tile); }
+.sheet-table tr.sheet-form td { background: var(--soft); padding: 4px; }
+.sheet-table tr.sheet-form .card { margin: 0; max-width: 520px; }

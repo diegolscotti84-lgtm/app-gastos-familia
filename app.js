@@ -1098,6 +1098,7 @@
     S.movements.forEach(function (x) {
       if (movementMonth(x) !== month) return;
       rows.push({
+        id: x.id,
         date: x.movement_date,
         text: x.description || (x.kind === 'ingreso' ? 'Ingreso' : 'Salida'),
         sub: x.kind === 'ingreso' ? 'Entrada · ' + memberName(x.member_id) : (x.house_item_id ? 'Gasto fijo' : 'Gasto extra') + ' · ' + (x.category || ''),
@@ -1865,6 +1866,12 @@
       return loadAll();
     }).then(function () {
       renderAll();
+      if (S.sheetEditId) {
+        S.sheetEditId = null;
+        renderTab();
+        openSheet(true);
+        return;
+      }
       setTab(kind === 'ingreso' ? 'balance' : 'gastos');
     }).catch(function (e) { failForm(form, e); });
   }
@@ -3790,7 +3797,18 @@
 
   function sheetTable(head, rows) {
     var h = '<tr>' + head.map(function (t, i) { return '<th' + (i >= head.length - 3 && /Importe|Cuota|Total|Pendiente|Pagado|Gastos/.test(t) ? ' class="num"' : '') + '>' + esc(t) + '</th>'; }).join('') + '</tr>';
-    var b = rows.map(function (r) { return '<tr>' + (Array.isArray(r) ? r.join('') : r) + '</tr>'; }).join('');
+    var b = rows.map(function (r) {
+      // Fila editable: {id, cells}. Al pulsarla se abre debajo el mismo formulario que en la lista.
+      if (r && r.cells !== undefined) {
+        var h = '<tr class="sheet-edit' + (S.sheetEditId === r.id ? ' sel' : '') + '" data-action="sheet-row" data-id="' + esc(r.id) + '">' + r.cells + '</tr>';
+        if (S.sheetEditId === r.id) {
+          var mv = S.movements.filter(function (m) { return m.id === r.id; })[0];
+          if (mv) h += '<tr class="sheet-form"><td colspan="' + head.length + '">' + movementFormHtml(mv.kind, mv) + '</td></tr>';
+        }
+        return h;
+      }
+      return '<tr>' + (Array.isArray(r) ? r.join('') : r) + '</tr>';
+    }).join('');
     return '<table class="table sheet-table"><thead>' + h + '</thead><tbody>' + (b || '<tr><td colspan="' + head.length + '">Sin datos</td></tr>') + '</tbody></table>';
   }
 
@@ -3820,9 +3838,9 @@
       var xl = S.extraShown || [];
       var xh = ['Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
       var xr = xl.map(function (x) {
-        return sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
+        return { id: x.id, cells: sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
           sheetCell(forWhoText(x)) + sheetCell(GF.formatCents(x.amount_cents), 'num') + sheetCell(payerName(x.member_id)) +
-          sheetCell(movSplitText(x));
+          sheetCell(movSplitText(x)) };
       });
       return { title: 'Gastos extra · ' + monthLabel(viewMonth()), head: xh, rows: xr };
     }
@@ -3835,9 +3853,10 @@
       if (op) br.push(sheetCell('') + sheetCell('Saldo inicial') + sheetCell('') + sheetCell('') + sheetCell('') + sheetCell(GF.formatCents(op), 'num'));
       bs.rows.forEach(function (r) {
         run += r.cents;
-        br.push(sheetCell(fmtDate(r.date)) + sheetCell(r.text) +
+        var cells = sheetCell(fmtDate(r.date)) + sheetCell(r.text) +
           sheetCell(r.type === 'in' ? 'Entrada' : r.type === 'fijo' ? 'Gasto fijo' : 'Gasto extra') + sheetCell(r.sub) +
-          sheetCell(GF.formatCents(r.cents), 'num') + sheetCell(GF.formatCents(run), 'num'));
+          sheetCell(GF.formatCents(r.cents), 'num') + sheetCell(GF.formatCents(run), 'num');
+        br.push(r.id ? { id: r.id, cells: cells } : cells);
       });
       return { title: 'Balance cuenta común · ' + monthLabel(bs.month), head: bh, rows: br };
     }
@@ -3882,14 +3901,15 @@
     return null;
   }
 
-  function openSheet() {
+  function openSheet(keepScroll) {
     try {
+      var sc = keepScroll ? $('sheet-body').scrollTop : 0;
       var data = sheetData(S.tab);
       if (!data) { toast('Esta pestaña no tiene tabla', true); return; }
       $('sheet-title').textContent = data.title;
       $('sheet-body').innerHTML = sheetTable(data.head, data.rows);
       $('sheet').classList.remove('hidden');
-      $('sheet-body').scrollTop = 0;
+      $('sheet-body').scrollTop = sc;
     } catch (e) {
       toast('No se pudo crear la tabla: ' + errMsg(e), true);
     }
@@ -3925,6 +3945,7 @@
     var title = $('sheet-title').textContent || 'Tabla';
     var rows = [];
     table.querySelectorAll('tr').forEach(function (tr) {
+      if (tr.classList.contains('sheet-form')) return;
       var r = [];
       tr.querySelectorAll('th,td').forEach(function (c) { r.push(c.tagName === 'TH' ? c.textContent.trim() : sheetValue(c.textContent)); });
       rows.push(r);
@@ -4543,7 +4564,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '91';
+  var APP_VERSION = '92';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4759,6 +4780,7 @@
       case 'cancel-movement':
         S.movementKind = null;
         S.movementEditId = null;
+        if (S.sheetEditId) { S.sheetEditId = null; openSheet(true); break; }
         renderAll();
         break;
       case 'delete-movement': deleteMovement(id); break;
@@ -4855,7 +4877,11 @@
       case 'sheet-open': openSheet(); break;
       case 'set-theme': setTheme(el.getAttribute('data-theme')); break;
       case 'sheet-excel': exportSheetExcel(); break;
-      case 'sheet-close': $('sheet').classList.add('hidden'); break;
+      case 'sheet-row':
+        S.sheetEditId = S.sheetEditId === id ? null : id;
+        openSheet(true);
+        break;
+      case 'sheet-close': S.sheetEditId = null; $('sheet').classList.add('hidden'); break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
       case 'edit-shop':
         S.shopEditId = id;
