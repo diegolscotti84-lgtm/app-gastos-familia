@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=56">
+  <link rel="stylesheet" href="styles.css?v=57">
 </head>
 <body>
 
@@ -176,7 +176,14 @@
         <details class="card fold">
           <summary>Lectura de tickets</summary>
           <form id="gemini-form" class="form">
-            <p class="muted">La app lee los tickets con la clave del servidor, para todos. Solo si quieres usar tu propia clave de Gemini en este móvil, pégala aquí.</p>
+            <p class="muted">Por defecto la app lee los tickets con la clave de Gemini del servidor. Si prefieres usar tu propia cuenta de Gemini (por ejemplo, otra familia que use la app), pon aquí tu clave: este móvil usará la tuya en lugar de la del servidor.</p>
+            <ol class="muted steps">
+              <li>Entra en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> con tu cuenta de Google.</li>
+              <li>Pulsa <b>Create API key</b> (Crear clave de API) y cópiala.</li>
+              <li>Pégala abajo y pulsa <b>Guardar clave</b>. Hazlo en cada móvil de tu familia.</li>
+              <li>Para volver a la clave del servidor, deja el campo vacío y pulsa <b>Guardar clave</b>.</li>
+            </ol>
+            <p class="muted">Con el plan gratuito no pagas, pero Google puede usar las fotos para mejorar sus productos.</p>
             <label>Clave propia de Gemini (opcional)
               <input id="gemini-key" type="password" autocomplete="off" placeholder="Pega aquí tu clave">
             </label>
@@ -209,7 +216,7 @@
           <p id="update-status" class="muted"></p>
           <p class="muted center">Descarga la última versión. Tus datos y tu sesión se mantienen.</p>
           <button type="button" class="btn danger block" data-action="logout">Cerrar sesión</button>
-          <p class="muted center">Gastos Familia · versión <span id="app-version">56</span></p>
+          <p class="muted center">Gastos Familia · versión <span id="app-version">57</span></p>
         </div>
       </section>
 
@@ -270,8 +277,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=56"></script>
-  <script src="lib.js?v=56"></script>
-  <script src="app.js?v=56"></script>
+  <script src="config.js?v=57"></script>
+  <script src="lib.js?v=57"></script>
+  <script src="app.js?v=57"></script>
 </body>
 </html>

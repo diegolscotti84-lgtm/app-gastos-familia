@@ -539,3 +539,4 @@ details.fold > summary::after { content: '▸'; color: var(--muted); }
 details.fold[open] > summary::after { content: '▾'; }
 details.fold .form { margin-top: 8px; }
 .item-main[data-action] { cursor: pointer; }
+.steps { padding-left: 20px; margin: 6px 0; } .steps li { margin: 3px 0; }
