@@ -1370,7 +1370,7 @@
     if (!im) return '';
     if (im.step === 'pick') {
       return '<form id="import-form" class="card form compact">' +
-        '<h2>Importar movimientos del Santander</h2>' +
+        '<h2>Importar extracto bancario (PDF)</h2>' +
         '<p class="muted">Descarga en la web o app del Santander los movimientos de la cuenta común en PDF y elígelo aquí. Solo se importan los cargos (gastos), como gastos extra pagados por la cuenta común, con categoría y reparto "A determinar". Antes de guardar verás la lista para revisarla.</p>' +
         '<label>Desde<input name="ifrom" type="date" required value="' + esc(im.from || cycleStart(month)) + '"></label>' +
         '<label>Hasta<input name="ito" type="date" required value="' + esc(im.to || cycleEnd(month)) + '"></label>' +
@@ -1486,7 +1486,7 @@
     S.filterMonth = month;
     S.filterChild = '';
     var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month) +
-      '<button type="button" class="btn block import-btn" data-action="import-open">⇩ Importar del banco (PDF Santander)</button>' +
+      '<button type="button" class="btn block import-btn" data-action="import-open">⇩ Importar extracto bancario (PDF)</button>' +
       importHtml(month);
     if (S.movementKind === 'salida') html += movementFormHtml('salida');
     var view = extraView();
@@ -4468,7 +4468,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '85';
+  var APP_VERSION = '86';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
