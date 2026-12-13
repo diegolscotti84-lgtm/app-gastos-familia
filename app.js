@@ -20,6 +20,13 @@
     payDebtFull: false,
     agenda: null,
     agendaError: '',
+    agendaRows: [],
+    agendaCells: [],
+    agendaEvents: [],
+    agendaMissing: false,
+    agendaEdit: null,
+    agendaView: null,
+    weekStart: null,
     installments: [],
     movements: [],
     openDebtId: null,
@@ -253,10 +260,18 @@
         // Tablas nuevas (archivos 15 y 16): si aún no existen, la app sigue funcionando sin ellas.
         return Promise.all([
           sb.from('debt_ledger').select('*').eq('household_id', S.householdId),
-          sb.from('debt_forgiveness').select('*').eq('household_id', S.householdId)
+          sb.from('debt_forgiveness').select('*').eq('household_id', S.householdId),
+          sb.from('agenda_rows').select('*').eq('household_id', S.householdId).order('line', { ascending: true }),
+          sb.from('agenda_cells').select('*').eq('household_id', S.householdId),
+          sb.from('agenda_events').select('*').eq('household_id', S.householdId).order('start_date', { ascending: true })
         ]).then(function (r) {
           S.debtLedger = r[0].error ? [] : (r[0].data || []);
           S.debtForgiveness = r[1].error ? [] : (r[1].data || []);
+          // Agenda semanal (archivo 22).
+          S.agendaMissing = !!(r[2].error || r[3].error || r[4].error);
+          S.agendaRows = r[2].error ? [] : (r[2].data || []);
+          S.agendaCells = r[3].error ? [] : (r[3].data || []);
+          S.agendaEvents = r[4].error ? [] : (r[4].data || []);
           return true;
         });
       });
@@ -274,7 +289,7 @@
       if (!hasHousehold) { showView('setup'); return; }
       showView('main');
       renderAll();
-      if (!S.welcomeShown) {
+      if (!S.welcomeShown && !isKids()) {
         S.welcomeShown = true;
         renderWelcome();
       }
@@ -286,7 +301,8 @@
 
   // ---------- renderizado ----------
   function renderAll() {
-    $('household-title').textContent = 'GGC - Gestión de Gastos Compartidos';
+    applyKidsMode();
+    $('household-title').textContent = isKids() ? 'Modo niños' : 'GGC - Gestión de Gastos Compartidos';
     if (S.tab === 'form') S.tab = 'gastos';
     setTab(S.tab);
   }
@@ -313,9 +329,11 @@
   }, { passive: true });
 
   function setTab(tab) {
+    if (isKids() && KIDS_TABS.indexOf(tab) < 0) tab = 'agenda';
     S.tab = tab;
+    document.body.classList.toggle('on-agenda', tab === 'agenda');
     showTop();
-    $('sheet-open').classList.toggle('hidden', ['casa', 'gastos', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
+    $('sheet-open').classList.toggle('hidden', isKids() || ['casa', 'gastos', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
     var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
@@ -343,7 +361,7 @@
   }
 
   function renderFilters() {
-    if (S.filterMonth === null) S.filterMonth = currentMonth();
+    if (S.filterMonth === null) S.filterMonth = budgetMonth();
     var months = GF.monthsFrom(S.expenses.concat(houseAsExpenses(null)), currentMonth());
     if (S.filterMonth && months.indexOf(S.filterMonth) < 0) {
       months.push(S.filterMonth);
@@ -523,6 +541,7 @@
     $('profile-name').value = me ? me.display_name : '';
     $('profile-contrib').value = me ? GF.centsToInput(me.monthly_contribution_cents || 0) : '0,00';
     $('household-name').value = S.household.name;
+    $('household-cycle').value = cycleDay();
     for (var i = 0; i < 3; i++) {
       $('child-name-' + (i + 1)).value = S.children[i] ? S.children[i].name : 'Hijo ' + (i + 1);
     }
@@ -893,7 +912,7 @@
   function renderCuenta() {
     var el = $('cuenta-content');
     if (!el || !S.household) return;
-    var month = S.filterMonth || currentMonth();
+    var month = S.filterMonth || budgetMonth();
     var ingresos = {}, total = { ingreso: 0, salida: 0 };
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
     var houseCommon = 0;
@@ -902,7 +921,7 @@
     });
     total.salida += houseCommon;
     S.movements.forEach(function (x) {
-      if (x.movement_date.slice(0, 7) !== month) return;
+      if (movementMonth(x) !== month) return;
       total[x.kind] += x.amount_cents;
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
@@ -925,11 +944,12 @@
 
     if (S.movementKind) html += movementFormHtml(S.movementKind);
 
-    var list = S.movements.filter(function (x) { return x.movement_date.slice(0, 7) === month; });
+    var list = S.movements.filter(function (x) { return movementMonth(x) === month; });
     if (list.length) {
       list.forEach(function (x) {
         var sub = x.kind === 'ingreso'
-          ? 'Ingreso de ' + esc(memberName(x.member_id))
+          ? 'Ingreso de ' + esc(memberName(x.member_id)) +
+            (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
           : 'Salida pagada por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
             (x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
               ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
@@ -961,20 +981,74 @@
     return null;
   }
 
+  // Fecha aproximada de pago (house_items.pay_when): 'inicio', 'mitad', 'final' o un día '1'..'31'.
+  var PAY_STAGES = [
+    { key: 'inicio', label: 'Inicio de mes', range: 'días 1 a 10', from: 1 },
+    { key: 'mitad', label: 'Mitad de mes', range: 'días 11 a 20', from: 11 },
+    { key: 'final', label: 'Final de mes', range: 'días 21 a 31', from: 21 }
+  ];
+
+  function payDay(it) {
+    var w = it && it.pay_when;
+    if (!w) return null;
+    if (w === 'inicio') return 5;
+    if (w === 'mitad') return 15;
+    if (w === 'final') return 25;
+    var n = parseInt(w, 10);
+    return isNaN(n) ? null : n;
+  }
+
+  function payStage(it) {
+    var d = payDay(it);
+    if (d === null) return 'sin';
+    return d <= 10 ? 'inicio' : d <= 20 ? 'mitad' : 'final';
+  }
+
+  function payWhenLabel(it) {
+    var w = it && it.pay_when;
+    if (!w) return 'Sin fecha';
+    if (w === 'inicio') return 'Inicio de mes';
+    if (w === 'mitad') return 'Mitad de mes';
+    if (w === 'final') return 'Final de mes';
+    return 'Día ' + w;
+  }
+
+  function payWhenOptions(selected) {
+    var opts = [['', 'Sin fecha'], ['inicio', 'Inicio de mes'], ['mitad', 'Mitad de mes'], ['final', 'Final de mes']];
+    for (var d = 1; d <= 31; d++) opts.push([String(d), 'Día ' + d]);
+    return opts.map(function (o) {
+      return '<option value="' + o[0] + '"' + (o[0] === (selected || '') ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('');
+  }
+
+  // Grupo del reparto: 50/50 es de la casa, 70/30 es reparto de niños, 100 % de uno solo.
+  function splitGroup(it) {
+    if (it.split_pct === 50) return 'casa';
+    if (it.split_pct === 30 || it.split_pct === 70) return 'ninos';
+    return 'otros';
+  }
+
   // Cuánto transfiero yo este mes desde mi cuenta personal a la común.
   function transferBlockHtml(month) {
     var entries = houseEntries(month);
     var total = 0;
-    var rows = '';
+    var byStage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
+    var groups = { casa: [], ninos: [], otros: [] };
     entries.forEach(function (en) {
       var it = en.item;
       var pct = pickFor(it.id, month);
       if (pct === null) pct = defaultPctFor(it);
-      var mine = Math.round(en.amount * pct / 100);
-      total += mine;
-      var sel = '<select data-xfer="' + esc(it.id) + '" data-month="' + esc(month) + '">' +
+      en.pct = pct;
+      en.mine = Math.round(en.amount * pct / 100);
+      total += en.mine;
+      byStage[payStage(it)] += en.mine;
+      groups[splitGroup(it)].push(en);
+    });
+    var rowHtml = function (en) {
+      var it = en.item;
+      var sel = '<select data-xfer="' + esc(it.id) + '" data-month="' + esc(month) + '" aria-label="Mi parte">' +
         [0, 30, 50, 70, 100].map(function (v) {
-          return '<option value="' + v + '"' + (v === pct ? ' selected' : '') + '>' + v + ' %</option>';
+          return '<option value="' + v + '"' + (v === en.pct ? ' selected' : '') + '>' + v + ' %</option>';
         }).join('') + '</select>';
       var adj = '';
       if (it.tickets) {
@@ -983,17 +1057,78 @@
         adj = '<div class="item-sub">Tickets: ' + GF.formatCents(spent) + ' · ' +
           (diff >= 0 ? 'te faltan ' + GF.formatCents(diff) : 'te pasaste ' + GF.formatCents(-diff)) + '</div>';
       }
-      rows += '<div class="item xfer-row"><div class="item-main"><div class="item-title">' + esc(it.name) + '</div>' +
-        '<div class="item-sub">Presupuesto ' + GF.formatCents(en.amount) + ' · mi parte ' + GF.formatCents(mine) + '</div>' + adj + '</div>' +
-        sel + '</div>';
+      return '<div class="item xfer-row"><div class="item-main"><div class="item-title">' + esc(it.name) + '</div>' +
+        '<div class="item-sub">Presupuesto ' + GF.formatCents(en.amount) + ' · mi parte <b>' + GF.formatCents(en.mine) + '</b></div>' + adj +
+        '<label class="xfer-when">Se paga <select data-paywhen="' + esc(it.id) + '" aria-label="Cuándo se paga">' +
+        payWhenOptions(it.pay_when) + '</select></label></div>' + sel + '</div>';
+    };
+    var byDay = function (x, y) {
+      var dx = payDay(x.item), dy = payDay(y.item);
+      if (dx === null) dx = 99;
+      if (dy === null) dy = 99;
+      return dx - dy || String(x.item.name).localeCompare(String(y.item.name), 'es');
+    };
+    var rows = '';
+    [['casa', 'Casa · 50 / 50'], ['ninos', 'Niños · 70 / 30'], ['otros', 'Solo de uno · 100 %']].forEach(function (g) {
+      var list = groups[g[0]].sort(byDay);
+      if (!list.length) return;
+      var sub = list.reduce(function (t, en) { return t + en.mine; }, 0);
+      rows += '<h3 class="grp-h grp-' + (g[0] === 'ninos' ? 'ninos' : 'casa') + '">' + g[1] +
+        ' <span class="muted">· mi parte ' + GF.formatCents(sub) + '</span></h3>';
+      list.forEach(function (en) { rows += rowHtml(en); });
     });
+
+    // Etapa del mes: qué tramo toca ahora en el mes que se mira.
+    var cur = currentMonth();
+    var stageNow = -1; // -1 = el mes aún no ha empezado; 3 = ya terminó
+    if (month < cur) stageNow = 3;
+    else if (month === cur) {
+      var day = parseInt(todayIso().slice(8, 10), 10);
+      stageNow = day <= 10 ? 0 : day <= 20 ? 1 : 2;
+    }
+    var stages = '<div class="xfer-stages">';
+    var acc = byStage.sin; // lo que no tiene fecha se cuenta al principio, por prudencia
+    PAY_STAGES.forEach(function (st, i) {
+      acc += byStage[st.key];
+      stages += '<div class="xfer-stage' + (i === stageNow ? ' now' : '') + (i < stageNow ? ' done' : '') + '">' +
+        '<div><b>' + st.label + '</b> <span class="muted">(' + st.range + ')</span></div>' +
+        '<div>' + GF.formatCents(byStage[st.key] + (i === 0 ? byStage.sin : 0)) + ' · acumulado <b>' + GF.formatCents(acc) + '</b></div></div>';
+    });
+    stages += '</div>';
+    var hint = '';
+    if (stageNow === -1) {
+      hint = 'Antes del día 1 conviene tener transferido el tramo de inicio: <b>' +
+        GF.formatCents(byStage.inicio + byStage.sin) + '</b>.';
+    } else if (stageNow <= 2) {
+      var upTo = byStage.sin;
+      for (var k = 0; k <= stageNow; k++) upTo += byStage[PAY_STAGES[k].key];
+      hint = 'Hoy estás en <b>' + PAY_STAGES[stageNow].label.toLowerCase() + '</b>: deberías llevar transferido <b>' +
+        GF.formatCents(upTo) + '</b>' +
+        (stageNow < 2 ? '. Siguiente tramo (desde el día ' + PAY_STAGES[stageNow + 1].from + '): ' +
+          GF.formatCents(byStage[PAY_STAGES[stageNow + 1].key]) : '') + '.';
+    }
+    if (byStage.sin) hint += ' <span class="muted">Los gastos sin fecha (' + GF.formatCents(byStage.sin) + ') se cuentan al inicio.</span>';
+
     var head = '<button type="button" class="btn block" data-action="toggle-transfer">' +
-      (S.transferOpen ? '▾ ' : '▸ ') + 'Lo que transfiero este mes</button>';
+      (S.transferOpen ? '▾ ' : '▸ ') + 'Lo que transfiero este mes · ' + esc(monthLabel(month)) + '</button>';
     if (!S.transferOpen) return '<div class="card">' + head + '</div>';
     return '<div class="card">' + head +
-      '<p class="muted">Elige qué parte de cada gasto te toca. La suma es lo que transfieres a la cuenta común.</p>' +
-      (rows || '<p class="empty">Este mes no hay gastos de casa.</p>') +
+      '<p class="muted">Elige qué parte de cada gasto te toca y cuándo se suele pagar. La suma es lo que transfieres a la cuenta común.</p>' +
+      (rows ? stages + '<p>' + hint + '</p>' + rows : '<p class="empty">Este mes no hay gastos de casa.</p>') +
       '<p>Total a transferir: <b>' + GF.formatCents(total) + '</b></p></div>';
+  }
+
+  function savePayWhen(itemId, value) {
+    sb.from('house_items').update({ pay_when: value || null }).eq('id', itemId).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Fecha de pago guardada');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab(S.tab);
+    }).catch(function (e) {
+      toast(/pay_when/.test(errMsg(e)) ? 'Falta ejecutar el SQL 22 en Supabase' : errMsg(e), true);
+    });
   }
 
   function saveTransferPick(itemId, month, pct) {
@@ -1024,6 +1159,11 @@
       '<input type="hidden" name="kind" value="' + kind + '">' +
       '<label>Importe (€)<input name="mamount" inputmode="decimal" placeholder="0,00" required></label>' +
       '<label>Fecha<input name="mdate" type="date" value="' + todayIso() + '" required></label>' +
+      (isSalida ? '' : '<label>Cuenta para el mes de<select name="mbudget">' + [-1, 0, 1].map(function (k) {
+        var mm = shiftMonth(budgetMonth(), k);
+        return '<option value="' + mm + '"' + (k === 0 ? ' selected' : '') + '>' + esc(monthLabel(mm)) + '</option>';
+      }).join('') + '</select></label>' +
+      '<p class="muted">La nómina que entra a final de mes cuenta para el mes siguiente.</p>') +
       '<label>' + (isSalida ? 'Quién lo pagó' : 'Quién ingresa') + '<select name="mmember">' + memberOptions(me, null) + '</select></label>' +
       '<label>Descripción<input name="mdesc" maxlength="120" required placeholder="' +
       (isSalida ? 'Ej: Supermercado' : 'Ej: Ingreso mensual') + '"></label>' +
@@ -1053,6 +1193,10 @@
       description: desc,
       created_by: meId()
     };
+    // budget_month existe tras el SQL 22: solo se guarda si no coincide con el mes calculado.
+    if (kind === 'ingreso' && form.elements.mbudget && form.elements.mbudget.value !== cycleMonthOf(date)) {
+      payload.budget_month = form.elements.mbudget.value;
+    }
     if (kind === 'salida') {
       payload.category = form.elements.mcategory.value;
       var parts = form.elements.msplit.value.split('|');
@@ -1271,14 +1415,14 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
-  function renderAgenda() {
+  function renderGoogleAgenda() {
     var token = gcalToken();
     var html = '';
     if (!token) {
       html += '<div class="card"><p class="big">Conecta tu Google Calendar</p>' +
         '<p class="muted">Solo se lee tu calendario, no se modifica nada. Así verás las citas de los niños en esta app.</p>' +
         '<button type="button" class="btn primary block" data-action="connect-calendar">Conectar calendario</button></div>';
-      $('agenda-content').innerHTML = html;
+      $('agenda-content').innerHTML = agendaSwitchHtml() + html;
       return;
     }
     html += '<div class="item-actions"><button type="button" class="btn primary" data-action="refresh-agenda">Actualizar</button>' +
@@ -1288,7 +1432,7 @@
     }
     if (S.agenda === null && !S.agendaError) {
       html += '<p class="muted">Cargando eventos…</p>';
-      $('agenda-content').innerHTML = html;
+      $('agenda-content').innerHTML = agendaSwitchHtml() + html;
       loadAgenda();
       return;
     }
@@ -1312,7 +1456,376 @@
         '<div class="item-sub">' + esc(ev.calendar) + (ev.location ? ' · ' + esc(ev.location) : '') + '</div>' +
         '</div></div>';
     });
+    $('agenda-content').innerHTML = agendaSwitchHtml() + html;
+  }
+
+  // ---------- agenda semanal (como el calendario de la nevera) ----------
+  var DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  var EVENT_KINDS = { festivo: 'Festivo', viaje: 'Viaje', salida: 'Salida', otro: 'Otro' };
+  var EVENT_ICON = { festivo: '★', viaje: '✈', salida: '➜', otro: '•' };
+
+  function isoOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function dateOf(iso) { var p = iso.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); }
+  function addDays(iso, n) { var d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d); }
+  function weekdayOf(iso) { var w = dateOf(iso).getDay(); return w === 0 ? 7 : w; } // 1 = lunes
+  function mondayOf(iso) { return addDays(iso, 1 - weekdayOf(iso)); }
+  function weekStart() { return S.weekStart || mondayOf(todayIso()); }
+
+  function agendaView() {
+    if (isKids()) return 'semana';
+    if (S.agendaView) return S.agendaView;
+    try { return localStorage.getItem('gf_agenda_view') || 'semana'; } catch (e) { return 'semana'; }
+  }
+
+  function agendaSwitchHtml() {
+    if (isKids()) return '';
+    var v = agendaView();
+    return '<div class="shop-view">' +
+      '<button type="button" class="btn' + (v === 'semana' ? ' primary' : '') + '" data-action="agenda-view" data-view="semana">Semana</button>' +
+      '<button type="button" class="btn' + (v === 'google' ? ' primary' : '') + '" data-action="agenda-view" data-view="google">Google Calendar</button></div>';
+  }
+
+  // Bloques de filas: 3 líneas por hijo y 2 de Extras (Diego, Florencia).
+  function agendaBlocks() {
+    var out = S.children.map(function (c, i) {
+      return { key: c.id, name: c.name, cls: 'wk-c' + ((i % 3) + 1), lines: 3 };
+    });
+    out.push({ key: 'extras', name: 'Extras', cls: 'wk-x', lines: 2 });
+    return out;
+  }
+
+  function agendaRow(key, line) {
+    for (var i = 0; i < S.agendaRows.length; i++) {
+      var r = S.agendaRows[i];
+      if ((r.child_id || 'extras') === key && r.line === line) return r;
+    }
+    return null;
+  }
+
+  function agendaCell(rowId, date) {
+    for (var i = 0; i < S.agendaCells.length; i++) {
+      var c = S.agendaCells[i];
+      if (c.row_id === rowId && c.cell_date === date) return c;
+    }
+    return null;
+  }
+
+  function eventsOn(date) {
+    return S.agendaEvents.filter(function (e) { return e.start_date <= date && e.end_date >= date; });
+  }
+
+  // Festivo que afecta a un bloque ese día: los "Todos" o los del nombre del hijo.
+  function festivoFor(blockName, date) {
+    return eventsOn(date).some(function (e) {
+      return e.kind === 'festivo' && (e.who === 'Todos' || e.who === blockName);
+    });
+  }
+
+  function standardText(row, date) {
+    if (!row || !row.schedule) return '';
+    return row.schedule[String(weekdayOf(date))] || '';
+  }
+
+  // Texto de una casilla: cambio de ese día, o el horario habitual (salvo festivo).
+  function cellText(block, row, date) {
+    if (!row) return { text: '', changed: false };
+    var c = agendaCell(row.id, date);
+    if (c) return { text: c.text, changed: true };
+    if (block.key !== 'extras' && festivoFor(block.name, date)) return { text: '', changed: false };
+    return { text: standardText(row, date), changed: false };
+  }
+
+  function eventLabel(e) {
+    return (EVENT_ICON[e.kind] || '') + ' ' + (e.who && e.who !== 'Todos' ? e.who + ': ' : '') + (e.title || EVENT_KINDS[e.kind]);
+  }
+
+  function weekGridHtml(start) {
+    var kids = isKids();
+    var today = todayIso();
+    var days = [];
+    for (var i = 0; i < 7; i++) days.push(addDays(start, i));
+    var html = '<div class="wk-scroll"><table class="wk"><thead><tr><th class="wk-lab"></th>';
+    days.forEach(function (d, i) {
+      var fest = eventsOn(d).filter(function (e) { return e.kind === 'festivo'; });
+      html += '<th class="wk-day wk-d' + (i + 1) + (d === today ? ' today' : '') + (fest.length ? ' fest' : '') + '">' +
+        DIAS[i] + '<span class="wk-date">' + parseInt(d.slice(8, 10), 10) + '</span>' +
+        fest.map(function (e) { return '<span class="wk-fest">' + esc(eventLabel(e)) + '</span>'; }).join('') + '</th>';
+    });
+    html += '</tr></thead><tbody>';
+    agendaBlocks().forEach(function (b) {
+      if (b.key === 'extras') {
+        // Fila de viajes y salidas (rangos de días, sin horas).
+        html += '<tr class="wk-x wk-first"><th class="wk-lab">Viajes y salidas</th>';
+        days.forEach(function (d) {
+          var evs = eventsOn(d).filter(function (e) { return e.kind !== 'festivo'; });
+          html += '<td class="wk-cell' + (d === today ? ' today' : '') + '">' +
+            evs.map(function (e) { return '<span class="wk-ev">' + esc(eventLabel(e)) + '</span>'; }).join('') + '</td>';
+        });
+        html += '</tr>';
+      }
+      for (var line = 1; line <= b.lines; line++) {
+        var row = agendaRow(b.key, line);
+        var rk = b.key + '|' + line;
+        var lab = (line === 1 || (row && row.label)) ? b.name + (row && row.label ? ' (' + row.label + ')' : '') : '';
+        if (b.key === 'extras') lab = row && row.label ? row.label : (line === 1 ? 'Extras' : '');
+        html += '<tr class="' + b.cls + (line === 1 && b.key !== 'extras' ? ' wk-first' : '') + '">' +
+          '<th class="wk-lab"' + (kids ? '' : ' data-action="agenda-row" data-row="' + esc(rk) + '"') + '>' + esc(lab) +
+          (kids ? '' : ' <span class="wk-pen">✎</span>') + '</th>';
+        days.forEach(function (d) {
+          var ct = cellText(b, row, d);
+          var sel = S.agendaEdit && S.agendaEdit.type === 'cell' && S.agendaEdit.row === rk && S.agendaEdit.date === d;
+          html += '<td class="wk-cell' + (d === today ? ' today' : '') + (ct.changed ? ' changed' : '') +
+            (festivoFor(b.name, d) && b.key !== 'extras' ? ' fest' : '') + (sel ? ' sel' : '') + '"' +
+            (kids ? '' : ' data-action="agenda-cell" data-row="' + esc(rk) + '" data-date="' + d + '"') + '>' +
+            esc(ct.text) + '</td>';
+        });
+        html += '</tr>';
+      }
+    });
+    html += '</tbody></table></div>';
+    return html;
+  }
+
+  function blockByKey(key) {
+    return agendaBlocks().filter(function (b) { return b.key === key; })[0] || null;
+  }
+
+  function agendaEditorHtml() {
+    var ed = S.agendaEdit;
+    if (!ed) return '';
+    if (ed.type === 'event') {
+      var whoOpts = ['Todos'].concat(S.members.map(function (m) { return m.display_name; }))
+        .concat(S.children.map(function (c) { return c.name; }));
+      return '<form id="agenda-event-form" class="card form compact"><h2>Festivo, viaje o salida</h2>' +
+        '<label>Tipo<select name="ekind">' + Object.keys(EVENT_KINDS).map(function (k) {
+          return '<option value="' + k + '">' + EVENT_KINDS[k] + '</option>';
+        }).join('') + '</select></label>' +
+        '<label>Quién<select name="ewho">' + whoOpts.map(function (w) {
+          return '<option value="' + esc(w) + '">' + esc(w) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label>Texto (opcional)<input name="etitle" maxlength="60" placeholder="Ej: Madrid, Puente, Comida oficina"></label>' +
+        '<label>Desde<input name="estart" type="date" required value="' + esc(ed.date || weekStart()) + '"></label>' +
+        '<label>Hasta (vacío = un solo día)<input name="eend" type="date"></label>' +
+        '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
+        '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
+    }
+    var parts = ed.row.split('|');
+    var b = blockByKey(parts[0]);
+    var line = parseInt(parts[1], 10);
+    var row = agendaRow(parts[0], line);
+    var name = b ? b.name : '';
+    if (ed.type === 'row') {
+      var sch = (row && row.schedule) || {};
+      var inputs = DIAS.map(function (d, i) {
+        return '<label>' + d + '<input name="s' + (i + 1) + '" maxlength="40" value="' + esc(sch[String(i + 1)] || '') +
+          '" placeholder="Ej: 8:20 a 14:20"></label>';
+      }).join('');
+      return '<form id="agenda-row-form" class="card form compact" data-row="' + esc(ed.row) + '">' +
+        '<h2>' + esc(name) + ' · línea ' + line + '</h2>' +
+        '<p class="muted">Horario habitual de cada semana. Para cambiar un día concreto, toca su casilla en la tabla.</p>' +
+        '<label>Nombre de la línea<input name="rlabel" maxlength="30" value="' + esc(row ? row.label : '') +
+        '" placeholder="Ej: insti, jiu jitsu, inglés"></label>' + inputs +
+        '<button type="button" class="btn block" data-action="agenda-copy-mon">Copiar el lunes de lunes a viernes</button>' +
+        '<div class="item-actions"><button type="submit" class="btn primary">Guardar horario</button>' +
+        '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
+    }
+    // Casilla de un día concreto.
+    var cell = row ? agendaCell(row.id, ed.date) : null;
+    var std = standardText(row, ed.date);
+    var cur = b ? cellText(b, row, ed.date).text : '';
+    return '<form id="agenda-cell-form" class="card form compact" data-row="' + esc(ed.row) + '" data-date="' + esc(ed.date) + '">' +
+      '<h2>' + esc(name) + (row && row.label ? ' (' + esc(row.label) + ')' : '') + ' · ' + DIAS[weekdayOf(ed.date) - 1].toLowerCase() +
+      ' ' + fmtDate(ed.date) + '</h2>' +
+      '<p class="muted">Habitual de los ' + DIAS[weekdayOf(ed.date) - 1].toLowerCase() + ': ' + (std ? esc(std) : 'nada') + '</p>' +
+      '<label>Solo este día<input name="ctext" maxlength="40" value="' + esc(cur) + '" placeholder="Ej: 8 a 16"></label>' +
+      '<div class="item-actions"><button type="submit" class="btn primary">Guardar este día</button>' +
+      '<button type="button" class="btn" data-action="agenda-cell-clear">Vaciar este día</button>' +
+      (cell ? '<button type="button" class="btn" data-action="agenda-cell-reset">Volver al habitual</button>' : '') +
+      '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
+  }
+
+  function renderWeek() {
+    var start = weekStart();
+    var end = addDays(start, 6);
+    var html = agendaSwitchHtml();
+    if (S.agendaMissing) {
+      $('agenda-content').innerHTML = html + '<div class="card"><p>Para usar la agenda semanal falta ejecutar en Supabase el archivo <b>supabase/22_fecha_pago_y_agenda_semanal.sql</b>.</p></div>';
+      return;
+    }
+    html += '<div class="month-nav"><button type="button" class="btn" data-action="week-prev">‹ Anterior</button>' +
+      '<b>' + parseInt(start.slice(8, 10), 10) + ' ' + MESES[+start.slice(5, 7) - 1].slice(0, 3) + ' – ' +
+      parseInt(end.slice(8, 10), 10) + ' ' + MESES[+end.slice(5, 7) - 1].slice(0, 3) + '</b>' +
+      '<button type="button" class="btn" data-action="week-next">Siguiente ›</button></div>';
+    if (S.weekStart && S.weekStart !== mondayOf(todayIso())) {
+      html += '<div class="item-actions"><button type="button" class="btn" data-action="week-today">Esta semana</button></div>';
+    }
+    html += weekGridHtml(start);
+    if (!isKids()) {
+      html += '<p class="muted">Toca una casilla para cambiar solo ese día, o el nombre de la línea para su horario habitual. ' +
+        'Las casillas con borde de puntos son cambios de un día.</p>';
+      html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button></div>';
+      html += agendaEditorHtml();
+      var upcoming = S.agendaEvents.filter(function (e) { return e.end_date >= start; })
+        .sort(function (x, y) { return x.start_date < y.start_date ? -1 : 1; }).slice(0, 12);
+      if (upcoming.length) {
+        html += '<h3>Festivos, viajes y salidas</h3>';
+        upcoming.forEach(function (e) {
+          html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(eventLabel(e)) + '</div>' +
+            '<div class="item-sub">' + EVENT_KINDS[e.kind] + ' · ' + fmtDate(e.start_date) +
+            (e.end_date !== e.start_date ? ' a ' + fmtDate(e.end_date) : '') + '</div></div>' +
+            '<button type="button" class="btn danger" data-action="agenda-delete-event" data-id="' + esc(e.id) + '">Borrar</button></div>';
+        });
+      }
+    }
     $('agenda-content').innerHTML = html;
+  }
+
+  function afterAgendaSave(msg) {
+    S.agendaEdit = null;
+    if (msg) toast(msg);
+    return loadAll().then(function () { renderAll(); setTab('agenda'); });
+  }
+
+  // Devuelve la fila (la crea si aún no existe).
+  function ensureAgendaRow(key, line) {
+    var row = agendaRow(key, line);
+    if (row) return Promise.resolve(row);
+    return sb.from('agenda_rows').insert({
+      household_id: S.householdId,
+      child_id: key === 'extras' ? null : key,
+      line: line,
+      label: '',
+      schedule: {}
+    }).select('*').single().then(function (r) {
+      if (r.error) throw r.error;
+      S.agendaRows.push(r.data);
+      return r.data;
+    });
+  }
+
+  function saveAgendaRow(form) {
+    var parts = form.getAttribute('data-row').split('|');
+    var sch = {};
+    for (var i = 1; i <= 7; i++) {
+      var v = form.elements['s' + i].value.trim();
+      if (v) sch[String(i)] = v;
+    }
+    setBusy(form, true);
+    ensureAgendaRow(parts[0], parseInt(parts[1], 10)).then(function (row) {
+      return sb.from('agenda_rows').update({ label: form.elements.rlabel.value.trim(), schedule: sch }).eq('id', row.id);
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      return afterAgendaSave('Horario guardado');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function saveAgendaCell(rowKey, date, text, form) {
+    var parts = rowKey.split('|');
+    if (form) setBusy(form, true);
+    ensureAgendaRow(parts[0], parseInt(parts[1], 10)).then(function (row) {
+      return sb.from('agenda_cells').upsert({
+        household_id: S.householdId,
+        row_id: row.id,
+        cell_date: date,
+        text: text
+      }, { onConflict: 'row_id,cell_date' });
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      return afterAgendaSave('Guardado solo para ese día');
+    }).catch(function (e) { if (form) failForm(form, e); else toast(errMsg(e), true); });
+  }
+
+  function resetAgendaCell(rowKey, date) {
+    var parts = rowKey.split('|');
+    var row = agendaRow(parts[0], parseInt(parts[1], 10));
+    if (!row) return;
+    sb.from('agenda_cells').delete().eq('row_id', row.id).eq('cell_date', date).then(function (r) {
+      if (r.error) throw r.error;
+      return afterAgendaSave('Vuelve al horario habitual');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function saveAgendaEvent(form) {
+    var start = form.elements.estart.value;
+    var end = form.elements.eend.value || start;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { toast('Fecha no válida', true); return; }
+    if (end < start) { toast('La fecha final es anterior a la inicial', true); return; }
+    setBusy(form, true);
+    sb.from('agenda_events').insert({
+      household_id: S.householdId,
+      kind: form.elements.ekind.value,
+      who: form.elements.ewho.value,
+      title: form.elements.etitle.value.trim(),
+      start_date: start,
+      end_date: end,
+      created_by: meId()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      return afterAgendaSave('Guardado');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function deleteAgendaEvent(id) {
+    if (!window.confirm('¿Borrar este festivo, viaje o salida?')) return;
+    sb.from('agenda_events').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      return afterAgendaSave('Borrado');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function renderAgenda() {
+    if (agendaView() === 'semana') renderWeek();
+    else renderGoogleAgenda();
+  }
+
+  // ---------- modo niños (tablet de la cocina) ----------
+  var KIDS_KEY = 'gf_kids';
+  var KIDS_TABS = ['agenda', 'listas'];
+
+  function kidsPin() {
+    try {
+      var raw = localStorage.getItem(KIDS_KEY);
+      return raw ? (JSON.parse(raw).pin || '') : null;
+    } catch (e) { return null; }
+  }
+  function isKids() { return kidsPin() !== null; }
+
+  function applyKidsMode() {
+    var on = isKids();
+    document.body.classList.toggle('kids-mode', on);
+    if (on && KIDS_TABS.indexOf(S.tab) < 0) S.tab = 'agenda';
+  }
+
+  function enterKids(form) {
+    var pin = form.elements.kpin.value.trim();
+    if (!/^\d{4}$/.test(pin)) { toast('Pon un PIN de 4 números', true); return; }
+    try { localStorage.setItem(KIDS_KEY, JSON.stringify({ pin: pin })); } catch (e) { toast('No se pudo guardar en este dispositivo', true); return; }
+    form.reset();
+    S.agendaEdit = null;
+    S.tab = 'agenda';
+    applyKidsMode();
+    renderAll();
+    toast('Modo niños activado');
+  }
+
+  function openKidsExit() {
+    $('welcome-content').innerHTML = '<form id="kids-exit-form" class="form"><h2>Salir del modo niños</h2>' +
+      '<label>PIN<input name="kpin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required></label>' +
+      '<button type="submit" class="btn primary block">Salir</button>' +
+      '<button type="button" class="btn block" data-action="close-welcome">Cancelar</button>' +
+      '<button type="button" class="btn link block" data-action="kids-forgot">He olvidado el PIN (cerrar sesión)</button></form>';
+    $('welcome').classList.remove('hidden');
+    var inp = document.querySelector('#kids-exit-form input');
+    if (inp) inp.focus();
+  }
+
+  function exitKids(form) {
+    if (form.elements.kpin.value.trim() !== kidsPin()) { toast('PIN incorrecto', true); form.reset(); return; }
+    try { localStorage.removeItem(KIDS_KEY); } catch (e) { /* ignorar */ }
+    $('welcome').classList.add('hidden');
+    applyKidsMode();
+    renderAll();
+    toast('Modo adulto');
   }
 
   // ---------- casa y niños: gastos habituales ----------
@@ -1343,17 +1856,33 @@
       (item.split_member === meId() ? partnerName() : memberName(meId()));
   }
 
-  // Mes de presupuesto: a partir del día 28 ya cuenta el mes siguiente (los ingresos entran el 28).
-  function budgetMonth() {
-    var parts = todayIso().split('-');
-    var y = parseInt(parts[0], 10);
-    var m = parseInt(parts[1], 10);
-    var d = parseInt(parts[2], 10);
-    if (d >= 28) {
+  // Los meses van de nómina a nómina: desde el día cycle_day (Ajustes > Hogar) ya cuenta el mes siguiente.
+  // Sin el SQL 22 se mantiene el día 28 de siempre.
+  function cycleDay() {
+    var d = S.household && S.household.cycle_day;
+    return d ? d : 28;
+  }
+
+  // Mes de nómina al que pertenece una fecha AAAA-MM-DD.
+  function cycleMonthOf(iso) {
+    var y = parseInt(iso.slice(0, 4), 10);
+    var m = parseInt(iso.slice(5, 7), 10);
+    var d = parseInt(iso.slice(8, 10), 10);
+    if (d >= cycleDay()) {
       m += 1;
       if (m > 12) { m = 1; y += 1; }
     }
     return y + '-' + pad(m);
+  }
+
+  // Mes de presupuesto de hoy.
+  function budgetMonth() { return cycleMonthOf(todayIso()); }
+
+  // Mes en el que cuenta un movimiento de la cuenta común: el elegido a mano, o
+  // para los ingresos (nóminas) el mes de nómina, y para las salidas el mes natural.
+  function movementMonth(x) {
+    if (x.budget_month) return x.budget_month;
+    return x.kind === 'ingreso' ? cycleMonthOf(x.movement_date) : x.movement_date.slice(0, 7);
   }
 
   // Cuotas de la casa que caen en un mes: { item, amount }
@@ -1859,7 +2388,8 @@
         html += '<div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
-          (it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
+          (it.frequency === 'fraccionado' ? ' · fraccionado' : '') +
+          (it.pay_when ? ' · ' + esc(payWhenLabel(it).toLowerCase()) : '') + '</div>' +
           (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(payerName(pay.paid_by)) +
             (pay.payment_method ? ' con ' + esc(pay.payment_method) : '') + '</div>' : '') +
           '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
@@ -1955,6 +2485,7 @@
         var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses', fraccionado: 'Pagos en meses concretos' }[f];
         return '<option value="' + f + '"' + (it && it.frequency === f ? ' selected' : '') + '>' + t + '</option>';
       }).join('') + '</select></label>' +
+      '<label>Cuándo se suele pagar (aprox.)<select name="hwhen">' + payWhenOptions(it ? it.pay_when : '') + '</select></label>' +
       '<label>Primer mes (AAAA-MM, vacío si aún no se sabe)<input name="hstart" type="month" value="' +
       esc(it && it.start_month ? it.start_month : '') + '"></label>' +
       '<label>Último mes (opcional)<input name="hend" type="month" value="' +
@@ -2005,6 +2536,9 @@
       start_month: start,
       end_month: end
     };
+    // pay_when existe tras el SQL 22: solo se envía si ya está la columna o si se eligió una fecha.
+    var when = form.elements.hwhen ? form.elements.hwhen.value : '';
+    if (when || S.houseItems.some(function (x) { return 'pay_when' in x; })) payload.pay_when = when || null;
     var id = form.elements.hid.value;
     setBusy(form, true);
     var req = id
@@ -2276,7 +2810,7 @@
     html += '<div class="card shop-add"><div class="shop-add-row">' +
       '<input id="shop-compra-name" maxlength="80" placeholder="Añadir producto (ej: leche)" aria-label="Producto">' +
       '<button type="button" class="btn primary" data-action="add-shop" data-kind="compra">Añadir</button></div>' +
-      '<p class="muted">Doble toque en un producto para editarlo.</p></div>';
+      (isKids() ? '' : '<p class="muted">Doble toque en un producto para editarlo.</p>') + '</div>';
     if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
 
     // Vista elegida: por categorías (con cabeceras) o alfabética (una sola lista). Pendientes arriba en ambas.
@@ -2328,6 +2862,8 @@
       }
     });
 
+    // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes).
+    if (isKids()) { $('listas-content').innerHTML = html; return; }
     html += '<div class="card form"><h2>Extras</h2>' +
       '<label>Qué hace falta<input id="shop-extra-name" maxlength="80" placeholder="Ej: abrigo, zapatillas"></label>' +
       '<label>Para quién<select id="shop-extra-for">' + forOptions('casa') + '</select></label>' +
@@ -2631,7 +3167,10 @@
     var name = $('household-name').value.trim();
     if (!name) { toast('Escribe un nombre para el hogar', true); return; }
     setBusy(form, true);
-    sb.from('households').update({ name: name }).eq('id', S.householdId).then(function (r) {
+    var upd = { name: name };
+    var cd = parseInt(($('household-cycle') || {}).value, 10);
+    if (cd >= 1 && cd <= 31 && cd !== cycleDay()) upd.cycle_day = cd;
+    sb.from('households').update(upd).eq('id', S.householdId).then(function (r) {
       if (r.error) throw r.error;
       toast('Nombre del hogar guardado');
       return loadAll();
@@ -2802,7 +3341,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '40';
+  var APP_VERSION = '41';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2927,6 +3466,8 @@
 
   function logout() {
     gcalClear();
+    try { localStorage.removeItem(KIDS_KEY); } catch (e) { /* ignorar */ }
+    document.body.classList.remove('kids-mode');
     sb.auth.signOut().then(function () {
       S.session = null;
       S.household = null;
@@ -3087,6 +3628,46 @@
         break;
       case 'undo-extra': undoExtra(id); break;
       case 'connect-calendar': connectCalendar(); break;
+      case 'agenda-view':
+        S.agendaView = el.getAttribute('data-view');
+        try { localStorage.setItem('gf_agenda_view', S.agendaView); } catch (e) { /* ignorar */ }
+        renderAgenda();
+        break;
+      case 'week-prev': S.weekStart = addDays(weekStart(), -7); S.agendaEdit = null; renderAgenda(); break;
+      case 'week-next': S.weekStart = addDays(weekStart(), 7); S.agendaEdit = null; renderAgenda(); break;
+      case 'week-today': S.weekStart = null; S.agendaEdit = null; renderAgenda(); break;
+      case 'agenda-cell':
+        S.agendaEdit = { type: 'cell', row: el.getAttribute('data-row'), date: el.getAttribute('data-date') };
+        renderAgenda();
+        scrollToForm('agenda-cell-form');
+        break;
+      case 'agenda-row':
+        S.agendaEdit = { type: 'row', row: el.getAttribute('data-row') };
+        renderAgenda();
+        scrollToForm('agenda-row-form');
+        break;
+      case 'agenda-new-event':
+        S.agendaEdit = { type: 'event' };
+        renderAgenda();
+        scrollToForm('agenda-event-form');
+        break;
+      case 'agenda-cancel': S.agendaEdit = null; renderAgenda(); break;
+      case 'agenda-cell-clear':
+        if (S.agendaEdit) saveAgendaCell(S.agendaEdit.row, S.agendaEdit.date, '', null);
+        break;
+      case 'agenda-cell-reset':
+        if (S.agendaEdit) resetAgendaCell(S.agendaEdit.row, S.agendaEdit.date);
+        break;
+      case 'agenda-copy-mon':
+        var rf = $('agenda-row-form');
+        if (rf) for (var di = 2; di <= 5; di++) rf.elements['s' + di].value = rf.elements.s1.value;
+        break;
+      case 'agenda-delete-event': deleteAgendaEvent(id); break;
+      case 'kids-exit': openKidsExit(); break;
+      case 'kids-forgot':
+        $('welcome').classList.add('hidden');
+        logout();
+        break;
       case 'refresh-agenda': S.agenda = null; S.agendaError = ''; renderAgenda(); break;
       case 'delete-debt-payment': deleteDebtPayment(id); break;
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
@@ -3126,11 +3707,20 @@
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
       case 'children-form': saveChildren(f); break;
+      case 'agenda-row-form': saveAgendaRow(f); break;
+      case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), f.elements.ctext.value.trim(), f); break;
+      case 'agenda-event-form': saveAgendaEvent(f); break;
+      case 'kids-form': enterKids(f); break;
+      case 'kids-exit-form': exitKids(f); break;
       default: break;
     }
   }
 
   function onChange(ev) {
+    if (ev.target.getAttribute && ev.target.getAttribute('data-paywhen')) {
+      savePayWhen(ev.target.getAttribute('data-paywhen'), ev.target.value);
+      return;
+    }
     if (ev.target.getAttribute && ev.target.getAttribute('data-xfer')) {
       saveTransferPick(ev.target.getAttribute('data-xfer'), ev.target.getAttribute('data-month'), parseInt(ev.target.value, 10));
       return;
@@ -3155,6 +3745,11 @@
     }
   }
 
+  function scrollToForm(id) {
+    var f = $(id);
+    if (f && f.scrollIntoView) f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   function registerSW() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(function () {});
@@ -3172,7 +3767,7 @@
     document.addEventListener('change', onChange);
     document.addEventListener('dblclick', function (ev) {
       var row = ev.target.closest ? ev.target.closest('[data-shop-row]') : null;
-      if (!row) return;
+      if (!row || isKids()) return;
       S.shopEditId = row.getAttribute('data-shop-row');
       renderListas();
     });

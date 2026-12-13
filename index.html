@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=40">
+  <link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body>
 
@@ -147,6 +147,10 @@
           <label>Nombre del hogar
             <input id="household-name" type="text" maxlength="60" required>
           </label>
+          <label>Los meses empiezan el día (nómina)
+            <input id="household-cycle" type="number" min="1" max="31" inputmode="numeric">
+          </label>
+          <p class="muted">Desde ese día, lo que entra ya cuenta para el mes siguiente. Ej: 25 si la nómina entra entre el 25 y el 30.</p>
           <button type="submit" class="btn primary block">Guardar hogar</button>
         </form>
 
@@ -181,6 +185,15 @@
           <p id="gemini-model" class="muted"></p>
         </form>
 
+        <form id="kids-form" class="card form">
+          <h2>Modo niños (tablet de la cocina)</h2>
+          <p class="muted">En este dispositivo solo se verá la agenda semanal y la lista de la compra. Para volver al modo adulto hará falta este PIN.</p>
+          <label>PIN de 4 números
+            <input name="kpin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" required>
+          </label>
+          <button type="submit" class="btn primary block">Activar modo niños</button>
+        </form>
+
         <div class="card">
           <h2>Modo de color</h2>
           <div class="theme-row">
@@ -195,7 +208,7 @@
           <p id="update-status" class="muted"></p>
           <p class="muted center">Descarga la última versión. Tus datos y tu sesión se mantienen.</p>
           <button type="button" class="btn danger block" data-action="logout">Cerrar sesión</button>
-          <p class="muted center">Gastos Familia · versión <span id="app-version">40</span></p>
+          <p class="muted center">Gastos Familia · versión <span id="app-version">41</span></p>
         </div>
       </section>
 
@@ -235,10 +248,11 @@
     <nav class="bottom-nav">
       <button type="button" data-tab="casa" class="active">Casa</button>
       <button type="button" data-tab="gastos">Gastos</button>
-      <button type="button" data-tab="listas">Listas</button>
+      <button type="button" data-tab="listas" data-kids="1">Listas</button>
       <button type="button" data-tab="deudas">Deudas</button>
-      <button type="button" data-tab="agenda">Agenda</button>
+      <button type="button" data-tab="agenda" data-kids="1">Agenda</button>
       <button type="button" data-tab="ajustes">Ajustes</button>
+      <button type="button" class="kids-only" data-action="kids-exit">🔒 Salir</button>
     </nav>
   </div>
 
@@ -254,8 +268,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=40"></script>
-  <script src="lib.js?v=40"></script>
-  <script src="app.js?v=40"></script>
+  <script src="config.js?v=41"></script>
+  <script src="lib.js?v=41"></script>
+  <script src="app.js?v=41"></script>
 </body>
 </html>

@@ -21,6 +21,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 9 | `supabase/09_supermercado.sql` | **Pendiente** |
 | 10 | `supabase/10_extras_para.sql` | **Pendiente** |
 | 11 | `supabase/11_listas_habituales.sql` | **Pendiente** |
+| 22 | `supabase/22_fecha_pago_y_agenda_semanal.sql` | **Pendiente** (fecha de pago, meses de nómina a nómina y agenda semanal) |
 | 12 | `supabase/12_transferencias_coche.sql` | **Pendiente** (confirmar si ya se ejecutó) |
 | 13 | `supabase/13_ticket_foto.sql` | **Pendiente** (confirmar si ya se ejecutó) |
 | 14 | `supabase/14_categoria_compra.sql` | **Pendiente** (confirmar si ya se ejecutó) |
