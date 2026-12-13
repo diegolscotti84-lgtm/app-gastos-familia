@@ -1814,7 +1814,7 @@
       if (S.agendaEdit && S.agendaEdit.type === 'event') html += agendaEditorHtml();
     } else {
       html += '<p class="muted">Toca una casilla para cambiar solo ese día, o el nombre de la línea para su horario habitual. ' +
-        'Las casillas con borde de puntos son cambios de un día.</p>';
+        '</p>';
       html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button></div>';
       html += agendaEditorHtml();
       var upcoming = S.agendaEvents.filter(function (e) { return e.end_date >= start; })
@@ -3535,7 +3535,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '45';
+  var APP_VERSION = '46';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

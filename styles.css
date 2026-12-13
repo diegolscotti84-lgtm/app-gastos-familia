@@ -470,7 +470,6 @@ body.top-hidden #view-main { padding-top: 0; }
 .wk-cell { background: var(--card); border: 1px solid var(--line); color: var(--row-color, var(--ink)); font-weight: 700; height: 34px; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
 .wk-cell.today { background: var(--tile); }
 .wk-cell.fest { background: repeating-linear-gradient(45deg, var(--card), var(--card) 6px, var(--soft) 6px, var(--soft) 12px); }
-.wk-cell.changed { border: 2px dashed var(--row-color, var(--accent)); }
 .wk-cell.sel { outline: 3px solid var(--accent); }
 .wk tr.wk-first > * { border-top-width: 3px; }
 .wk-c1 { --row-color: #1f4fbf; } .wk-c2 { --row-color: #c2185b; } .wk-c3 { --row-color: #1b8a5a; } .wk-x { --row-color: #6a3fa0; }
