@@ -2720,12 +2720,13 @@
       '<label>Importe (€)<input name="tcamount" inputmode="decimal" value="' + esc(amount) + '" required></label>' +
       '<label>Quién pagó<select name="tcpaidby">' + payerOptions(card.payer || null) + '</select></label>' +
       '<label>Cómo<select name="tcmethod">' + methodOptions(card.method) + '</select></label>' +
-      '<label><input type="checkbox" name="tcsuper"' + (isSuper ? ' checked' : '') + '> Es supermercado (suma a los 750 €)</label>' +
-      '<label>Categoría (si no es supermercado)<select name="tccat">' +
+      // Supermercado a la izquierda; categoría y reparto (pequeños) a la derecha, solo si no es supermercado.
+      '<div class="tc-row"><label class="tc-super"><input type="checkbox" name="tcsuper"' + (isSuper ? ' checked' : '') + '> Supermercado</label>' +
+      '<div class="tc-extra"' + (isSuper ? ' hidden' : '') + '>' +
+      '<select name="tccat" aria-label="Categoría">' +
       GF.CATEGORIES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('') +
-      '</select></label>' +
-      '<label>Si no es supermercado, reparto<select name="tcsplit">' + splitOptionsHtml(false, '50|') +
-      '</select></label>' +
+      '</select>' +
+      '<select name="tcsplit" aria-label="Reparto">' + splitOptionsHtml(false, '50|') + '</select></div></div>' +
       '<p class="muted">Líneas leídas: ' + ((d.lines || []).length) + '. Revisa el importe antes de guardar.</p>' +
       '<button type="submit" class="btn primary block">Guardar gasto</button>' +
       '<button type="button" class="btn block" data-action="close-ticket">Cancelar</button>' +
@@ -3854,7 +3855,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '58';
+  var APP_VERSION = '59';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4295,6 +4296,11 @@
       var file = ev.target.files && ev.target.files[0];
       ev.target.value = '';
       if (file) readTicketFile(file);
+      return;
+    }
+    if (ev.target.name === 'tcsuper') {
+      var tx = ev.target.form && ev.target.form.querySelector('.tc-extra');
+      if (tx) tx.hidden = ev.target.checked;
       return;
     }
     if (ev.target.name === 'xpaidby') {

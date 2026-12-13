@@ -540,3 +540,11 @@ details.fold[open] > summary::after { content: '▾'; }
 details.fold .form { margin-top: 8px; }
 .item-main[data-action] { cursor: pointer; }
 .steps { padding-left: 20px; margin: 6px 0; } .steps li { margin: 3px 0; }
+/* Ticket leído: casilla de supermercado a la izquierda, categoría y reparto pequeños a la derecha */
+.tc-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.form .tc-super { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; font-size: 0.9rem; white-space: nowrap; flex: 0 0 auto; }
+.form .tc-super input { width: 18px; height: 18px; min-height: 0; margin: 0; }
+.tc-extra { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.tc-extra[hidden] { display: none; }
+.form .tc-extra select { flex: 1 1 0; min-width: 0; width: auto; min-height: 0; padding: 6px 8px; font-size: 13px; border-radius: 10px; margin: 0; }
+.form .tc-extra select[name=tccat] { flex-grow: 1.4; }
