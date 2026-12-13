@@ -3419,7 +3419,7 @@
 
   function renderListas() {
     var html = '';
-    // Pendientes arriba; los comprados bajan. Desmarcar un producto lo sube otra vez.
+    // Pendientes arriba; los comprados bajan. Pulsar Comprar en un producto lo sube otra vez.
     var compra = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; })
       .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
     var extras = S.shoppingItems.filter(function (x) { return x.kind === 'extra'; });
@@ -3446,13 +3446,15 @@
           '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
           '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
       }
-      return '<div class="item list-row' + (x.done ? ' house-paid' : ' house-pending') + '" data-shop-row="' + esc(x.id) + '">' +
-        '<div class="item-main"><div class="item-title">' + esc(x.name) + '</div>' +
+      var trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+      var pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+      return '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + '">' +
+        '<div class="shop-name" data-shop-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
         (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') + '</div>' +
-        '<button type="button" class="btn ' + (x.done ? '' : 'primary') + '" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
-        (x.done ? 'Desmarcar' : 'Comprado') + '</button>' +
-        '<button type="button" class="btn" data-action="edit-shop" data-id="' + esc(x.id) + '">✎</button>' +
-        '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
+        '<button type="button" class="btn shop-toggle" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
+        (x.done ? 'Comprar 🛒' : '✓ Comprado') + '</button>' +
+        '<button type="button" class="icon-btn" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
+        '<button type="button" class="icon-btn" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
         '</div>';
     };
 
@@ -3989,7 +3991,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '65';
+  var APP_VERSION = '66';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

@@ -601,3 +601,21 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .xfer-row select { flex: 0 0 auto; min-height: 30px; height: 30px; padding: 2px 18px 2px 6px; font-size: 12px; border-radius: 8px; margin: 0; }
 .xfer-row select.xfer-date { width: 96px; min-width: 0; text-overflow: ellipsis; }
 .xfer-row select[data-xfer] { width: 62px; min-width: 0; }
+
+/* Versión 66: lista de la compra más clara. La franja de color solo marca el producto; los botones van al lado. */
+.shop-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.shop-name { flex: 1 1 auto; min-width: 0; min-height: 34px; display: flex; flex-direction: column; justify-content: center; padding: 4px 10px; border-radius: 10px; border-left: 5px solid; cursor: pointer; }
+.shop-name .item-title { font-size: 13.6px; overflow-wrap: anywhere; line-height: 1.25; }
+.shop-name .item-sub { font-size: 11px; margin-top: 1px; }
+/* Por comprar: destaca (naranja, texto en negrita) */
+.shop-row.is-pending .shop-name { background: var(--pend-bg); border-left-color: var(--pend-line); }
+.shop-row.is-pending .item-title { font-weight: 700; }
+/* Ya comprado: apagado y tachado */
+.shop-row.is-done .shop-name { background: var(--na-bg); border-left-color: var(--paid-line); opacity: .75; }
+.shop-row.is-done .item-title { font-weight: 400; text-decoration: line-through; color: var(--muted); }
+.shop-toggle { flex: 0 0 auto; min-height: 32px; height: 32px; padding: 2px 10px; font-size: 12.5px; border-radius: 10px; white-space: nowrap; }
+.shop-row.is-pending .shop-toggle { background: var(--paid-line); color: #fff; }
+.shop-row.is-done .shop-toggle { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
+.icon-btn { flex: 0 0 auto; width: 30px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.icon-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn:active { background: var(--soft); }
