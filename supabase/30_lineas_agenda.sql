@@ -8,3 +8,6 @@ alter table public.households add column if not exists agenda_lines jsonb not nu
 -- Antes solo se permitían 3 líneas por bloque; ahora hasta 8.
 alter table public.agenda_rows drop constraint if exists agenda_rows_line_check;
 alter table public.agenda_rows add constraint agenda_rows_line_check check (line between 1 and 8);
+
+-- Tras el SQL 23 solo se pueden cambiar columnas concretas de households: se permite también esta.
+grant update (agenda_lines) on public.households to authenticated;
