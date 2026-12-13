@@ -171,7 +171,8 @@
   function houseAsExpenses(month) {
     var out = [];
     S.housePayments.forEach(function (hp) {
-      if (month && hp.due_month !== month) return;
+      // Se cuenta en el mes en que se pagó (fecha de pago), igual que el filtro de Gastos.
+      if (month && hp.paid_on.slice(0, 7) !== month) return;
       var it = S.houseItems.filter(function (i) { return i.id === hp.item_id; })[0];
       if (!it) return;
       out.push({
@@ -341,7 +342,7 @@
 
   function renderFilters() {
     if (S.filterMonth === null) S.filterMonth = currentMonth();
-    var months = GF.monthsFrom(S.expenses, currentMonth());
+    var months = GF.monthsFrom(S.expenses.concat(houseAsExpenses(null)), currentMonth());
     if (S.filterMonth && months.indexOf(S.filterMonth) < 0) {
       months.push(S.filterMonth);
       months.sort();
@@ -868,7 +869,7 @@
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
     var houseCommon = 0;
     S.housePayments.forEach(function (hp) {
-      if (hp.due_month === month && !hp.paid_by) houseCommon += hp.amount_cents;
+      if (hp.paid_on.slice(0, 7) === month && !hp.paid_by) houseCommon += hp.amount_cents;
     });
     total.salida += houseCommon;
     S.movements.forEach(function (x) {
@@ -2768,7 +2769,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '32';
+  var APP_VERSION = '33';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
