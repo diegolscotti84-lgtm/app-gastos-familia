@@ -183,7 +183,7 @@
     var out = [];
     S.housePayments.forEach(function (hp) {
       // Se cuenta en el mes en que se pagó (fecha de pago), igual que el filtro de Gastos.
-      if (month && hp.paid_on.slice(0, 7) !== month) return;
+      if (month && cycleMonthOf(hp.paid_on) !== month) return;
       var it = S.houseItems.filter(function (i) { return i.id === hp.item_id; })[0];
       if (!it) return;
       out.push({
@@ -200,7 +200,8 @@
 
   function filteredExpenses() {
     var real = S.expenses.filter(function (e) {
-      return GF.matchesFilter(e, S.filterMonth, S.filterChild);
+      if (S.filterMonth && cycleMonthOf(e.expense_date) !== S.filterMonth) return false;
+      return GF.matchesFilter(e, null, S.filterChild);
     });
     if (S.filterChild && S.filterChild !== 'general') return real;
     return real.concat(houseAsExpenses(S.filterMonth));
@@ -366,7 +367,9 @@
 
   function renderFilters() {
     if (S.filterMonth === null) S.filterMonth = budgetMonth();
-    var months = GF.monthsFrom(S.expenses.concat(houseAsExpenses(null)), currentMonth());
+    var months = GF.monthsFrom(S.expenses.concat(houseAsExpenses(null)).map(function (e) {
+      return { expense_date: cycleMonthOf(e.expense_date) + '-01' };
+    }), budgetMonth());
     if (S.filterMonth && months.indexOf(S.filterMonth) < 0) {
       months.push(S.filterMonth);
       months.sort();
@@ -545,7 +548,6 @@
     $('profile-name').value = me ? me.display_name : '';
     $('profile-contrib').value = me ? GF.centsToInput(me.monthly_contribution_cents || 0) : '0,00';
     $('household-name').value = S.household.name;
-    $('household-cycle').value = cycleDay();
     $('household-splits').value = splitRatiosText();
     for (var i = 0; i < 3; i++) {
       $('child-name-' + (i + 1)).value = S.children[i] ? S.children[i].name : 'Hijo ' + (i + 1);
@@ -990,7 +992,7 @@
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
     var houseCommon = 0;
     S.housePayments.forEach(function (hp) {
-      if (hp.paid_on.slice(0, 7) === month && !hp.paid_by) houseCommon += hp.amount_cents;
+      if (cycleMonthOf(hp.paid_on) === month && !hp.paid_by) houseCommon += hp.amount_cents;
     });
     total.salida += houseCommon;
     S.movements.forEach(function (x) {
@@ -1000,11 +1002,12 @@
     });
 
     var html = '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>' +
-      '<p class="muted">Mes de nómina: del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) +
+      '<p class="muted">Periodo de gastos: del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) +
       ' <button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></p>' +
       (S.cycleEdit ? cycleFormHtml(month) : '');
     S.members.forEach(function (m) {
-      var need = m.monthly_contribution_cents || 0;
+      // Lo que tiene que aportar cada uno sale de "Lo que transfiero este mes".
+      var need = transferTotalFor(m.user_id, month);
       var have = ingresos[m.user_id] || 0;
       var miss = Math.max(0, need - have);
       html += '<p>' + esc(m.display_name) + ': ingresado <b>' + GF.formatCents(have) + '</b> de ' +
@@ -1043,16 +1046,30 @@
   }
 
   // Reparto por defecto de un gasto de casa para mi parte (en %).
-  function defaultPctFor(it) {
+  function defaultPctFor(it, uid) {
+    uid = uid || meId();
     if (it.split_pct === 50) return 50;
-    if (it.split_pct === 100) return it.split_member === meId() ? 100 : 0;
-    return it.split_member === meId() ? it.split_pct : 100 - it.split_pct;
+    if (it.split_pct === 100) return it.split_member === uid ? 100 : 0;
+    if (it.split_pct === 0) return it.split_member === uid ? 0 : 100;
+    return it.split_member === uid ? it.split_pct : 100 - it.split_pct;
   }
 
-  function pickFor(itemId, month) {
+  // Lo que le toca transferir a un miembro en un mes (suma de su parte de cada gasto de casa).
+  function transferTotalFor(uid, month) {
+    var total = 0;
+    houseEntries(month).forEach(function (en) {
+      var pct = pickFor(en.item.id, month, uid);
+      if (pct === null) pct = defaultPctFor(en.item, uid);
+      total += Math.round(en.amount * pct / 100);
+    });
+    return total;
+  }
+
+  function pickFor(itemId, month, uid) {
+    uid = uid || meId();
     for (var i = 0; i < S.transferPicks.length; i++) {
       var x = S.transferPicks[i];
-      if (x.item_id === itemId && x.due_month === month && x.member_id === meId()) return x.pct;
+      if (x.item_id === itemId && x.due_month === month && x.member_id === uid) return x.pct;
     }
     return null;
   }
@@ -2081,14 +2098,23 @@
   // Día en que empieza un mes de nómina AAAA-MM: el que se haya movido a mano (tabla budget_cycles)
   // o, si no, el día cycle_day del mes anterior.
   function cycleStart(month) {
-    for (var i = 0; i < S.budgetCycles.length; i++) {
-      if (S.budgetCycles[i].month === month) return S.budgetCycles[i].start_date;
-    }
+    var own = cycleOverride(month);
+    if (own) return own;
+    // Si el mes anterior tiene inicio ajustado, este empieza 30 días después.
+    var before = cycleOverride(shiftMonth(month, -1));
+    if (before) return addDays(before, 30);
     var prev = shiftMonth(month, -1);
     var last = new Date(parseInt(prev.slice(0, 4), 10), parseInt(prev.slice(5, 7), 10), 0).getDate();
     var d = Math.min(cycleDay(), last);
     if (d <= 1) return month + '-01';
     return prev + '-' + pad(d);
+  }
+
+  function cycleOverride(month) {
+    for (var i = 0; i < S.budgetCycles.length; i++) {
+      if (S.budgetCycles[i].month === month) return S.budgetCycles[i].start_date;
+    }
+    return null;
   }
 
   // Último día de un mes de nómina: el día antes de que empiece el siguiente.
@@ -2106,9 +2132,10 @@
   function cycleFormHtml(month) {
     return '<form id="cycle-form" class="card form compact" data-month="' + esc(month) + '">' +
       '<h2>Fechas de ' + esc(monthLabel(month)) + '</h2>' +
-      '<p class="muted">Cuándo empieza y termina este mes de nómina. El mes siguiente empezará el día después del final.</p>' +
-      '<label>Empieza<input name="cstart" type="date" required value="' + cycleStart(month) + '"></label>' +
-      '<label>Termina<input name="cend" type="date" required value="' + cycleEnd(month) + '"></label>' +
+      '<p class="muted">Pon el día en que empieza el periodo de gastos de este mes. Termina 30 días después, ' +
+      'salvo que ajustes el inicio del mes siguiente. Los ingresos y gastos se cuentan según estas fechas.</p>' +
+      '<label>Empieza el<input name="cstart" type="date" required value="' + cycleStart(month) + '"></label>' +
+      '<label>Día de inicio habitual (para los meses que no ajustes)<input name="cday" type="number" min="1" max="31" inputmode="numeric" value="' + cycleDay() + '"></label>' +
       '<div class="item-actions"><button type="submit" class="btn primary">Guardar fechas</button>' +
       '<button type="button" class="btn" data-action="cycle-cancel">Cancelar</button></div></form>';
   }
@@ -2116,14 +2143,20 @@
   function saveCycle(form) {
     var month = form.getAttribute('data-month');
     var start = form.elements.cstart.value;
-    var end = form.elements.cend.value;
-    if (!start || !end || end < start) { toast('Revisa las fechas', true); return; }
+    if (!start) { toast('Pon la fecha de inicio', true); return; }
+    var cd = parseInt(form.elements.cday.value, 10);
     setBusy(form, true);
-    sb.from('budget_cycles').upsert([
+    sb.from('budget_cycles').upsert(
       { household_id: S.householdId, month: month, start_date: start },
-      { household_id: S.householdId, month: shiftMonth(month, 1), start_date: addDays(end, 1) }
-    ], { onConflict: 'household_id,month' }).then(function (r) {
+      { onConflict: 'household_id,month' }
+    ).then(function (r) {
       if (r.error) throw r.error;
+      if (cd >= 1 && cd <= 31 && cd !== cycleDay()) {
+        return sb.from('households').update({ cycle_day: cd }).eq('id', S.householdId).then(function (h) {
+          if (h.error) throw h.error;
+        });
+      }
+    }).then(function () {
       S.cycleEdit = false;
       toast('Fechas del mes guardadas');
       return loadAll();
@@ -2142,7 +2175,7 @@
   // para los ingresos (nóminas) el mes de nómina, y para las salidas el mes natural.
   function movementMonth(x) {
     if (x.budget_month) return x.budget_month;
-    return x.kind === 'ingreso' ? cycleMonthOf(x.movement_date) : x.movement_date.slice(0, 7);
+    return cycleMonthOf(x.movement_date);
   }
 
   // Cuotas de la casa que caen en un mes: { item, amount }
@@ -2183,7 +2216,7 @@
   // Tickets de un gasto con seguimiento (supermercado) en un mes.
   function ticketsOf(itemId, month) {
     return S.movements.filter(function (x) {
-      return x.house_item_id === itemId && x.movement_date.slice(0, 7) === month;
+      return x.house_item_id === itemId && movementMonth(x) === month;
     });
   }
 
@@ -2683,7 +2716,7 @@
     });
 
     var extras = S.movements.filter(function (x) {
-      return x.kind === 'salida' && !x.house_item_id && x.movement_date.slice(0, 7) === month;
+      return x.kind === 'salida' && !x.house_item_id && movementMonth(x) === month;
     });
     html += '<h3>Extraordinarios</h3>';
     if (!extras.length) html += '<p class="empty">No hay gastos extraordinarios este mes.</p>';
@@ -3601,7 +3634,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '50';
+  var APP_VERSION = '51';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
