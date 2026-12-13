@@ -20,6 +20,16 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 }
 
+// Clave pública del proyecto: la nueva (publishable) o, si no, la antigua (anon).
+function publicKey(): string {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}');
+    const k = keys['default'] || Object.values(keys)[0];
+    if (k) return String(k);
+  } catch { /* sin claves nuevas */ }
+  return Deno.env.get('SUPABASE_ANON_KEY') || '';
+}
+
 let modelsCache: string[] | null = null;
 
 // Modelos flash estables con visión, del más nuevo al más antiguo (igual que hacía la app).
@@ -54,7 +64,7 @@ Deno.serve(async (req) => {
 
   // Cliente con la sesión del usuario: todo pasa por el RLS de la base de datos.
   const auth = req.headers.get('Authorization') || '';
-  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+  const sb = createClient(Deno.env.get('SUPABASE_URL')!, publicKey(), {
     global: { headers: { Authorization: auth } },
   });
   const { data: userData } = await sb.auth.getUser();

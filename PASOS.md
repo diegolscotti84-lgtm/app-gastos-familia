@@ -76,12 +76,33 @@ Si no ves un cambio reciente, pulsa **↻ Actualizar** arriba en la app. No cier
 
 ## 7. Lectura de tickets para todos (sin clave en cada móvil)
 
-La foto del ticket se lee en el servidor de Supabase con una sola clave de Gemini, guardada como secreto. Los móviles no necesitan clave y la clave nunca llega al navegador.
+**Cómo funciona.** La foto del ticket se envía a una función de Supabase llamada `leer-ticket`, que la lee con Gemini usando **tu** clave, guardada como secreto en el servidor. Todos los usuarios del hogar (Florencia incluida) usan tu cuenta de Gemini sin tener que hacer nada: no ven la clave ni tienen que pegarla en su móvil. Solo pueden usarla personas con sesión en la app que sean del hogar, y como mucho 40 tickets cada 24 horas por hogar (para que nadie gaste tu cuota). Si un móvil tiene una clave propia guardada en Ajustes, ese móvil sigue usando la suya.
 
-1. Ejecuta `supabase/28_tickets_para_todos.sql` en el SQL Editor.
-2. En Supabase, menú izquierdo: **Edge Functions**, luego **Deploy a new function**, luego **Via Editor**.
-3. Nombre de la función: `leer-ticket` (exactamente así). Borra el código de ejemplo, pega todo el contenido de `supabase/functions/leer-ticket/index.ts` y pulsa **Deploy function**. Deja activado **Verify JWT** (así solo la usan usuarios con sesión).
-4. En **Edge Functions**, luego **Secrets**, añade `GEMINI_API_KEY` con tu clave de Gemini (la de https://aistudio.google.com/apikey) y pulsa **Save**.
-5. Opcional: añade `TICKETS_POR_DIA` (por defecto 40 lecturas cada 24 horas por hogar) o `GEMINI_MODEL` para fijar un modelo.
+**Coste.** Con el plan gratuito de Gemini no pagas, pero Google puede usar las fotos para mejorar sus productos y hay un límite de peticiones por minuto. Con facturación activada, cada ticket cuesta menos de 1 céntimo. La función de Supabase entra en el plan gratuito (500.000 llamadas al mes).
 
-Si en un móvil hay una clave propia guardada en Ajustes, ese móvil sigue usando la suya.
+### Paso 1. Ejecutar el SQL
+1. Supabase, menú izquierdo: **SQL Editor**, luego **New query**.
+2. Pega todo `supabase/28_tickets_para_todos.sql` y pulsa **Run**. Debe decir "Success".
+
+### Paso 2. Crear la función `leer-ticket`
+1. Menú izquierdo: **Edge Functions** (icono de rayo).
+2. Arriba a la derecha: **Deploy a new function**, y en el desplegable **Via Editor**.
+3. Se abre un editor con un ejemplo (`index.ts`). Abajo, en el campo del nombre de la función, escribe exactamente `leer-ticket`.
+4. Borra todo el código de ejemplo. Abre en GitHub `supabase/functions/leer-ticket/index.ts`, pulsa el botón de copiar (Copy raw file) y pégalo en el editor.
+5. Pulsa **Deploy function** (abajo a la derecha). Tarda entre 10 y 30 segundos. Al terminar verás la página de la función con su dirección (`https://bxcaajvklzbjohgslbhm.supabase.co/functions/v1/leer-ticket`).
+
+### Paso 3. Guardar tu clave de Gemini como secreto
+1. Consigue la clave en https://aistudio.google.com/apikey (botón **Create API key**; si ya la tienes en el móvil, es la misma).
+2. En Supabase, menú izquierdo: **Edge Functions**, y dentro, en la columna de la izquierda, **Secrets** (también en **Project Settings**, luego **Edge Functions**). Dirección directa: https://supabase.com/dashboard/project/bxcaajvklzbjohgslbhm/functions/secrets
+3. En **Add new secret**: en **Key** escribe `GEMINI_API_KEY` y en **Value** pega tu clave. Pulsa **Save**.
+4. Opcional, en el mismo sitio: `TICKETS_POR_DIA` con otro número (por defecto 40) y `GEMINI_MODEL` si quieres fijar un modelo concreto (por ejemplo `gemini-2.5-flash`).
+5. Los secretos se aplican al momento: no hace falta volver a desplegar la función.
+
+### Paso 4. Probarla
+1. En el móvil, en **Ajustes**, abre **Lectura de tickets**. Si hay una clave guardada, bórrala (deja el campo vacío y pulsa **Guardar clave**) para probar la del servidor. Pulsa **Ver qué modelo usa la app**: debe decir que se usa la del servidor.
+2. Ve a **Casa** y pulsa **Subir foto** con un ticket. Debe salir "Ticket leído con el modelo…" y el formulario relleno.
+3. Si sale un error:
+   - "aún no está activada": la función no se llama `leer-ticket` o no se desplegó.
+   - "Falta el secreto GEMINI_API_KEY": revisa el paso 3.
+   - Error 401 / "Invalid JWT": en **Edge Functions**, abre `leer-ticket`, pestaña **Details**, desactiva **Verify JWT with legacy secret** (o "Enforce JWT verification") y guarda. Es seguro: la función comprueba ella misma que hay sesión y que eres del hogar.
+   - Para ver el detalle: **Edge Functions**, `leer-ticket`, pestaña **Logs**.
