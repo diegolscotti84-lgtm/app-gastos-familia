@@ -702,3 +702,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .imp-c { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
 .imp-s { font-size: 10.5px; color: var(--muted); }
 .imp-a { flex: 0 0 auto; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+
+/* Versión 84: Gastos Extra, "Para quién" con casillas */
+.forwho { border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.forwho legend { font-weight: 600; padding: 0 4px; }
+.form .forwho label.chk { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
+.form .forwho label.chk input { width: 18px; height: 18px; min-height: 0; margin: 0; }

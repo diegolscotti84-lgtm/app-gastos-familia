@@ -122,6 +122,7 @@
 
   function failForm(form, e) {
     setBusy(form, false);
+    if (/for_who/.test(errMsg(e))) { toast('Para guardar "Para quién" falta ejecutar el SQL 33 en Supabase', true); return; }
     if (/split_tbd/.test(errMsg(e))) { toast('Para usar "A determinar" falta ejecutar el SQL 31 en Supabase', true); return; }
     toast(errMsg(e), true);
   }
@@ -1216,7 +1217,7 @@
     var sub = x.kind === 'ingreso'
       ? 'Ingreso de ' + esc(memberName(x.member_id)) +
         (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
-      : 'Pagado por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
+      : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + 'Pagado por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
         (x.split_tbd ? 'reparto a determinar' : x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
           ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
           : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja'));
@@ -1450,6 +1451,29 @@
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
+  function extraView() {
+    try { return localStorage.getItem('gf_extra_view') === 'categoria' ? 'categoria' : 'fecha'; } catch (e) { return 'fecha'; }
+  }
+
+  // Para quién es un gasto extra: 'casa' y/o ids de hijos (account_movements.for_who, SQL 33).
+  function forWhoText(x) {
+    var w = x.for_who || [];
+    if (!w.length) return '';
+    return w.map(function (k) {
+      if (k === 'casa') return 'Casa';
+      var c = S.children.filter(function (ch) { return ch.id === k; })[0];
+      return c ? c.name : '';
+    }).filter(Boolean).join(', ');
+  }
+
+  function forWhoChecks(x) {
+    var w = (x && x.for_who) || [];
+    var opts = [['casa', 'Casa']].concat(S.children.map(function (c) { return [c.id, c.name]; }));
+    return '<fieldset class="forwho"><legend>Para quién</legend>' + opts.map(function (o) {
+      return '<label class="chk"><input type="checkbox" name="mfor" value="' + esc(o[0]) + '"' + (w.indexOf(o[0]) >= 0 ? ' checked' : '') + '> ' + esc(o[1]) + '</label>';
+    }).join('') + '</fieldset>';
+  }
+
   // Gastos Extra: mismo selector de mes que Gastos Fijos y Balance; bloque Casa y niños y gastos extra del mes.
   function renderCuenta() {
     var el = $('cuenta-content');
@@ -1461,8 +1485,25 @@
       '<button type="button" class="btn block import-btn" data-action="import-open">⇩ Importar del banco (PDF Santander)</button>' +
       importHtml(month);
     if (S.movementKind === 'salida') html += movementFormHtml('salida');
-    S.movements.filter(function (x) { return x.kind === 'salida' && movementMonth(x) === month; })
-      .forEach(function (x) { html += movementRowHtml(x); });
+    var view = extraView();
+    var list = S.movements.filter(function (x) { return x.kind === 'salida' && movementMonth(x) === month; })
+      .sort(function (a, b) { return a.movement_date < b.movement_date ? -1 : a.movement_date > b.movement_date ? 1 : 0; });
+    html += '<div class="shop-view">' +
+      '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha</button>' +
+      '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button></div>';
+    if (!list.length) html += '<p class="empty">No hay gastos extra este mes.</p>';
+    if (view === 'categoria') {
+      var cats = [];
+      list.forEach(function (x) { var c = x.category || 'Sin categoría'; if (cats.indexOf(c) < 0) cats.push(c); });
+      cats.sort(function (a, b) { return a.localeCompare(b, 'es'); });
+      cats.forEach(function (c) {
+        var sub = list.filter(function (x) { return (x.category || 'Sin categoría') === c; });
+        html += '<h3>' + esc(c) + ' <span class="muted">(' + GF.formatCents(sub.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + ')</span></h3>';
+        sub.forEach(function (x) { html += movementRowHtml(x); });
+      });
+    } else {
+      list.forEach(function (x) { html += movementRowHtml(x); });
+    }
     el.innerHTML = html;
   }
 
@@ -1703,6 +1744,7 @@
       (isSalida ? '<label>Categoría<select name="mcategory">' + cats.map(function (c) {
         return '<option value="' + esc(c) + '"' + (x && x.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
       }).join('') + '</select></label>' +
+      forWhoChecks(x) +
       '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' +
       '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
       '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
@@ -1740,6 +1782,8 @@
       payload.category = form.elements.mcategory.value;
       applySplit(payload, form.elements.msplit.value, S.movements);
       if (form.elements.mmethod) payload.payment_method = form.elements.mmethod.value || null;
+      var fw = [].slice.call(form.querySelectorAll('[name=mfor]:checked')).map(function (c) { return c.value; });
+      if (fw.length || S.movements.some(function (m) { return 'for_who' in m; })) payload.for_who = fw;
     }
     setBusy(form, true);
     var file = form.elements.mreceipt && form.elements.mreceipt.files && form.elements.mreceipt.files[0];
@@ -4417,7 +4461,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '83';
+  var APP_VERSION = '84';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4694,6 +4738,10 @@
       case 'toggle-info-casa':
         S.infoCasa = !S.infoCasa;
         renderCasa();
+        break;
+      case 'extra-view':
+        try { localStorage.setItem('gf_extra_view', el.getAttribute('data-view')); } catch (e) { /* ignorar */ }
+        renderTab();
         break;
       case 'import-open':
         S.importBank = S.importBank ? null : { step: 'pick' };
