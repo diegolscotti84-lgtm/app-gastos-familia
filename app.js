@@ -2609,10 +2609,14 @@
         return;
       }
       var ctx = r.error.context;
-      var off = 'La lectura de tickets del servidor aún no está activada (mira PASOS.md) o pon tu clave en Ajustes.';
+      var off = 'Esta instalación no tiene lectura de tickets en el servidor. Pon tu propia clave de Gemini en Ajustes > Lectura de tickets.';
       if (ctx && ctx.status === 404) { cb(new Error(off)); return; }
       if (ctx && ctx.json) {
-        ctx.json().then(function (j) { cb(new Error((j && j.error) || r.error.message)); }, function () { cb(new Error(r.error.message)); });
+        ctx.json().then(function (j) {
+          var m = (j && j.error) || r.error.message;
+          if (/GEMINI_API_KEY/.test(m)) m = off;
+          cb(new Error(m));
+        }, function () { cb(new Error(r.error.message)); });
         return;
       }
       cb(new Error(/Failed to send/.test(r.error.message) ? off : r.error.message));
@@ -3850,7 +3854,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '57';
+  var APP_VERSION = '58';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
