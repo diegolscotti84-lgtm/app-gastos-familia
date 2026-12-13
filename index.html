@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=60">
+  <link rel="stylesheet" href="styles.css?v=61">
 </head>
 <body>
 
@@ -193,6 +193,12 @@
           </form>
         </details>
 
+        <details class="card fold">
+          <summary>Formas de pago</summary>
+          <p class="muted">Aparecen en "Cómo". Con las 4 últimas cifras, la app elige la tarjeta sola al leer un ticket. "De qué cuenta sale" decide quién pagó.</p>
+          <div id="methods-box"></div>
+        </details>
+
         <form id="kids-form" class="card form">
           <h2>Modo niños (tablet de la cocina)</h2>
           <p class="muted">En este dispositivo solo se verá la agenda semanal y la lista de la compra. Se podrán añadir eventos a la agenda y gestionar la compra. Para volver al modo adulto hará falta este PIN.</p>
@@ -216,7 +222,7 @@
           <p id="update-status" class="muted"></p>
           <p class="muted center">Descarga la última versión. Tus datos y tu sesión se mantienen.</p>
           <button type="button" class="btn danger block" data-action="logout">Cerrar sesión</button>
-          <p class="muted center">Gastos Familia · versión <span id="app-version">60</span></p>
+          <p class="muted center">Gastos Familia · versión <span id="app-version">61</span></p>
         </div>
       </section>
 
@@ -277,8 +283,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=60"></script>
-  <script src="lib.js?v=60"></script>
-  <script src="app.js?v=60"></script>
+  <script src="config.js?v=61"></script>
+  <script src="lib.js?v=61"></script>
+  <script src="app.js?v=61"></script>
 </body>
 </html>

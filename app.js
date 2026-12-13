@@ -270,8 +270,12 @@
           sb.from('agenda_cells').select('*').eq('household_id', S.householdId),
           sb.from('agenda_events').select('*').eq('household_id', S.householdId).order('start_date', { ascending: true }),
           sb.from('budget_cycles').select('*').eq('household_id', S.householdId),
-          sb.from('agenda_weeks').select('*').eq('household_id', S.householdId)
+          sb.from('agenda_weeks').select('*').eq('household_id', S.householdId),
+          sb.from('payment_methods').select('*').eq('household_id', S.householdId).order('position', { ascending: true })
         ]).then(function (r) {
+          // Formas de pago (archivo 29).
+          S.payMethodsMissing = !!r[7].error;
+          S.payMethods = r[7].error ? null : (r[7].data || []);
           // Semanas validadas (archivo 27). Sin esa tabla no se marca nada como sin confirmar.
           S.agendaWeeksMissing = !!r[6].error;
           S.agendaWeeks = r[6].error ? [] : (r[6].data || []).map(function (w) { return w.week_start; });
@@ -556,6 +560,7 @@
     $('profile-contrib').value = me ? GF.centsToInput(me.monthly_contribution_cents || 0) : '0,00';
     $('household-name').value = S.household.name;
     $('household-splits').value = splitRatiosText();
+    $('methods-box').innerHTML = payMethodsAdminHtml();
     $('children-inputs').innerHTML = S.children.map(function (c, i) {
       return '<label>Hijo ' + (i + 1) + '<input id="child-name-' + (i + 1) + '" type="text" maxlength="40" value="' + esc(c.name) + '"></label>';
     }).join('') || '<p class="muted">Sin hijos todavía.</p>';
@@ -665,13 +670,70 @@
     return html;
   }
 
+  // Formas de pago: las de Ajustes (tabla payment_methods, archivo 29) o, sin ella, la lista fija.
+  function payMethods() {
+    if (S.payMethods && S.payMethods.length) return S.payMethods;
+    return PAY_METHODS.map(function (n) { return { name: n, last4: null, owner: null }; });
+  }
+
+  function payMethodByName(name) {
+    return payMethods().filter(function (m) { return m.name === name; })[0] || null;
+  }
+
   function methodOptions(selected) {
-    var list = PAY_METHODS.slice();
-    if (selected && list.indexOf(selected) < 0) list.push(selected);
+    var list = payMethods().slice();
+    if (selected && !list.some(function (m) { return m.name === selected; })) list.push({ name: selected, last4: null });
+    var first = list[0] ? list[0].name : '';
     return list.map(function (m) {
-      return '<option value="' + esc(m) + '"' + (selected === m || (!selected && m === 'Domiciliado') ? ' selected' : '') +
-        '>' + esc(m) + '</option>';
+      return '<option value="' + esc(m.name) + '"' + (selected === m.name || (!selected && m.name === first) ? ' selected' : '') +
+        '>' + esc(m.name + (m.last4 ? ' ·' + m.last4 : '')) + '</option>';
     }).join('');
+  }
+
+  // Ajustes > Formas de pago.
+  function payMethodsAdminHtml() {
+    if (S.payMethodsMissing) {
+      return '<p class="muted">Para crear y editar formas de pago, ejecuta en Supabase <b>supabase/29_formas_de_pago.sql</b>.</p>';
+    }
+    var ownerOpts = function (sel) {
+      return '<option value=""' + (!sel ? ' selected' : '') + '>Cuenta común</option>' + S.members.map(function (m) {
+        return '<option value="' + esc(m.user_id) + '"' + (sel === m.user_id ? ' selected' : '') + '>Cuenta de ' + esc(m.display_name) + '</option>';
+      }).join('');
+    };
+    var row = function (m) {
+      return '<form class="pm-row" data-pm="' + esc(m ? m.id : 'new') + '">' +
+        '<input name="pmname" maxlength="40" placeholder="Nombre (ej: Tarjeta Común Diego)" value="' + esc(m ? m.name : '') + '">' +
+        '<div class="pm-line"><input name="pmlast4" inputmode="numeric" maxlength="4" placeholder="4 últimas" value="' + esc(m && m.last4 ? m.last4 : '') + '">' +
+        '<select name="pmowner" aria-label="De qué cuenta sale">' + ownerOpts(m ? m.owner : null) + '</select></div>' +
+        '<div class="pm-line"><button type="submit" class="btn mini primary">' + (m ? 'Guardar' : 'Añadir') + '</button>' +
+        (m ? '<button type="button" class="btn mini danger" data-action="pm-delete" data-id="' + esc(m.id) + '">Borrar</button>' : '') + '</div></form>';
+    };
+    return (S.payMethods || []).map(row).join('') + '<div class="tp-name">Nueva forma de pago</div>' + row(null);
+  }
+
+  function savePayMethod(form) {
+    var id = form.getAttribute('data-pm');
+    var name = form.elements.pmname.value.trim();
+    var last4 = form.elements.pmlast4.value.trim();
+    if (!name) { toast('Pon un nombre', true); return; }
+    if (last4 && !/^\d{4}$/.test(last4)) { toast('Las últimas cifras son 4 números', true); return; }
+    var payload = { name: name, last4: last4 || null, owner: form.elements.pmowner.value || null };
+    var req = id === 'new'
+      ? sb.from('payment_methods').insert(Object.assign({ household_id: S.householdId, position: (S.payMethods || []).length + 1 }, payload))
+      : sb.from('payment_methods').update(payload).eq('id', id);
+    req.then(function (r) {
+      if (r.error) throw r.error;
+      toast(id === 'new' ? 'Forma de pago añadida' : 'Forma de pago guardada');
+      return loadAll();
+    }).then(function () { renderAll(); setTab('ajustes'); }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function deletePayMethod(id) {
+    if (!window.confirm('¿Borrar esta forma de pago? Los gastos ya guardados la conservan.')) return;
+    sb.from('payment_methods').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      return loadAll();
+    }).then(function () { renderAll(); setTab('ajustes'); }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   function instOf(debtId) {
@@ -2693,11 +2755,15 @@
   }
 
   // Tarjeta por sus últimos 4 dígitos.
+  // Elige forma de pago y quién paga por las 4 últimas cifras de la tarjeta del ticket.
   function cardInfo(last4) {
-    if (last4 === '1039') return { payer: meId(), method: 'Tarjeta Diego' };
-    if (last4 === '3939') return { payer: '', method: 'Tarjeta Florencia' };
-    if (last4 === '9086') return { payer: '', method: 'Tarjeta Diego' };
-    return { payer: '', method: 'Domiciliado' };
+    var m = last4 ? payMethods().filter(function (x) { return x.last4 === last4; })[0] : null;
+    if (m) return { payer: m.owner || '', method: m.name };
+    if (!S.payMethods || !S.payMethods.length) {
+      if (last4 === '1039') return { payer: meId(), method: 'Tarjeta Diego' };
+      if (last4 === '3939' || last4 === '9086') return { payer: '', method: 'Tarjeta Común' };
+    }
+    return { payer: '', method: payMethods()[0] ? payMethods()[0].name : 'Domiciliado' };
   }
 
   function ticketConfirmHtml() {
@@ -3855,7 +3921,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '60';
+  var APP_VERSION = '61';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4199,6 +4265,7 @@
       case 'agenda-copy-week': copyWeekToNext(); break;
       case 'gcal-send': sendCellToGcal(el.closest('form')); break;
       case 'child-add': addChild(); break;
+      case 'pm-delete': deletePayMethod(id); break;
       case 'child-remove': removeChild(); break;
       case 'agenda-validate-week': validateWeek(weekStart()); break;
       case 'agenda-cell-validate':
@@ -4240,6 +4307,7 @@
   function onSubmit(ev) {
     ev.preventDefault();
     var f = ev.target;
+    if (f.classList && f.classList.contains('pm-row')) { savePayMethod(f); return; }
     switch (f.id) {
       case 'login-form': submitLogin(f); break;
       case 'signup-form': submitSignup(f); break;
@@ -4296,6 +4364,13 @@
       var file = ev.target.files && ev.target.files[0];
       ev.target.value = '';
       if (file) readTicketFile(file);
+      return;
+    }
+    // Al elegir una forma de pago, "Quién pagó" pasa a su cuenta (común o personal).
+    if (ev.target.name && /method$/.test(ev.target.name) && ev.target.form) {
+      var pm = payMethodByName(ev.target.value);
+      var payer = ev.target.form.elements[ev.target.name.replace(/method$/, 'paidby')];
+      if (pm && payer && pm.id) payer.value = pm.owner || '';
       return;
     }
     if (ev.target.name === 'tcsuper') {
