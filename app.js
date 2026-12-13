@@ -1451,6 +1451,10 @@
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
+  function extraDesc() {
+    try { return localStorage.getItem('gf_extra_dir') === 'desc'; } catch (e) { return false; }
+  }
+
   function extraView() {
     try { return localStorage.getItem('gf_extra_view') === 'categoria' ? 'categoria' : 'fecha'; } catch (e) { return 'fecha'; }
   }
@@ -1488,8 +1492,11 @@
     var view = extraView();
     var list = S.movements.filter(function (x) { return x.kind === 'salida' && movementMonth(x) === month; })
       .sort(function (a, b) { return a.movement_date < b.movement_date ? -1 : a.movement_date > b.movement_date ? 1 : 0; });
+    var desc = extraDesc();
+    if (desc) list.reverse();
     html += '<div class="shop-view">' +
-      '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha</button>' +
+      '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha ' +
+      (desc ? '↓ (recientes primero)' : '↑ (antiguos primero)') + '</button>' +
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button></div>';
     if (!list.length) html += '<p class="empty">No hay gastos extra este mes.</p>';
     if (view === 'categoria') {
@@ -4461,7 +4468,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '84';
+  var APP_VERSION = '85';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4740,7 +4747,13 @@
         renderCasa();
         break;
       case 'extra-view':
-        try { localStorage.setItem('gf_extra_view', el.getAttribute('data-view')); } catch (e) { /* ignorar */ }
+        try {
+          var nv = el.getAttribute('data-view');
+          // Pulsar "Por fecha" cuando ya está elegido cambia el sentido (ascendente / descendente).
+          if (nv === 'fecha' && extraView() === 'fecha') localStorage.setItem('gf_extra_dir', extraDesc() ? 'asc' : 'desc');
+          else if (nv === 'fecha') localStorage.setItem('gf_extra_dir', 'asc');
+          localStorage.setItem('gf_extra_view', nv);
+        } catch (e) { /* ignorar */ }
         renderTab();
         break;
       case 'import-open':
