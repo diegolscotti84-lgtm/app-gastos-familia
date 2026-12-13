@@ -463,6 +463,12 @@
 
   function renderGastos() {
     renderCuenta();
+    // Lista antigua (gastos entre personas de la tabla expenses): solo se muestra si hay alguno ese mes.
+    var month = S.filterMonth;
+    var legacy = S.expenses.filter(function (e) { return cycleMonthOf(e.expense_date) === month; });
+    $('gastos-total').classList.toggle('hidden', !legacy.length);
+    $('list-expenses').classList.toggle('hidden', !legacy.length);
+    if (!legacy.length) return;
     var list = filteredExpenses();
     $('gastos-total').textContent = list.length + (list.length === 1 ? ' gasto' : ' gastos') +
       ' · total ' + GF.formatCents(sumCents(list));
@@ -1522,11 +1528,20 @@
       .sort(function (a, b) { return a.movement_date < b.movement_date ? -1 : a.movement_date > b.movement_date ? 1 : 0; });
     var desc = extraDesc();
     if (desc) list.reverse();
+    // Filtro "Para quién": Todos, Casa o un hijo (account_movements.for_who).
+    var fk = S.extraFor || '';
+    if (fk) list = list.filter(function (x) { return (x.for_who || []).indexOf(fk) >= 0; });
+    var forOpts = [['', 'Todos'], ['casa', 'Casa']].concat(S.children.map(function (c) { return [c.id, c.name]; }));
+    html += '<div class="for-filter">' + forOpts.map(function (o) {
+      return '<button type="button" class="btn mini' + (fk === o[0] ? ' primary' : '') + '" data-action="extra-for" data-for="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
+    }).join('') + '</div>';
+    html += '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto' : ' gastos') + ' · total <b>' +
+      GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b></p>';
     html += '<div class="shop-view">' +
       '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha ' +
       (desc ? '↓' : '↑') + '</button>' +
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button></div>';
-    if (!list.length) html += '<p class="empty">No hay gastos extra este mes.</p>';
+    if (!list.length) html += '<p class="empty">' + (fk ? 'No hay gastos extra para ' + esc(forOpts.filter(function (o) { return o[0] === fk; })[0][1]) + ' este mes.' : 'No hay gastos extra este mes.') + '</p>';
     if (view === 'categoria') {
       var cats = [];
       list.forEach(function (x) { var c = x.category || 'Sin categoría'; if (cats.indexOf(c) < 0) cats.push(c); });
@@ -4496,7 +4511,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '89';
+  var APP_VERSION = '90';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4773,6 +4788,10 @@
       case 'toggle-info-casa':
         S.infoCasa = !S.infoCasa;
         renderCasa();
+        break;
+      case 'extra-for':
+        S.extraFor = el.getAttribute('data-for') || '';
+        renderTab();
         break;
       case 'extra-view':
         try {
