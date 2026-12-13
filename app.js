@@ -1040,13 +1040,15 @@
             (x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
               ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
               : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja'));
-        html += '<div class="item"><div class="item-main">' +
+        html += '<div class="item"><div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
           '<div class="item-title">' + esc(x.description) + '</div>' +
           '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + sub + '</div>' +
           '</div><div class="item-amount">' + (x.kind === 'salida' ? '−' : '+') + GF.formatCents(x.amount_cents) + '</div>' +
+          '<button type="button" class="btn" data-action="edit-movement" data-id="' + esc(x.id) + '" aria-label="Editar">✎</button>' +
           (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
           '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button>' +
           '</div>';
+        if (S.movementEditId === x.id) html += movementFormHtml(x.kind, x);
       });
     }
     // Mismo mes que la tarjeta de la cuenta común: lo que se elige aquí es lo que cada uno tiene que ingresar arriba.
@@ -1266,26 +1268,30 @@
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
-  function movementFormHtml(kind) {
+  // Formulario de ingreso o salida de la cuenta común; con x, edita ese movimiento.
+  function movementFormHtml(kind, x) {
     var isSalida = kind === 'salida';
     var me = meId();
-    var p = partnerRow();
-    var splitOpts = splitOptionsHtml(false, '50|');
-    return '<form id="movement-form" class="card form">' +
-      '<h2>' + (isSalida ? 'Nueva salida' : 'Nuevo ingreso') + '</h2>' +
+    var splitOpts = splitOptionsHtml(false, x && isSalida ? splitValueOf(x.split_pct, x.split_member) : '50|');
+    var curBudget = x ? movementMonth(x) : budgetMonth();
+    var cats = GF.CATEGORIES.slice();
+    if (x && x.category && cats.indexOf(x.category) < 0) cats.push(x.category);
+    return '<form id="movement-form" class="card form"' + (x ? ' data-id="' + esc(x.id) + '"' : '') + '>' +
+      '<h2>' + (x ? (isSalida ? 'Editar salida' : 'Editar ingreso') : (isSalida ? 'Nueva salida' : 'Nuevo ingreso')) + '</h2>' +
       '<input type="hidden" name="kind" value="' + kind + '">' +
-      '<label>Importe (€)<input name="mamount" inputmode="decimal" placeholder="0,00" required></label>' +
-      '<label>Fecha<input name="mdate" type="date" value="' + todayIso() + '" required></label>' +
+      '<label>Importe (€)<input name="mamount" inputmode="decimal" placeholder="0,00" required value="' + (x ? GF.centsToInput(x.amount_cents) : '') + '"></label>' +
+      '<label>Fecha<input name="mdate" type="date" value="' + (x ? esc(x.movement_date) : todayIso()) + '" required></label>' +
       (isSalida ? '' : '<label>Cuenta para el mes de<select name="mbudget">' + [-1, 0, 1].map(function (k) {
-        var mm = shiftMonth(budgetMonth(), k);
+        var mm = shiftMonth(curBudget, k);
         return '<option value="' + mm + '"' + (k === 0 ? ' selected' : '') + '>' + esc(monthLabel(mm)) + '</option>';
       }).join('') + '</select></label>' +
       '<p class="muted">La nómina que entra a final de mes cuenta para el mes siguiente.</p>') +
-      '<label>' + (isSalida ? 'Quién lo pagó' : 'Quién ingresa') + '<select name="mmember">' + memberOptions(me, null) + '</select></label>' +
-      '<label>Descripción<input name="mdesc" maxlength="120" required placeholder="' +
+      '<label>' + (isSalida ? 'Quién lo pagó' : 'Quién ingresa') + '<select name="mmember">' +
+      (isSalida ? memberOptions(x ? x.member_id : me, 'Cuenta común') : memberOptions(x ? x.member_id : me, null)) + '</select></label>' +
+      '<label>Descripción<input name="mdesc" maxlength="120" required value="' + (x ? esc(x.description) : '') + '" placeholder="' +
       (isSalida ? 'Ej: Supermercado' : 'Ej: Ingreso mensual') + '"></label>' +
-      (isSalida ? '<label>Categoría<select name="mcategory">' + GF.CATEGORIES.map(function (c) {
-        return '<option value="' + esc(c) + '">' + esc(c) + '</option>';
+      (isSalida ? '<label>Categoría<select name="mcategory">' + cats.map(function (c) {
+        return '<option value="' + esc(c) + '"' + (x && x.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
       }).join('') + '</select></label>' +
       '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
@@ -1306,13 +1312,17 @@
       kind: kind,
       amount_cents: cents,
       movement_date: date,
-      member_id: form.elements.mmember.value || meId(),
-      description: desc,
-      created_by: meId()
+      member_id: form.elements.mmember.value || (kind === 'salida' ? null : meId()),
+      description: desc
     };
+    var editId = form.getAttribute('data-id');
+    if (!editId) payload.created_by = meId();
     // budget_month existe tras el SQL 22: solo se guarda si no coincide con el mes calculado.
     if (kind === 'ingreso' && form.elements.mbudget && form.elements.mbudget.value !== cycleMonthOf(date)) {
       payload.budget_month = form.elements.mbudget.value;
+    } else if (editId && kind === 'ingreso') {
+      var old = S.movements.filter(function (m) { return m.id === editId; })[0];
+      if (old && old.budget_month) payload.budget_month = null;
     }
     if (kind === 'salida') {
       payload.category = form.elements.mcategory.value;
@@ -1321,10 +1331,14 @@
       payload.split_member = parts[1] || null;
     }
     setBusy(form, true);
-    sb.from('account_movements').insert(payload).then(function (r) {
+    var req = editId
+      ? sb.from('account_movements').update(payload).eq('id', editId)
+      : sb.from('account_movements').insert(payload);
+    req.then(function (r) {
       if (r.error) throw r.error;
       S.movementKind = null;
-      toast(kind === 'salida' ? 'Salida registrada' : 'Ingreso registrado');
+      S.movementEditId = null;
+      toast(editId ? 'Cambios guardados' : (kind === 'salida' ? 'Salida registrada' : 'Ingreso registrado'));
       return loadAll();
     }).then(function () {
       renderAll();
@@ -3836,7 +3850,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '55';
+  var APP_VERSION = '56';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4041,8 +4055,14 @@
         S.movementKind = el.getAttribute('data-kind');
         renderAll();
         break;
+      case 'edit-movement':
+        S.movementKind = null;
+        S.movementEditId = S.movementEditId === id ? null : id;
+        renderGastos();
+        break;
       case 'cancel-movement':
         S.movementKind = null;
+        S.movementEditId = null;
         renderAll();
         break;
       case 'delete-movement': deleteMovement(id); break;

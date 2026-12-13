@@ -538,3 +538,4 @@ details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::after { content: '▸'; color: var(--muted); }
 details.fold[open] > summary::after { content: '▾'; }
 details.fold .form { margin-top: 8px; }
+.item-main[data-action] { cursor: pointer; }
