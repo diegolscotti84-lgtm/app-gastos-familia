@@ -518,3 +518,10 @@ body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 [data-theme="dark"] .wk-cell.pending { background: #4a3b12; }
 [data-theme="dark"] .wk-cell.pending::after { color: #ffd166; }
 .wk-pend-card { border: 2px solid #e0a800; }
+/* Ajustes > Hijos: Guardar a la izquierda y −/+ en un solo botón a la derecha */
+.kid-actions { display: flex; gap: 8px; align-items: stretch; }
+.kid-actions > .btn { flex: 1 1 0; }
+.kid-step { flex: 1 1 0; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); overflow: hidden; }
+.kid-step span { flex: 1; text-align: center; font-weight: 700; font-size: 0.95rem; }
+.kid-step button { border: 0; background: none; color: var(--accent); font-size: 1.4rem; font-weight: 700; width: 44px; align-self: stretch; cursor: pointer; }
+.kid-step button:active { background: var(--tile); }

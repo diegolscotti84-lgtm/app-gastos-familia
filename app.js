@@ -549,9 +549,9 @@
     $('profile-contrib').value = me ? GF.centsToInput(me.monthly_contribution_cents || 0) : '0,00';
     $('household-name').value = S.household.name;
     $('household-splits').value = splitRatiosText();
-    for (var i = 0; i < 3; i++) {
-      $('child-name-' + (i + 1)).value = S.children[i] ? S.children[i].name : 'Hijo ' + (i + 1);
-    }
+    $('children-inputs').innerHTML = S.children.map(function (c, i) {
+      return '<label>Hijo ' + (i + 1) + '<input id="child-name-' + (i + 1) + '" type="text" maxlength="40" value="' + esc(c.name) + '"></label>';
+    }).join('') || '<p class="muted">Sin hijos todavía.</p>';
     $('invite-box').classList.toggle('hidden', !!partnerRow());
     $('invite-code').textContent = S.household.invite_code;
   }
@@ -3494,6 +3494,28 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  function addChild() {
+    var pos = S.children.reduce(function (m, c) { return Math.max(m, c.position || 0); }, 0) + 1;
+    sb.from('children').insert({ household_id: S.householdId, position: pos, name: 'Hijo ' + (S.children.length + 1) }).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Hijo añadido: cámbiale el nombre y pulsa Guardar');
+      return loadAll();
+    }).then(function () { renderAll(); setTab('ajustes'); })
+      .catch(function (e) { toast(/position/.test(errMsg(e)) ? 'Falta ejecutar el SQL 26 en Supabase' : errMsg(e), true); });
+  }
+
+  function removeChild() {
+    var last = S.children[S.children.length - 1];
+    if (!last) return;
+    if (!window.confirm('¿Quitar a ' + last.name + '? Sus gastos quedan como "General" y se borran sus líneas de la agenda.')) return;
+    sb.from('children').delete().eq('id', last.id).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Hijo quitado');
+      return loadAll();
+    }).then(function () { renderAll(); setTab('ajustes'); })
+      .catch(function (e) { toast(errMsg(e), true); });
+  }
+
   // ---------- autenticación y hogar ----------
   function setAuthMode(mode) {
     S.authMode = mode;
@@ -3634,7 +3656,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '51';
+  var APP_VERSION = '52';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3970,6 +3992,8 @@
         break;
       case 'agenda-delete-event': deleteAgendaEvent(id); break;
       case 'agenda-copy-week': copyWeekToNext(); break;
+      case 'child-add': addChild(); break;
+      case 'child-remove': removeChild(); break;
       case 'agenda-validate-week':
         validateCells(weekPendingCells(weekStart()).map(function (c) { return c.id; }), 'Semana validada');
         break;
