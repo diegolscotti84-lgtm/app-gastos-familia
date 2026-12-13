@@ -1320,25 +1320,31 @@
   // No depende de que cada movimiento esté en una sola línea: une todo el texto y lo corta por fechas.
   // Fechas dd/mm/aaaa, dd-mm-aa o dd.mm.aaaa; dos fechas seguidas (operación y valor) cuentan como una.
   // Importes "1.234,56", "-45,30", "45,30-" o "−45,30 €"; con dos importes, el último es el saldo.
+  var MESES_ABR = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
   function parseBankLines(lines) {
-    var text = lines.join(' | ');
-    var dateRe = /(?:^|[^\d])(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})(?!\d)/g;
-    var amtRe = /(?:^|[^\d.,])([-−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(\s?-)?(?![\d])/g;
+    // La fecha valor ("F. valor: 05 dic 2026") no abre movimiento: se quita y se usa la fecha de operación.
+    var text = lines.join(' | ').replace(/F\.?\s*valor:?\s*\d{1,2}(?:[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\s+[A-Za-zÁÉÍÓÚáéíóú]{3,10}\.?\s+\d{4})/gi, ' ');
+    var dateRe = /(?:^|[^\d])(\d{1,2})(?:[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})|\s+([A-Za-zÁÉÍÓÚáéíóú]{3,10})\.?\s+(\d{4}))(?![\d])/g;
     var marks = [], m;
     while ((m = dateRe.exec(text))) {
-      var d = parseInt(m[1], 10), mo = parseInt(m[2], 10);
-      if (d < 1 || d > 31 || mo < 1 || mo > 12) continue;
-      var y = m[3].length === 2 ? '20' + m[3] : m[3];
-      var start = m.index + (m[0].length - (m[1].length + m[2].length + m[3].length + 2));
+      var d = parseInt(m[1], 10), mo, y;
+      if (m[2]) { mo = parseInt(m[2], 10); y = m[3].length === 2 ? '20' + m[3] : m[3]; }
+      else {
+        mo = MESES_ABR[m[4].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').slice(0, 3)];
+        y = m[5];
+      }
+      if (!mo || d < 1 || d > 31 || mo > 12) continue;
+      var start = m.index + (/^\d/.test(m[0]) ? 0 : 1);
       marks.push({ start: start, end: dateRe.lastIndex, date: y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2) });
     }
-    // Junta fechas pegadas (fecha operación + fecha valor).
+    // Junta fechas pegadas (fecha operación + fecha valor en la misma fila).
     var segs = [];
     marks.forEach(function (mk) {
       var prev = segs[segs.length - 1];
       if (prev && mk.start - prev.lastEnd <= 4) { prev.lastEnd = mk.end; return; }
       segs.push({ start: mk.start, lastEnd: mk.end, date: mk.date });
     });
+    var amtRe = /(?:^|[^\d.,])([-−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(\s?-)?(?![\d])(\s?(?:€|EUR))?/g;
     var out = [];
     segs.forEach(function (sg, k) {
       var end = k + 1 < segs.length ? segs[k + 1].start : text.length;
@@ -1348,14 +1354,18 @@
       while ((a = amtRe.exec(body))) {
         var cents = parseInt(a[2].replace(/\./g, ''), 10) * 100 + parseInt(a[3], 10);
         var neg = !!(a[1] || a[4]);
-        amts.push({ cents: neg ? -cents : cents, txt: a[0], idx: a.index });
+        amts.push({ cents: neg ? -cents : cents, txt: a[0], idx: a.index, euro: !!a[5] });
       }
-      if (!amts.length) return;
-      var mv = amts.length >= 2 ? amts[amts.length - 2] : amts[0];
-      var concept = body.slice(0, amts[0].idx);
+      // Si los importes llevan € (formato Santander), solo cuentan esos: así "Comision 0,00" del concepto no confunde.
+      var money = amts.some(function (x) { return x.euro; }) ? amts.filter(function (x) { return x.euro; }) : amts;
+      if (!money.length) return;
+      // Con € el primero es el importe y el segundo el saldo; sin €, con dos importes el último es el saldo.
+      var mv = money[0].euro ? money[0] : (money.length >= 2 ? money[money.length - 2] : money[0]);
+      var concept = body;
+      money.forEach(function (x) { concept = concept.replace(x.txt, ' '); });
       concept = concept.replace(/\|/g, ' ').replace(/\bEUR\b|€/g, '').replace(/\s+/g, ' ').trim();
       if (/^(saldo|fecha|total)/i.test(concept) && !mv.cents) return;
-      out.push({ date: sg.date, concept: concept || 'Movimiento', cents: mv.cents });
+      out.push({ date: sg.date, concept: concept.slice(0, 120) || 'Movimiento', cents: mv.cents });
     });
     return out;
   }
@@ -4486,7 +4496,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '88';
+  var APP_VERSION = '89';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
