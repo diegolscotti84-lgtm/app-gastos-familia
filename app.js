@@ -1361,7 +1361,7 @@
   function movementFormHtml(kind, x) {
     var isSalida = kind === 'salida';
     var me = meId();
-    var splitOpts = splitOptionsHtml(false, x && isSalida ? splitSelOf(x) : '50|');
+    var splitOpts = splitOptionsHtml(true, x && isSalida ? splitSelOf(x) : '50|');
     var curBudget = x ? movementMonth(x) : budgetMonth();
     var cats = GF.CATEGORIES.slice();
     if (x && x.category && cats.indexOf(x.category) < 0) cats.push(x.category);
@@ -2885,7 +2885,7 @@
       '<select name="tccat" aria-label="Categoría">' +
       GF.CATEGORIES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('') +
       '</select>' +
-      '<select name="tcsplit" aria-label="Reparto">' + splitOptionsHtml(false, '50|') + '</select></div></div>' +
+      '<select name="tcsplit" aria-label="Reparto">' + splitOptionsHtml(true, '50|') + '</select></div></div>' +
       '<p class="muted">Líneas leídas: ' + ((d.lines || []).length) + '. Revisa el importe antes de guardar.</p>' +
       '<button type="submit" class="btn primary block">Guardar gasto</button>' +
       '<button type="button" class="btn block" data-action="close-ticket">Cancelar</button>' +
@@ -3592,7 +3592,7 @@
           '<label>Quién pagó<select name="xpaidby">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select name="xmethod">' + methodOptions(null) + '</select></label>' +
           '<div id="xsplit-wrap" style="display:none"><label>¿Qué reparto tiene?<select name="xsplit">' +
-          splitOptionsHtml(false, '50|') + '</select></label></div>' +
+          splitOptionsHtml(true, '50|') + '</select></label></div>' +
           '<button type="submit" class="btn primary block">Guardar como gasto extra</button>' +
           '</form>';
       }
@@ -3728,7 +3728,7 @@
 
     $('ef-payer').innerHTML = '<option value="' + esc(meId()) + '">Yo</option>' +
       (p ? '<option value="' + esc(p.user_id) + '">' + esc(p.display_name) + '</option>' : '');
-    var efSplits = splitChoices(false);
+    var efSplits = splitChoices(true);
     if (e && e.split_pct !== 50 && !e.split_tbd) {
       var efMine = e.split_member === meId() ? e.split_pct : 100 - e.split_pct;
       if (!efSplits.some(function (o) { return o[2] === efMine; })) efSplits.push(['', efMine + ' % yo / ' + (100 - efMine) + ' %', efMine]);
@@ -4081,7 +4081,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '73';
+  var APP_VERSION = '74';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
