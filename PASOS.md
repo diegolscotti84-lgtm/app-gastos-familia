@@ -40,6 +40,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 32 | `supabase/32_saldo_inicial.sql` | **Pendiente** (saldo inicial de cada mes en Balance) |
 | 33 | `supabase/33_gasto_para_quien.sql` | **Pendiente** (para quién es cada gasto extra: Casa y/o hijos) |
 | 34 | `supabase/34_invitacion_por_enlace.sql` | **Pendiente** (invitar a la pareja con un enlace que caduca y sirve una vez) |
+| 35 | `supabase/35_nombre_pareja.sql` | **Pendiente** (cambiar el nombre de la pareja desde Ajustes > Familia) |
 
 Si sale un error, copia el texto y envíamelo.
 

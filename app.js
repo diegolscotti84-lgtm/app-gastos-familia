@@ -588,7 +588,8 @@
     }).join('') || '<p class="muted">Sin hijos todavía.</p>';
     // La invitación se ve siempre; si el hogar ya tiene dos miembros se avisa (solo caben dos).
     var pr = partnerRow();
-    $('partner-name').textContent = pr ? pr.display_name : 'Sin invitar todavía';
+    $('partner-name').value = pr ? pr.display_name : '';
+    $('partner-name').disabled = !pr;
     $('invite-full').classList.toggle('hidden', !pr);
     if (pr) $('invite-full').textContent = 'El hogar ya tiene dos miembros (tú y ' + pr.display_name + '). Solo caben dos: para que entre otra persona hay que liberar ese hueco antes.';
     $('invite-code').textContent = S.household.invite_code;
@@ -4416,6 +4417,15 @@
       sb.from('household_members').update({ display_name: me, monthly_contribution_cents: contrib }).eq('user_id', meId()),
       sb.from('households').update(upd).eq('id', S.householdId)
     ];
+    // Nombre de la pareja: función set_partner_name (SQL 35), solo si ha cambiado.
+    var pr = partnerRow();
+    var pname = $('partner-name').value.trim();
+    if (pr && pname && pname !== pr.display_name) {
+      jobs.push(sb.rpc('set_partner_name', { p_name: pname }).then(function (r) {
+        if (r.error && /set_partner_name/.test(errMsg(r.error))) r.error = { message: 'Para cambiar el nombre de tu pareja falta ejecutar el SQL 35 en Supabase' };
+        return r;
+      }));
+    }
     S.children.forEach(function (c, i) {
       var el = $('child-name-' + (i + 1));
       var name = (el && el.value.trim()) || ('Hijo ' + (i + 1));
@@ -4703,7 +4713,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '97';
+  var APP_VERSION = '98';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
