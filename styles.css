@@ -501,3 +501,5 @@ body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 .tp-lab { color: var(--muted); font-weight: 400; font-size: 0.9rem; min-width: 44px; }
 .tp-row select { width: auto; min-width: 62px; padding: 6px; font-size: 16px; }
 .tp-day input { width: 100%; }
+.grp-h { display: flex; align-items: center; }
+.grp-info { margin: 0 0 0 auto; }

@@ -2561,8 +2561,6 @@
     });
     var html = '<div class="card">' + monthNavHtml(month) + '<h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
-      '<button type="button" class="info-btn" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' +
-      (S.infoCasa ? '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' : '') +
       '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
       '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
       '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
@@ -2570,7 +2568,12 @@
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
       var list = entries.filter(function (en) { return en.item.group_name === g[0]; });
       var na = notApplies.filter(function (it) { return it.group_name === g[0]; });
-      html += '<h3 class="grp-h grp-' + g[0] + '">' + g[1] + '</h3>';
+      // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
+      html += '<h3 class="grp-h grp-' + g[0] + '">' + g[1] + (g[0] === 'casa'
+        ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' : '') + '</h3>';
+      if (g[0] === 'casa' && S.infoCasa) {
+        html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
+      }
       if (!list.length && !na.length) html += '<p class="empty">Nada este mes.</p>';
       list.forEach(function (en) {
         var it = en.item;
@@ -3535,7 +3538,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '46';
+  var APP_VERSION = '47';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
