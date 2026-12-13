@@ -33,6 +33,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 25 | `supabase/25_agenda_pendiente.sql` | **Pendiente** (copiar semana de la agenda con días pendientes de validar) |
 | 26 | `supabase/26_mas_hijos.sql` | **Pendiente** (poder añadir más de 3 hijos) |
 | 27 | `supabase/27_agenda_semanas_validadas.sql` | **Pendiente** (horarios sin confirmar hasta validar la semana) |
+| 28 | `supabase/28_tickets_para_todos.sql` | **Pendiente** (límite diario de lectura de tickets y foto del ticket en pagos de Casa) |
 
 Si sale un error, copia el texto y envíamelo.
 
@@ -72,3 +73,15 @@ Entra en la app y ve a **Ajustes**:
 ## 6. Actualizar la app
 
 Si no ves un cambio reciente, pulsa **↻ Actualizar** arriba en la app. No cierra tu sesión ni borra tus datos.
+
+## 7. Lectura de tickets para todos (sin clave en cada móvil)
+
+La foto del ticket se lee en el servidor de Supabase con una sola clave de Gemini, guardada como secreto. Los móviles no necesitan clave y la clave nunca llega al navegador.
+
+1. Ejecuta `supabase/28_tickets_para_todos.sql` en el SQL Editor.
+2. En Supabase, menú izquierdo: **Edge Functions**, luego **Deploy a new function**, luego **Via Editor**.
+3. Nombre de la función: `leer-ticket` (exactamente así). Borra el código de ejemplo, pega todo el contenido de `supabase/functions/leer-ticket/index.ts` y pulsa **Deploy function**. Deja activado **Verify JWT** (así solo la usan usuarios con sesión).
+4. En **Edge Functions**, luego **Secrets**, añade `GEMINI_API_KEY` con tu clave de Gemini (la de https://aistudio.google.com/apikey) y pulsa **Save**.
+5. Opcional: añade `TICKETS_POR_DIA` (por defecto 40 lecturas cada 24 horas por hogar) o `GEMINI_MODEL` para fijar un modelo.
+
+Si en un móvil hay una clave propia guardada en Ajustes, ese móvil sigue usando la suya.

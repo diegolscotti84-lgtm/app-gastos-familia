@@ -532,3 +532,9 @@ body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 .gsend input[type=email] { margin-bottom: 6px; }
 .form label.gsend-row { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .form .gsend-row input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: 0 0 auto; }
+/* Ajustes: secciones plegables */
+details.fold > summary { cursor: pointer; font-weight: 700; font-size: 1rem; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::after { content: '▸'; color: var(--muted); }
+details.fold[open] > summary::after { content: '▾'; }
+details.fold .form { margin-top: 8px; }

@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=54">
+  <link rel="stylesheet" href="styles.css?v=55">
 </head>
 <body>
 
@@ -173,16 +173,18 @@
           </div>
         </form>
 
-        <form id="gemini-form" class="card form">
-          <h2>Lectura de tickets (Gemini)</h2>
-          <p class="muted">La clave se guarda solo en este móvil. Con el plan gratuito, Google puede usar lo que envías para mejorar sus productos.</p>
-          <label>Clave de API de Gemini
-            <input id="gemini-key" type="password" autocomplete="off" placeholder="Pega aquí tu clave">
-          </label>
-          <button type="submit" class="btn primary block">Guardar clave</button>
-          <button type="button" class="btn block" data-action="check-gemini">Ver qué modelo usa la app</button>
-          <p id="gemini-model" class="muted"></p>
-        </form>
+        <details class="card fold">
+          <summary>Lectura de tickets</summary>
+          <form id="gemini-form" class="form">
+            <p class="muted">La app lee los tickets con la clave del servidor, para todos. Solo si quieres usar tu propia clave de Gemini en este móvil, pégala aquí.</p>
+            <label>Clave propia de Gemini (opcional)
+              <input id="gemini-key" type="password" autocomplete="off" placeholder="Pega aquí tu clave">
+            </label>
+            <button type="submit" class="btn primary block">Guardar clave</button>
+            <button type="button" class="btn block" data-action="check-gemini">Ver qué modelo usa la app</button>
+            <p id="gemini-model" class="muted"></p>
+          </form>
+        </details>
 
         <form id="kids-form" class="card form">
           <h2>Modo niños (tablet de la cocina)</h2>
@@ -207,7 +209,7 @@
           <p id="update-status" class="muted"></p>
           <p class="muted center">Descarga la última versión. Tus datos y tu sesión se mantienen.</p>
           <button type="button" class="btn danger block" data-action="logout">Cerrar sesión</button>
-          <p class="muted center">Gastos Familia · versión <span id="app-version">54</span></p>
+          <p class="muted center">Gastos Familia · versión <span id="app-version">55</span></p>
         </div>
       </section>
 
@@ -263,12 +265,13 @@
 
   <input id="ticket-cam" type="file" accept="image/*" capture="environment" class="hidden">
   <input id="ticket-file" type="file" accept="image/*" class="hidden">
+  <input id="receipt-file" type="file" accept="image/*" class="hidden">
 
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=54"></script>
-  <script src="lib.js?v=54"></script>
-  <script src="app.js?v=54"></script>
+  <script src="config.js?v=55"></script>
+  <script src="lib.js?v=55"></script>
+  <script src="app.js?v=55"></script>
 </body>
 </html>

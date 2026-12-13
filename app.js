@@ -193,7 +193,7 @@
         id: 'hp-' + hp.id, description: it.name,
         category: it.group_name === 'ninos' ? 'Niños' : 'Casa',
         expense_date: hp.paid_on, amount_cents: hp.amount_cents,
-        paid_by: hp.paid_by, payment_method: hp.payment_method,
+        paid_by: hp.paid_by, payment_method: hp.payment_method, receipt_path: hp.receipt_path || null,
         split_pct: it.split_pct, split_member: it.split_member, child_id: null
       });
     });
@@ -403,7 +403,8 @@
         '<div class="item-sub">' + fmtDate(e.expense_date) + ' · Pagó: ' +
         (e.paid_by ? esc(memberName(e.paid_by)) : 'Cuenta común') + (e.payment_method ? ' · ' + esc(e.payment_method) : '') + '</div>' +
         '<div class="item-sub">Reparto: ' + esc(splitText(e)) + '</div></div>' +
-        '<div class="item-amount">' + GF.formatCents(e.amount_cents) + '</div></div>';
+        '<div class="item-amount">' + GF.formatCents(e.amount_cents) + '</div>' +
+        (e.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(e.receipt_path) + '">Ticket</button>' : '') + '</div>';
     }
     // Línea de gasto con lápiz para editarla (como en la lista de compra).
     return '<div class="item list-row">' +
@@ -1043,11 +1044,13 @@
           '<div class="item-title">' + esc(x.description) + '</div>' +
           '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + sub + '</div>' +
           '</div><div class="item-amount">' + (x.kind === 'salida' ? '−' : '+') + GF.formatCents(x.amount_cents) + '</div>' +
+          (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
           '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button>' +
           '</div>';
       });
     }
-    html += transferBlockHtml(S.viewMonth || budgetMonth());
+    // Mismo mes que la tarjeta de la cuenta común: lo que se elige aquí es lo que cada uno tiene que ingresar arriba.
+    html += transferBlockHtml(month);
     el.innerHTML = html;
   }
 
@@ -2470,7 +2473,7 @@
   function checkGemini() {
     var key = geminiKey();
     var out = $('gemini-model');
-    if (!key) { out.textContent = 'Primero guarda tu clave de Gemini.'; return; }
+    if (!key) { out.textContent = 'Sin clave propia: los tickets se leen en el servidor con la clave de la app (versión ' + APP_VERSION + ').'; return; }
     S.geminiModels = null;
     out.textContent = 'Consultando modelos...';
     pickGeminiModels(key, function (err, list) {
@@ -2583,16 +2586,34 @@
     reader.readAsDataURL(file);
   }
 
+  // Sin clave propia en el móvil, el ticket se lee en el servidor (función "leer-ticket" de Supabase).
+  function askServer(b64, cb) {
+    sb.functions.invoke('leer-ticket', { body: { image: b64, mime: 'image/jpeg' } }).then(function (r) {
+      if (!r.error) {
+        if (r.data && r.data.model) toast('Ticket leído con el modelo ' + r.data.model);
+        cb(null, r.data && r.data.data);
+        return;
+      }
+      var ctx = r.error.context;
+      var off = 'La lectura de tickets del servidor aún no está activada (mira PASOS.md) o pon tu clave en Ajustes.';
+      if (ctx && ctx.status === 404) { cb(new Error(off)); return; }
+      if (ctx && ctx.json) {
+        ctx.json().then(function (j) { cb(new Error((j && j.error) || r.error.message)); }, function () { cb(new Error(r.error.message)); });
+        return;
+      }
+      cb(new Error(/Failed to send/.test(r.error.message) ? off : r.error.message));
+    }).catch(function (e) { cb(new Error(errMsg(e))); });
+  }
+
   function readTicketFile(file) {
     var key = geminiKey();
-    if (!key) { toast('Pon tu clave de Gemini en Ajustes', true); return; }
     var fromSuper = !!S.ticketTargetId;
     S.ticketTargetId = null;
     S.ticketRead = { status: 'loading', file: file, fromSuper: fromSuper };
     renderCasa();
     imageToBase64(file, function (err, b64) {
       if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
-      askGemini(key, b64, 0, function (err, data) {
+      (key ? function (done) { askGemini(key, b64, 0, done); } : function (done) { askServer(b64, done); })(function (err, data) {
         if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
         S.ticketRead = { status: 'ok', data: data, file: file, fromSuper: fromSuper };
         renderCasa();
@@ -2613,7 +2634,6 @@
   }
 
   function openCamera() {
-    if (!geminiKey()) { toast('Pon tu clave de Gemini en Ajustes', true); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('Este navegador no permite la cámara. Usa "Elegir foto de la galería".', true);
       return;
@@ -2742,6 +2762,19 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // Sube la foto del ticket de un pago de Casa (house_payments.receipt_path, archivo 28).
+  function uploadPayReceipt(payId, file) {
+    var ext = ((file.name && file.name.split('.').pop()) || 'jpg').toLowerCase();
+    var path = S.householdId + '/pago-' + payId + '.' + ext;
+    return sb.storage.from('tickets').upload(path, file, { upsert: true, contentType: file.type || 'image/jpeg' })
+      .then(function (up) {
+        if (up.error) throw up.error;
+        return sb.from('house_payments').update({ receipt_path: path }).eq('id', payId);
+      }).then(function (u) {
+        if (u.error) throw new Error(/receipt_path/.test(u.error.message) ? 'Falta ejecutar el SQL 28 en Supabase' : u.error.message);
+      });
+  }
+
   function viewReceipt(path) {
     sb.storage.from('tickets').createSignedUrl(path, 300).then(function (r) {
       if (r.error) throw r.error;
@@ -2827,7 +2860,10 @@
           '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
         html += '<div class="item-actions">' +
           (pay
-            ? '<button type="button" class="btn" data-action="undo-house" data-id="' + esc(pay.id) + '">Deshacer pago</button>'
+            ? '<button type="button" class="btn" data-action="undo-house" data-id="' + esc(pay.id) + '">Deshacer pago</button>' +
+              (pay.receipt_path
+                ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '">Ticket</button>'
+                : ('receipt_path' in pay ? '<button type="button" class="btn" data-action="add-receipt" data-id="' + esc(pay.id) + '">+ Ticket</button>' : ''))
             : '<button type="button" class="btn primary" data-action="pay-house" data-id="' + esc(it.id) + '">' +
               (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button>') +
           '<button type="button" class="btn" data-action="edit-house" data-id="' + esc(it.id) + '">Editar</button>' +
@@ -2841,6 +2877,7 @@
             '<label>Fecha<input name="hdate" type="date" required value="' + todayIso() + '"></label>' +
             '<label>Quién pagó<select name="hpaidby">' + payerOptions(null) + '</select></label>' +
             '<label>Cómo<select name="hmethod">' + methodOptions(null) + '</select></label>' +
+            '<label>Foto del ticket (opcional)<input name="hreceipt" type="file" accept="image/*"></label>' +
             '<button type="submit" class="btn primary block">Guardar pago</button>' +
             '</form>';
         }
@@ -2863,7 +2900,8 @@
       html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(x.description) + '</div>' +
         '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + esc(payerName(x.member_id)) +
         (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
-        '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div></div>';
+        '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
+        (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') + '</div>';
     });
 
     var unset = houseUnset();
@@ -3021,6 +3059,9 @@
       payment_method: method || null
     }).select().single().then(function (r) {
       if (r.error) throw r.error;
+      var f = form.elements.hreceipt && form.elements.hreceipt.files && form.elements.hreceipt.files[0];
+      return (f ? uploadPayReceipt(r.data.id, f) : Promise.resolve()).then(function () { return r; });
+    }).then(function (r) {
       S.housePayItem = null;
       addHouseLedger(r.data, itemId);
       toast('Pago registrado');
@@ -3795,7 +3836,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '54';
+  var APP_VERSION = '55';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4158,6 +4199,10 @@
       case 'refresh-app': refreshApp(); break;
       case 'reload-data': reloadData(); break;
       case 'check-gemini': checkGemini(); break;
+      case 'add-receipt':
+        S.receiptPayId = id;
+        $('receipt-file').click();
+        break;
       case 'close-welcome': $('welcome').classList.add('hidden'); break;
       case 'welcome-go':
         $('welcome').classList.add('hidden');
@@ -4207,6 +4252,19 @@
     }
     if (ev.target.getAttribute && ev.target.getAttribute('data-xfer')) {
       saveTransferPick(ev.target.getAttribute('data-xfer'), ev.target.getAttribute('data-month'), parseInt(ev.target.value, 10));
+      return;
+    }
+    if (ev.target.id === 'receipt-file') {
+      var rf = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (rf && S.receiptPayId) {
+        toast('Subiendo ticket…');
+        uploadPayReceipt(S.receiptPayId, rf).then(function () {
+          S.receiptPayId = null;
+          toast('Ticket guardado');
+          return loadAll();
+        }).then(function () { renderAll(); }).catch(function (e) { toast(errMsg(e), true); });
+      }
       return;
     }
     if (ev.target.id === 'ticket-file' || ev.target.id === 'ticket-cam') {
