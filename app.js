@@ -309,6 +309,12 @@
       }
       showView('main');
       renderAll();
+      // Contraseña temporal: si la cuenta lo tiene marcado, se ofrece cambiarla (o mantenerla) antes de nada.
+      if (S.user && S.user.user_metadata && S.user.user_metadata.must_change_password && !isKids()) {
+        S.welcomeShown = true;
+        openPasswordChange();
+        return;
+      }
       if (!S.welcomeShown && !isKids()) {
         S.welcomeShown = true;
         renderWelcome();
@@ -4484,6 +4490,39 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // ---------- cambio de contraseña temporal (user_metadata.must_change_password) ----------
+  function openPasswordChange() {
+    $('welcome-content').innerHTML = '<form id="pwd-form" class="form"><h2>Elige tu contraseña</h2>' +
+      '<p class="muted">Has entrado con una contraseña temporal. Puedes poner una tuya ahora o seguir con la temporal.</p>' +
+      '<label>Nueva contraseña<input name="pw1" type="password" autocomplete="new-password" minlength="6"></label>' +
+      '<label>Repítela<input name="pw2" type="password" autocomplete="new-password" minlength="6"></label>' +
+      '<button type="submit" class="btn primary block">Guardar contraseña nueva</button>' +
+      '<button type="button" class="btn block" data-action="pwd-keep">Mantener la temporal</button></form>';
+    $('welcome').classList.remove('hidden');
+  }
+
+  function savePassword(form) {
+    var a = form.elements.pw1.value, b = form.elements.pw2.value;
+    if (a.length < 6) { toast('La contraseña debe tener al menos 6 caracteres', true); return; }
+    if (a !== b) { toast('Las dos contraseñas no coinciden', true); return; }
+    setBusy(form, true);
+    sb.auth.updateUser({ password: a, data: { must_change_password: false } }).then(function (r) {
+      if (r.error) throw r.error;
+      if (r.data && r.data.user) S.user = r.data.user;
+      $('welcome').classList.add('hidden');
+      toast('Contraseña cambiada');
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function keepPassword() {
+    sb.auth.updateUser({ data: { must_change_password: false } }).then(function (r) {
+      if (r.error) throw r.error;
+      if (r.data && r.data.user) S.user = r.data.user;
+      $('welcome').classList.add('hidden');
+      toast('Sigues con la contraseña temporal');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
   // ---------- invitación por enlace (SQL 34) ----------
   function inviteUrl(token) {
     return location.origin + location.pathname.replace(/index\.html$/, '') + '?invite=' + token;
@@ -4626,7 +4665,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '94';
+  var APP_VERSION = '95';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4905,6 +4944,7 @@
         S.infoCasa = !S.infoCasa;
         renderCasa();
         break;
+      case 'pwd-keep': keepPassword(); break;
       case 'invite-copy': copyText(S.inviteLink || '', 'Enlace copiado'); break;
       case 'invite-code-copy': copyText(S.household.invite_code, 'Código copiado'); break;
       case 'invite-share':
@@ -5066,6 +5106,7 @@
       case 'create-form': createHousehold(f); break;
       case 'join-form': joinHousehold(f); break;
       case 'invite-form': createInvite(f); break;
+      case 'pwd-form': savePassword(f); break;
       case 'expense-form': saveExpense(f); break;
       case 'settlement-form': saveSettlement(f); break;
       case 'debt-form': saveDebt(f); break;
