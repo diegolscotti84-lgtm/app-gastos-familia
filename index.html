@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=96">
+  <link rel="stylesheet" href="styles.css?v=97">
 </head>
 <body>
 
@@ -164,8 +164,8 @@
           <button type="submit" class="btn primary block">Guardar familia</button>
         </form>
 
-        <div id="invite-box" class="card">
-          <h2>Invitar a tu pareja</h2>
+        <details id="invite-box" class="card fold">
+          <summary>Invitar a tu pareja</summary>
           <p id="invite-full" class="muted hidden"></p>
           <form id="invite-form" class="form compact">
             <label class="inline">Su correo<input id="invite-email" type="email" autocomplete="off" placeholder="correo@ejemplo.com" required></label>
@@ -181,14 +181,16 @@
           </div>
           <p class="muted">O, si lo prefieres, que se registre y escriba este código en "Unirme con código":
             <b class="code" id="invite-code"></b> <button type="button" class="btn mini" data-action="invite-code-copy">Copiar</button></p>
-        </div>
+        </details>
 
-        <form id="agenda-lines-form" class="card form">
-          <h2>Agenda: líneas de cada uno</h2>
+        <details class="card fold">
+          <summary>Agenda: líneas de cada uno</summary>
+          <form id="agenda-lines-form" class="form">
           <div id="agenda-lines-inputs"></div>
           <p class="muted">Añade una línea para apuntar exámenes, festivos u otras cosas de cada uno. Si quitas una línea, lo escrito en ella no se borra: vuelve a salir si la añades otra vez.</p>
           <button type="submit" class="btn primary block">Guardar líneas</button>
-        </form>
+          </form>
+        </details>
 
         <details class="card fold">
           <summary>Lectura de tickets</summary>
@@ -302,8 +304,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=96"></script>
-  <script src="lib.js?v=96"></script>
-  <script src="app.js?v=96"></script>
+  <script src="config.js?v=97"></script>
+  <script src="lib.js?v=97"></script>
+  <script src="app.js?v=97"></script>
 </body>
 </html>
