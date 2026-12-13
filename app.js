@@ -2187,7 +2187,7 @@
       var gr = gsorted.map(function (e) {
         return sheetCell(expenseBlockTitle(expenseBlock(e))) + sheetCell(expenseCat(e)) + sheetCell(fmtDate(e.expense_date)) + sheetCell(e.description) +
           sheetCell(childName(e.child_id)) + sheetCell(GF.formatCents(e.amount_cents), 'num') +
-          sheetCell(memberName(e.paid_by)) + sheetCell(splitText(e));
+          sheetCell(e.paid_by ? memberName(e.paid_by) : 'Cuenta común') + sheetCell(splitText(e));
       });
       return { title: 'Gastos por bloque y categoría (filtros actuales)', head: gh, rows: gr };
     }
@@ -2766,7 +2766,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '26';
+  var APP_VERSION = '27';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
