@@ -1121,16 +1121,42 @@
       '</div>' +
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
       '</div>';
-    if (!rows.length) html += '<p class="empty">No hay movimientos en la cuenta común este mes.</p>';
-    var run = 0;
-    rows.forEach(function (r) {
-      run += r.cents;
-      html += '<div class="bal-row ' + r.type + '"><div class="bal-main"><div class="item-title">' + esc(r.text) + '</div>' +
-        '<div class="item-sub">' + fmtDate(r.date) + ' · ' + esc(r.sub) + '</div></div>' +
-        '<div class="bal-amt">' + (r.cents >= 0 ? '+' : '−') + GF.formatCents(Math.abs(r.cents)) +
-        '<div class="bal-run">' + GF.formatCents(run) + '</div></div></div>';
-    });
+    html += '<button type="button" class="btn block' + (S.balanceDetail ? '' : ' primary') + '" data-action="balance-detail">' +
+      (S.balanceDetail ? '▾ Ocultar detalle' : '▸ Detalle') + '</button>';
+    if (S.balanceDetail) {
+      if (!rows.length) html += '<p class="empty">No hay movimientos en la cuenta común este mes.</p>';
+      else {
+        var run = 0, pts = [0];
+        var trs = rows.map(function (r) {
+          run += r.cents;
+          pts.push(run);
+          return '<tr class="' + r.type + '"><td>' + esc(r.date.slice(8, 10) + '/' + r.date.slice(5, 7)) + '</td>' +
+            '<td><div class="bal-c">' + esc(r.text) + '</div><div class="bal-s">' + esc(r.sub) + '</div></td>' +
+            '<td class="num bal-a">' + (r.cents >= 0 ? '+' : '−') + GF.formatCents(Math.abs(r.cents)) + '</td>' +
+            '<td class="num bal-r' + (run < 0 ? ' neg' : '') + '">' + GF.formatCents(run) + '</td></tr>';
+        }).join('');
+        html += '<div class="card bal-detail"><h3>Evolución del saldo</h3>' + balanceChartSvg(pts) +
+          '<table class="table bal-table"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Importe</th><th class="num">Saldo</th></tr></thead>' +
+          '<tbody>' + trs + '</tbody></table></div>';
+      }
+    }
     el.innerHTML = html;
+  }
+
+  // Línea del saldo acumulado movimiento a movimiento (SVG sencillo, sin librerías).
+  function balanceChartSvg(pts) {
+    var W = 320, H = 110, P = 8;
+    var min = Math.min.apply(null, pts.concat([0])), max = Math.max.apply(null, pts.concat([0]));
+    if (max === min) max = min + 1;
+    var x = function (i) { return P + (W - 2 * P) * (pts.length < 2 ? 0 : i / (pts.length - 1)); };
+    var y = function (v) { return P + (H - 2 * P) * (1 - (v - min) / (max - min)); };
+    var d = pts.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); }).join(' ');
+    var last = pts[pts.length - 1];
+    return '<svg class="bal-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Evolución del saldo">' +
+      '<line x1="' + P + '" x2="' + (W - P) + '" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '" class="bal-zero"/>' +
+      '<path d="' + d + ' L' + x(pts.length - 1).toFixed(1) + ' ' + y(0).toFixed(1) + ' L' + x(0).toFixed(1) + ' ' + y(0).toFixed(1) + ' Z" class="bal-area"/>' +
+      '<path d="' + d + '" class="bal-line' + (last < 0 ? ' neg' : '') + '"/>' +
+      '</svg>';
   }
 
   function renderCuenta() {
@@ -4134,7 +4160,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '75';
+  var APP_VERSION = '76';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4407,6 +4433,10 @@
       case 'toggle-info-casa':
         S.infoCasa = !S.infoCasa;
         renderCasa();
+        break;
+      case 'balance-detail':
+        S.balanceDetail = !S.balanceDetail;
+        renderBalance();
         break;
       case 'toggle-transfer':
         S.transferOpen = !S.transferOpen;

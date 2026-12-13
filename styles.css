@@ -664,3 +664,20 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .bal-amt { text-align: right; font-weight: 700; white-space: nowrap; font-size: 0.9rem; }
 .bal-row.in .bal-amt { color: var(--paid-line); }
 .bal-run { font-size: 10.5px; font-weight: 400; color: var(--muted); }
+
+/* Versión 76: Balance > Detalle, extracto de la cuenta común con la evolución del saldo */
+.bal-detail { margin-top: 8px; }
+.bal-detail h3 { margin-top: 0; }
+.bal-chart { display: block; width: 100%; height: 110px; margin-bottom: 8px; }
+.bal-zero { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+.bal-area { fill: var(--accent); opacity: .12; }
+.bal-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.bal-line.neg { stroke: var(--danger); }
+.bal-table { font-size: 12px; background: transparent; }
+.bal-table th, .bal-table td { padding: 5px 4px; vertical-align: top; }
+.bal-c { font-weight: 600; overflow-wrap: anywhere; }
+.bal-s { font-size: 10.5px; color: var(--muted); }
+.bal-table tr.in .bal-a { color: var(--paid-line); }
+.bal-table tr.fijo .bal-a, .bal-table tr.extra .bal-a { color: var(--ink); }
+.bal-r { font-weight: 700; }
+.bal-r.neg { color: var(--danger); }
