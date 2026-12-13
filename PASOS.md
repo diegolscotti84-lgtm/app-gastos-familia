@@ -27,6 +27,8 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 14 | `supabase/14_categoria_compra.sql` | **Pendiente** (confirmar si ya se ejecutó) |
 | 15 | `supabase/15_deudas_historial.sql` | **Pendiente** (diferencias entre vosotros) |
 | 16 | `supabase/16_perdon_deudas.sql` | **Pendiente** (perdón de deuda, ejecutar después del 15) |
+| 17 a 21 | `supabase/17_...` a `supabase/21_...` | Ajustes de deudas (en orden) |
+| 23 | `supabase/23_seguridad_rls.sql` | **Pendiente** (seguridad: cierra la base de datos; ejecutar después del 22; al final debe salir una tabla vacía) |
 
 Si sale un error, copia el texto y envíamelo.
 
@@ -35,6 +37,9 @@ Si sale un error, copia el texto y envíamelo.
 1. En Supabase, menú izquierdo: **Authentication**, luego **URL Configuration**.
 2. En **Site URL** escribe: `https://diegolscotti84-lgtm.github.io/app-gastos-familia/`
 3. En **Redirect URLs** añade esa misma dirección, y pulsa **Save**.
+4. **Seguridad (cuando las dos cuentas ya existan):** **Authentication**, luego **Sign In / Providers**: desactiva **Allow new users to sign up** y pulsa **Save**. Así nadie más puede crearse una cuenta. Si un día necesitas otra cuenta, lo vuelves a activar un momento.
+5. En **Authentication**, **Attack Protection** (o **Passwords**): activa **Leaked password protection** si tu plan lo permite y usa contraseñas de al menos 10 caracteres.
+6. Abre **Advisors**, luego **Security Advisor**, y pulsa **Rerun**: no debe salir ningún aviso rojo.
 
 ## 3. Configurar Google Cloud (una vez, y otra vez si cambia el permiso)
 
