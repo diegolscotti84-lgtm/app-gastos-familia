@@ -1270,6 +1270,186 @@
     return html;
   }
 
+  // ---------- Importar gastos extra desde el PDF de movimientos del Santander ----------
+  var PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+  var PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = PDFJS_URL;
+      sc.onload = function () {
+        if (!window.pdfjsLib) { reject(new Error('No se pudo cargar el lector de PDF')); return; }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+        resolve(window.pdfjsLib);
+      };
+      sc.onerror = function () { reject(new Error('Sin conexión para leer el PDF')); };
+      document.head.appendChild(sc);
+    });
+  }
+
+  // Texto del PDF en líneas (agrupa los trozos por su altura en la página).
+  function pdfLines(file) {
+    return loadPdfJs().then(function (pdfjs) {
+      return file.arrayBuffer().then(function (buf) { return pdfjs.getDocument({ data: buf }).promise; });
+    }).then(function (pdf) {
+      var pages = [];
+      for (var n = 1; n <= pdf.numPages; n++) pages.push(n);
+      return Promise.all(pages.map(function (n) {
+        return pdf.getPage(n).then(function (pg) { return pg.getTextContent(); }).then(function (tc) {
+          var rows = [];
+          tc.items.forEach(function (it) {
+            if (!it.str || !it.str.trim()) return;
+            var y = it.transform[5], x = it.transform[4];
+            var row = null;
+            for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].y - y) < 3) { row = rows[i]; break; }
+            if (!row) { row = { y: y, parts: [] }; rows.push(row); }
+            row.parts.push({ x: x, s: it.str.trim() });
+          });
+          rows.sort(function (a, b) { return b.y - a.y; });
+          return rows.map(function (r) {
+            return r.parts.sort(function (a, b) { return a.x - b.x; }).map(function (p) { return p.s; }).join(' ');
+          });
+        });
+      })).then(function (all) { return [].concat.apply([], all); });
+    });
+  }
+
+  // Convierte líneas del extracto en movimientos {date, concept, cents}. Formato habitual del Santander:
+  // "02/12/2026 02/12/2026 COMPRA TARJETA ... MERCADONA -45,30 EUR 1.234,56 EUR" (fecha operación, fecha valor, concepto, importe, saldo).
+  function parseBankLines(lines) {
+    var out = [], last = null;
+    var dateRe = /(\d{2})[\/\-.](\d{2})[\/\-.](\d{2,4})/g;
+    var amtRe = /[-−]?\s?\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)/g;
+    lines.forEach(function (line) {
+      var dates = line.match(dateRe) || [];
+      var amts = line.match(amtRe) || [];
+      if (!dates.length || !amts.length || line.search(dateRe) > 3) {
+        // Línea de continuación del concepto (sin fecha al principio ni importe).
+        if (last && !dates.length && !amts.length && line.length < 80 && !/saldo|p[áa]gina|fecha|concepto|importe/i.test(line)) last.concept += ' ' + line.trim();
+        return;
+      }
+      var m = /(\d{2})[\/\-.](\d{2})[\/\-.](\d{2,4})/.exec(dates[0]);
+      var yy = m[3].length === 2 ? '20' + m[3] : m[3];
+      var date = yy + '-' + m[2] + '-' + m[1];
+      // Con dos importes, el último es el saldo y el anterior el movimiento.
+      var amtTxt = amts.length >= 2 ? amts[amts.length - 2] : amts[0];
+      var neg = /[-−]/.test(amtTxt);
+      var cents = GF.parseEuros(amtTxt.replace(/[-−\s]/g, '').replace(/\./g, ''));
+      if (cents === null) return;
+      var concept = line;
+      dates.forEach(function (d) { concept = concept.replace(d, ''); });
+      amts.forEach(function (a) { concept = concept.replace(a, ''); });
+      concept = concept.replace(/\bEUR\b|€/g, '').replace(/\s+/g, ' ').trim();
+      last = { date: date, concept: concept || 'Movimiento', cents: neg ? -cents : cents };
+      out.push(last);
+    });
+    return out;
+  }
+
+  function normText(t) {
+    return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  // Marca duplicados: mismo día e importe que un gasto ya guardado (o un pago de gasto fijo) = posible duplicado.
+  function importStatus(r) {
+    var same = S.movements.filter(function (x) { return x.kind === 'salida' && x.movement_date === r.date && x.amount_cents === r.amount; });
+    if (same.some(function (x) { return normText(x.description) === normText(r.concept); })) return { dup: 'Ya importado', checked: false };
+    if (same.length) return { dup: 'Posible duplicado: ' + same[0].description, checked: false };
+    var hp = S.housePayments.filter(function (p) { return p.paid_on === r.date && p.amount_cents === r.amount; })[0];
+    if (hp) {
+      var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
+      return { dup: 'Ya pagado como gasto fijo' + (it ? ': ' + it.name : ''), checked: false };
+    }
+    return { dup: '', checked: true };
+  }
+
+  function importHtml(month) {
+    var im = S.importBank;
+    if (!im) return '';
+    if (im.step === 'pick') {
+      return '<form id="import-form" class="card form compact">' +
+        '<h2>Importar movimientos del Santander</h2>' +
+        '<p class="muted">Descarga en la web o app del Santander los movimientos de la cuenta común en PDF y elígelo aquí. Solo se importan los cargos (gastos), como gastos extra pagados por la cuenta común, con categoría y reparto "A determinar". Antes de guardar verás la lista para revisarla.</p>' +
+        '<label>Desde<input name="ifrom" type="date" required value="' + esc(im.from || cycleStart(month)) + '"></label>' +
+        '<label>Hasta<input name="ito" type="date" required value="' + esc(im.to || cycleEnd(month)) + '"></label>' +
+        '<label>PDF del banco<input name="ifile" type="file" accept="application/pdf,.pdf" required></label>' +
+        '<div class="item-actions"><button type="submit" class="btn primary">Leer PDF</button>' +
+        '<button type="button" class="btn" data-action="import-cancel">Cancelar</button></div></form>';
+    }
+    if (im.step === 'loading') return '<div class="card"><p>Leyendo el PDF…</p></div>';
+    var rows = im.rows || [];
+    var sel = rows.filter(function (r) { return r.checked; }).length;
+    var html = '<div class="card import-box"><h2>Revisa antes de importar</h2>' +
+      '<p class="muted">Del ' + fmtDate(im.from) + ' al ' + fmtDate(im.to) + ': ' + rows.length + ' cargos encontrados' +
+      (im.skipped ? ' (' + im.skipped + ' fuera de fechas o ingresos, no se importan)' : '') +
+      '. Los marcados en naranja ya parecen estar en la app y vienen sin marcar.</p>';
+    if (!rows.length) html += '<p class="empty">No he encontrado cargos en esas fechas. Si el PDF sí los tiene, envíame una captura del extracto para ajustar el lector.</p>';
+    rows.forEach(function (r, i) {
+      html += '<label class="imp-row' + (r.dup ? ' dup' : '') + '"><input type="checkbox" data-imp="' + i + '"' + (r.checked ? ' checked' : '') + '>' +
+        '<span class="imp-main"><span class="imp-c">' + esc(r.concept) + '</span>' +
+        '<span class="imp-s">' + fmtDate(r.date) + (r.dup ? ' · ' + esc(r.dup) : '') + '</span></span>' +
+        '<span class="imp-a">−' + GF.formatCents(r.amount) + '</span></label>';
+    });
+    html += '<div class="item-actions">' +
+      (rows.length ? '<button type="button" class="btn primary" data-action="import-save"' + (sel ? '' : ' disabled') + '>Importar ' + sel + '</button>' : '') +
+      '<button type="button" class="btn" data-action="import-cancel">Cancelar</button></div></div>';
+    return html;
+  }
+
+  function readImportPdf(form) {
+    var file = form.elements.ifile.files && form.elements.ifile.files[0];
+    var from = form.elements.ifrom.value, to = form.elements.ito.value;
+    if (!file) { toast('Elige el PDF del banco', true); return; }
+    if (!from || !to || from > to) { toast('Revisa las fechas', true); return; }
+    S.importBank = { step: 'loading', from: from, to: to };
+    renderTab();
+    pdfLines(file).then(function (lines) {
+      var all = parseBankLines(lines);
+      var rows = [], skipped = 0;
+      all.forEach(function (m) {
+        if (m.cents >= 0 || m.date < from || m.date > to) { skipped++; return; }
+        var r = { date: m.date, concept: m.concept.slice(0, 120), amount: -m.cents };
+        var st = importStatus(r);
+        r.dup = st.dup; r.checked = st.checked;
+        rows.push(r);
+      });
+      rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+      S.importBank = { step: 'review', from: from, to: to, rows: rows, skipped: skipped };
+      renderTab();
+    }).catch(function (e) {
+      S.importBank = { step: 'pick', from: from, to: to };
+      renderTab();
+      toast('No se pudo leer el PDF: ' + errMsg(e), true);
+    });
+  }
+
+  function saveImport() {
+    var im = S.importBank;
+    var rows = (im && im.rows || []).filter(function (r) { return r.checked; });
+    if (!rows.length) return;
+    var tbdOk = S.movements.some(function (x) { return 'split_tbd' in x; });
+    var payload = rows.map(function (r) {
+      var p = {
+        household_id: S.householdId, kind: 'salida', amount_cents: r.amount, movement_date: r.date,
+        member_id: null, description: r.concept, category: 'A determinar',
+        split_pct: 50, split_member: null, created_by: meId()
+      };
+      if (tbdOk) p.split_tbd = true;
+      return p;
+    });
+    toast('Importando ' + rows.length + ' gastos…');
+    sb.from('account_movements').insert(payload).then(function (r) {
+      if (r.error) throw r.error;
+      S.importBank = null;
+      toast(rows.length + ' gastos importados como "A determinar"');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('gastos');
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
   // Gastos Extra: mismo selector de mes que Gastos Fijos y Balance; bloque Casa y niños y gastos extra del mes.
   function renderCuenta() {
     var el = $('cuenta-content');
@@ -1277,7 +1457,9 @@
     var month = viewMonth();
     S.filterMonth = month;
     S.filterChild = '';
-    var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month);
+    var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month) +
+      '<button type="button" class="btn block import-btn" data-action="import-open">⇩ Importar del banco (PDF Santander)</button>' +
+      importHtml(month);
     if (S.movementKind === 'salida') html += movementFormHtml('salida');
     S.movements.filter(function (x) { return x.kind === 'salida' && movementMonth(x) === month; })
       .forEach(function (x) { html += movementRowHtml(x); });
@@ -4235,7 +4417,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '82';
+  var APP_VERSION = '83';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4513,6 +4695,15 @@
         S.infoCasa = !S.infoCasa;
         renderCasa();
         break;
+      case 'import-open':
+        S.importBank = S.importBank ? null : { step: 'pick' };
+        renderTab();
+        break;
+      case 'import-cancel':
+        S.importBank = null;
+        renderTab();
+        break;
+      case 'import-save': saveImport(); break;
       case 'balance-detail':
         S.balanceDetail = !S.balanceDetail;
         renderBalance();
@@ -4656,6 +4847,7 @@
       case 'household-form': saveHousehold(f); break;
       case 'agenda-lines-form': saveAgendaLines(f); break;
       case 'opening-form': saveOpening(f); break;
+      case 'import-form': readImportPdf(f); break;
       case 'children-form': saveChildren(f); break;
       case 'agenda-row-form': saveAgendaRow(f); break;
       case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), readDayPicker(f, 'c'), f); break;
@@ -4668,6 +4860,14 @@
   }
 
   function onChange(ev) {
+    if (ev.target.getAttribute && ev.target.getAttribute('data-imp') !== null && S.importBank && S.importBank.rows) {
+      var ir = S.importBank.rows[parseInt(ev.target.getAttribute('data-imp'), 10)];
+      if (ir) ir.checked = ev.target.checked;
+      var sel = S.importBank.rows.filter(function (r) { return r.checked; }).length;
+      var b = document.querySelector('[data-action="import-save"]');
+      if (b) { b.textContent = 'Importar ' + sel; b.disabled = !sel; }
+      return;
+    }
     if (ev.target.getAttribute && ev.target.getAttribute('data-paywhen')) {
       savePayWhen(ev.target.getAttribute('data-paywhen'), ev.target.value);
       return;
