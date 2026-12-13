@@ -2768,7 +2768,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '28';
+  var APP_VERSION = '29';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2809,6 +2809,20 @@
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.
   // Compara con version.json para avisar si hay una versión nueva.
   // No toca la sesión de Supabase (localStorage) ni las cookies, ni los datos (están en Supabase).
+  // Recargar datos: trae de Supabase los cambios de la otra persona (no toca la versión ni la caché).
+  function reloadData() {
+    var btn = document.querySelector('.reload-btn');
+    if (btn) btn.classList.add('spinning');
+    loadAll().then(function () {
+      renderAll();
+      toast('Datos actualizados');
+    }).catch(function (e) {
+      toast('No se pudieron recargar los datos: ' + errMsg(e), true);
+    }).then(function () {
+      if (btn) btn.classList.remove('spinning');
+    });
+  }
+
   // Actualizar: compara con version.json, borra SW y cachés, refresca los archivos de la app y recarga la versión publicada.
   function withTimeout(p, ms) {
     return Promise.race([p, new Promise(function (res) { setTimeout(function () { res(null); }, ms); })]);
@@ -2830,7 +2844,7 @@
   }
 
   function refreshApp() {
-    var btn = document.querySelector('.refresh-fab');
+    var btn = document.querySelector('.refresh-btn');
     if (btn) btn.classList.add('spinning');
     toast('Comprobando la última versión…');
     var local = APP_VERSION;
@@ -3017,6 +3031,7 @@
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;
       case 'refresh-app': refreshApp(); break;
+      case 'reload-data': reloadData(); break;
       case 'check-gemini': checkGemini(); break;
       case 'close-welcome': $('welcome').classList.add('hidden'); break;
       case 'welcome-go':

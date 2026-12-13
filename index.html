@@ -82,6 +82,7 @@
   <div id="view-main" class="view hidden">
     <header class="topbar">
       <h1 id="household-title">GGC - Gestión de Gastos Compartidos</h1>
+      <button type="button" class="btn small reload-btn" data-action="reload-data" title="Recargar datos" aria-label="Recargar datos"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button>
     </header>
 
     <div id="filter-bar" class="filters">
@@ -190,11 +191,11 @@
         </div>
 
         <div class="card">
-          <button type="button" class="btn block" data-action="refresh-app">Actualizar la app</button>
+          <button type="button" class="btn block" data-action="refresh-app">Actualizar a la última versión de la app</button>
           <p id="update-status" class="muted"></p>
           <p class="muted center">Descarga la última versión. Tus datos y tu sesión se mantienen.</p>
           <button type="button" class="btn danger block" data-action="logout">Cerrar sesión</button>
-          <p class="muted center">Gastos Familia · versión <span id="app-version">28</span></p>
+          <p class="muted center">Gastos Familia · versión <span id="app-version">29</span></p>
         </div>
       </section>
 
@@ -230,8 +231,7 @@
       </section>
     </main>
 
-    <div class="fab-row"><button type="button" class="btn refresh-fab" data-action="refresh-app" title="Actualizar la app" aria-label="Actualizar la app"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button>
-      <button type="button" id="sheet-open" class="btn sheet-open" data-action="sheet-open">Ver como tabla</button></div>
+    <div class="fab-row"><button type="button" id="sheet-open" class="btn sheet-open" data-action="sheet-open">Ver como tabla</button></div>
     <nav class="bottom-nav">
       <button type="button" data-tab="casa" class="active">Casa</button>
       <button type="button" data-tab="gastos">Gastos</button>
