@@ -38,6 +38,7 @@
     geminiModels: null,
     debtLedger: [],
     transferOpen: false,
+    infoCasa: false,
     debtForgiveness: [],
     transferPicks: [],
     ticketTargetId: null,
@@ -1812,7 +1813,8 @@
     });
     var html = '<div class="card">' + monthNavHtml(month) + '<h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
-      '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' +
+      '<button type="button" class="info-btn" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' +
+      (S.infoCasa ? '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' : '') +
       '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
       '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
       '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
@@ -2775,7 +2777,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '34';
+  var APP_VERSION = '35';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3032,6 +3034,10 @@
       case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
+      case 'toggle-info-casa':
+        S.infoCasa = !S.infoCasa;
+        renderCasa();
+        break;
       case 'toggle-transfer':
         S.transferOpen = !S.transferOpen;
         renderGastos();

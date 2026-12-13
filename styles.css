@@ -440,3 +440,5 @@ body.top-hidden #view-main { padding-top: 0; }
 .photo-row .btn { flex: 1 1 0; margin: 0 0 8px; }
 
 .list-row .btn { min-width: 40px; }
+
+.info-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-height: 0; padding: 0; margin: 0 0 4px; border-radius: 50%; border: 1px solid var(--accent); background: var(--card); color: var(--accent); font: 700 13px/1 Georgia, serif; cursor: pointer; }
