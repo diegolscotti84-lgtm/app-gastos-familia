@@ -622,3 +622,13 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 
 /* Versión 68: Ajustes > Agenda, número de líneas por persona */
 .form label.inline select { flex: 0 0 auto; width: 72px; margin-top: 0; margin-left: auto; }
+
+/* Versión 69: agenda, nombre de la línea arriba y lápiz + ojo siempre en la segunda línea; líneas ocultables */
+.wk th.wk-lab { vertical-align: top; }
+.wk-lab-txt { display: block; overflow-wrap: anywhere; }
+.wk-lab-tools { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.wk-eye { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 18px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.wk-eye svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wk-hidden-row th.wk-lab { display: table-cell; width: auto; padding: 2px 6px; font-size: 11px; opacity: .7; }
+.wk-hidden-row th.wk-lab .wk-lab-txt { display: inline; }
+.wk-hidden-row .wk-eye { vertical-align: middle; margin-left: 6px; }

@@ -1690,6 +1690,21 @@
     return key === 'extras' ? 2 : 3;
   }
 
+  // Líneas ocultas en este móvil (p. ej. Exámenes en una semana sin exámenes).
+  var EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  function agendaHiddenList() {
+    try { return JSON.parse(localStorage.getItem('gf_agenda_hidden') || '[]'); } catch (e) { return []; }
+  }
+  function agendaRowHidden(rk) { return agendaHiddenList().indexOf(rk) >= 0; }
+  function toggleAgendaRow(rk) {
+    var list = agendaHiddenList();
+    var i = list.indexOf(rk);
+    if (i >= 0) list.splice(i, 1); else list.push(rk);
+    try { localStorage.setItem('gf_agenda_hidden', JSON.stringify(list)); } catch (e) { toast('No se pudo guardar en este móvil', true); return; }
+    renderAgenda();
+  }
+
   function agendaBlocks() {
     var out = S.children.map(function (c, i) {
       return { key: c.id, name: c.name, cls: 'wk-c' + ((i % 3) + 1), lines: agendaLines(c.id) };
@@ -1823,9 +1838,20 @@
         var rk = b.key + '|' + line;
         var lab = (line === 1 || (row && row.label)) ? b.name + (row && row.label ? ' (' + row.label + ')' : '') : '';
         if (b.key === 'extras') lab = row && row.label ? row.label : (line === 1 ? 'Extras' : '');
+        var hiddenRow = agendaRowHidden(rk);
+        if (hiddenRow && kids) continue;
+        if (hiddenRow) {
+          // Línea oculta: una franja fina con su nombre y el ojo para volver a mostrarla.
+          html += '<tr class="' + b.cls + ' wk-hidden-row' + (line === 1 && b.key !== 'extras' ? ' wk-first' : '') + '">' +
+            '<th class="wk-lab" colspan="8"><span class="wk-lab-txt">' + esc(lab || (b.name + ' · línea ' + line)) + '</span>' +
+            '<button type="button" class="wk-eye" data-action="agenda-row-toggle" data-row="' + esc(rk) + '" aria-label="Mostrar línea" title="Mostrar línea">' + EYE_OFF + '</button></th></tr>';
+          continue;
+        }
         html += '<tr class="' + b.cls + (line === 1 && b.key !== 'extras' ? ' wk-first' : '') + '">' +
-          '<th class="wk-lab"' + (kids ? '' : ' data-action="agenda-row" data-row="' + esc(rk) + '"') + '>' + esc(lab) +
-          (kids ? '' : ' <span class="wk-pen">✎</span>') + '</th>';
+          '<th class="wk-lab"' + (kids ? '' : ' data-action="agenda-row" data-row="' + esc(rk) + '"') + '>' +
+          '<span class="wk-lab-txt">' + (lab ? esc(lab) : '&nbsp;') + '</span>' +
+          (kids ? '' : '<span class="wk-lab-tools"><span class="wk-pen">✎</span>' +
+            '<button type="button" class="wk-eye" data-action="agenda-row-toggle" data-row="' + esc(rk) + '" aria-label="Ocultar línea" title="Ocultar línea">' + EYE + '</button></span>') + '</th>';
         days.forEach(function (d) {
           var ct = cellText(b, row, d);
           var pt = parseDayText(ct.text);
@@ -4032,7 +4058,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '68';
+  var APP_VERSION = '69';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4343,6 +4369,7 @@
         renderAgenda();
         scrollToForm('agenda-cell-form');
         break;
+      case 'agenda-row-toggle': toggleAgendaRow(el.getAttribute('data-row')); break;
       case 'agenda-row':
         S.agendaEdit = { type: 'row', row: el.getAttribute('data-row') };
         renderAgenda();
