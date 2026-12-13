@@ -435,3 +435,6 @@ body.top-hidden #view-main { padding-top: 0; }
 .topbar .reload-btn { width: 30px; height: 30px; min-height: 0; padding: 0; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; line-height: 0; background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 50%; }
 .topbar .reload-btn svg { display: block; }
 .topbar .reload-btn.spinning svg { animation: gf-spin 0.8s linear infinite; }
+
+.photo-row { display: flex; gap: 8px; }
+.photo-row .btn { flex: 1 1 0; margin: 0 0 8px; }

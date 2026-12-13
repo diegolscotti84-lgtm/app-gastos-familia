@@ -1395,8 +1395,8 @@
       '</div></div></div>';
     html += '<div class="item-actions"><button type="button" class="btn primary" data-action="add-ticket" data-id="' +
       esc(it.id) + '">' + (S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto') + '</button>' +
-      '<button type="button" class="btn" data-action="scan-ticket" data-id="' + esc(it.id) + '">Hacer foto del ticket</button>' +
-      '<button type="button" class="btn" data-action="scan-ticket-gallery" data-id="' + esc(it.id) + '">Elegir de galería</button></div>';
+      '<button type="button" class="btn" data-action="scan-ticket" data-id="' + esc(it.id) + '">Hacer foto</button>' +
+      '<button type="button" class="btn" data-action="scan-ticket-gallery" data-id="' + esc(it.id) + '">Subir foto</button></div>';
     if (S.ticketItemId === it.id) {
       html += '<form id="ticket-form" class="card form compact">' +
         '<input type="hidden" name="tid" value="' + esc(it.id) + '">' +
@@ -1806,8 +1806,8 @@
     var html = '<div class="card">' + monthNavHtml(month) + '<h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
       '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>' +
-      '<button type="button" class="btn primary block" data-action="read-ticket">Hacer foto del ticket</button>' +
-      '<button type="button" class="btn block" data-action="read-ticket-gallery">Elegir foto de la galería</button>' +
+      '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
+      '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
       '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
 
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
@@ -2768,7 +2768,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '30';
+  var APP_VERSION = '31';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
