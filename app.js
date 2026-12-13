@@ -317,6 +317,8 @@
 
   // ---------- renderizado ----------
   function renderAll() {
+    var tv = document.getElementById('top-version');
+    if (tv) tv.textContent = 'v1.' + APP_VERSION;
     applyKidsMode();
     $('household-title').textContent = isKids() ? 'Modo niños' : 'Family Management App';
     if (S.tab === 'form') S.tab = 'gastos';
@@ -4079,7 +4081,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '72';
+  var APP_VERSION = '73';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

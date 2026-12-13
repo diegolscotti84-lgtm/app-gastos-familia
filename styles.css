@@ -640,3 +640,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .wk th.wk-lab .wk-lab-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25em; }
 .wk-lab-tools { height: 1.25em; margin-top: 0; }
 .kids-mode .wk th.wk-lab { cursor: pointer; }
+
+/* Versión 73: número de versión pequeño a la derecha de la cabecera */
+.top-version { flex: 0 0 auto; font-size: 9px; font-weight: 400; opacity: .7; letter-spacing: .2px; }
