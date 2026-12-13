@@ -1159,6 +1159,20 @@
       '</svg>';
   }
 
+  // Bloque "Casa y niños" (antes en Gastos Fijos): resumen del mes, fotos de ticket y Nuevo Gasto.
+  function casaModuleHtml(month) {
+    var paid = 0, pending = 0;
+    houseEntries(month).forEach(function (en) {
+      var pay = housePaymentOf(en.item.id, month);
+      if (pay) paid += pay.amount_cents; else pending += en.amount;
+    });
+    return '<div class="card"><h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
+      '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
+      '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
+      '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
+      '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo Gasto</button></div>';
+  }
+
   function renderCuenta() {
     var el = $('cuenta-content');
     if (!el || !S.household) return;
@@ -1176,7 +1190,7 @@
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
 
-    var html = '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>' +
+    var html = ticketConfirmHtml() + casaModuleHtml(month) + '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>' +
       '<p class="muted">Periodo de gastos: del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) +
       ' <button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></p>' +
       (S.cycleEdit ? cycleFormHtml(month) : '');
@@ -2860,13 +2874,13 @@
     var fromSuper = !!S.ticketTargetId;
     S.ticketTargetId = null;
     S.ticketRead = { status: 'loading', file: file, fromSuper: fromSuper };
-    renderCasa();
+    renderTab();
     imageToBase64(file, function (err, b64) {
-      if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
+      if (err) { S.ticketRead = { status: 'error', message: err.message }; renderTab(); return; }
       (key ? function (done) { askGemini(key, b64, 0, done); } : function (done) { askServer(b64, done); })(function (err, data) {
-        if (err) { S.ticketRead = { status: 'error', message: err.message }; renderCasa(); return; }
+        if (err) { S.ticketRead = { status: 'error', message: err.message }; renderTab(); return; }
         S.ticketRead = { status: 'ok', data: data, file: file, fromSuper: fromSuper };
-        renderCasa();
+        renderTab();
       });
     });
   }
@@ -3014,7 +3028,7 @@
       return loadAll();
     }).then(function () {
       renderAll();
-      setTab('casa');
+      setTab(S.tab);
     }).catch(function (e) { failForm(form, e); });
   }
 
@@ -3083,11 +3097,8 @@
       var pay = housePaymentOf(en.item.id, month);
       if (pay) paid += pay.amount_cents; else pending += en.amount;
     });
-    var html = '<div class="card">' + monthNavHtml(month) + '<h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
-      '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
-      '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
-      '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
-      '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo Gasto</button></div>';
+    // El bloque "Casa y niños" (resumen, fotos de ticket y Nuevo Gasto) está ahora en Gastos Extra.
+    var html = '<div class="card">' + monthNavHtml(month) + '</div>';
 
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
       var list = entries.filter(function (en) { return en.item.group_name === g[0]; });
@@ -3163,7 +3174,7 @@
     if (S.houseEditId) html += houseFormHtml(S.houseEditId);
     // "Lo que transfiero este mes" (antes en Gastos): mismo mes que se está viendo aquí.
     html += transferBlockHtml(month);
-    html = ticketConfirmHtml() + html;
+    if (S.tab === 'casa') html = ticketConfirmHtml() + html;
     $('casa-content').innerHTML = html;
   }
 
@@ -4160,7 +4171,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '76';
+  var APP_VERSION = '77';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4406,7 +4417,7 @@
       case 'view-receipt': viewReceipt(el.getAttribute('data-path')); break;
       case 'close-ticket':
         S.ticketRead = null;
-        renderCasa();
+        renderTab();
         break;
       case 'add-ticket':
         S.ticketItemId = S.ticketItemId === id ? null : id;
@@ -4414,7 +4425,8 @@
         break;
       case 'new-house':
         S.houseEditId = 'new';
-        renderCasa();
+        if (S.tab !== 'casa') setTab('casa'); else renderCasa();
+        scrollToForm('house-item-form');
         break;
       case 'edit-house':
         S.houseEditId = id;
