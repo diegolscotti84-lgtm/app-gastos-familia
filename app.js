@@ -2310,6 +2310,8 @@
   function applyKidsMode() {
     var on = isKids();
     document.body.classList.toggle('kids-mode', on);
+    // En modo niños nunca se ve el resumen de bienvenida (gastos y deudas); solo la ventana del PIN para salir.
+    if (on && !document.getElementById('kids-exit-form')) $('welcome').classList.add('hidden');
     if (on && KIDS_TABS.indexOf(S.tab) < 0) S.tab = 'agenda';
   }
 
@@ -3993,6 +3995,7 @@
   }
 
   function renderWelcome() {
+    if (isKids()) { $('welcome').classList.add('hidden'); return; }
     var month = budgetMonth();
     var entries = houseEntries(month);
     var paidN = 0, pendN = 0, paidC = 0, pendC = 0;
@@ -4058,7 +4061,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '69';
+  var APP_VERSION = '70';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
