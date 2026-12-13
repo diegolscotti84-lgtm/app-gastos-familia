@@ -1829,7 +1829,7 @@
         days.forEach(function (d) {
           var evs = eventsOn(d).filter(function (e) { return e.kind !== 'festivo'; });
           html += '<td class="wk-cell' + (d === today ? ' today' : '') + '">' +
-            evs.map(function (e) { return '<span class="wk-ev">' + esc(eventLabel(e)) + '</span>'; }).join('') + '</td>';
+            '<div class="wk-in">' + evs.map(function (e) { return '<span class="wk-ev">' + esc(eventLabel(e)) + '</span>'; }).join('') + '</div></td>';
         });
         html += '</tr>';
       }
@@ -1839,7 +1839,6 @@
         var lab = (line === 1 || (row && row.label)) ? b.name + (row && row.label ? ' (' + row.label + ')' : '') : '';
         if (b.key === 'extras') lab = row && row.label ? row.label : (line === 1 ? 'Extras' : '');
         var hiddenRow = agendaRowHidden(rk);
-        if (hiddenRow && kids) continue;
         if (hiddenRow) {
           // Línea oculta: una franja fina con su nombre y el ojo para volver a mostrarla.
           html += '<tr class="' + b.cls + ' wk-hidden-row' + (line === 1 && b.key !== 'extras' ? ' wk-first' : '') + '">' +
@@ -1848,10 +1847,10 @@
           continue;
         }
         html += '<tr class="' + b.cls + (line === 1 && b.key !== 'extras' ? ' wk-first' : '') + '">' +
-          '<th class="wk-lab"' + (kids ? '' : ' data-action="agenda-row" data-row="' + esc(rk) + '"') + '>' +
+          '<th class="wk-lab" data-action="agenda-row" data-row="' + esc(rk) + '">' +
           '<span class="wk-lab-txt">' + (lab ? esc(lab) : '&nbsp;') + '</span>' +
-          (kids ? '' : '<span class="wk-lab-tools"><span class="wk-pen">✎</span>' +
-            '<button type="button" class="wk-eye" data-action="agenda-row-toggle" data-row="' + esc(rk) + '" aria-label="Ocultar línea" title="Ocultar línea">' + EYE + '</button></span>') + '</th>';
+          '<span class="wk-lab-tools"><span class="wk-pen">✎</span>' +
+            '<button type="button" class="wk-eye" data-action="agenda-row-toggle" data-row="' + esc(rk) + '" aria-label="Ocultar línea" title="Ocultar línea">' + EYE + '</button></span></th>';
         days.forEach(function (d) {
           var ct = cellText(b, row, d);
           var pt = parseDayText(ct.text);
@@ -1862,7 +1861,7 @@
           html += '<td class="wk-cell' + (d === today ? ' today' : '') + (ct.changed ? ' changed' : '') + (ct.pending ? ' pending' : '') +
             (festivoFor(b.name, d) && b.key !== 'extras' ? ' fest' : '') + (sel ? ' sel' : '') + '"' +
             (kids ? '' : ' data-action="agenda-cell" data-row="' + esc(rk) + '" data-date="' + d + '"') + '>' +
-            shown + '</td>';
+            '<div class="wk-in">' + shown + '</div></td>';
         });
         html += '</tr>';
       }
@@ -4061,7 +4060,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '70';
+  var APP_VERSION = '71';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

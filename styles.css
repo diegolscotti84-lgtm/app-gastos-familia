@@ -632,3 +632,11 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .wk-hidden-row th.wk-lab { display: table-cell; width: auto; padding: 2px 6px; font-size: 11px; opacity: .7; }
 .wk-hidden-row th.wk-lab .wk-lab-txt { display: inline; }
 .wk-hidden-row .wk-eye { vertical-align: middle; margin-left: 6px; }
+
+/* Versión 71: todas las casillas de la agenda con el mismo alto (2 renglones) y lápiz/ojo también en modo niños */
+.wk-in { height: 2.5em; line-height: 1.25em; overflow: hidden; }
+.wk-in .wk-time, .wk-in .wk-note, .wk-in .wk-ev { display: block; line-height: 1.25em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.wk-cell { height: auto; }
+.wk th.wk-lab .wk-lab-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25em; }
+.wk-lab-tools { height: 1.25em; margin-top: 0; }
+.kids-mode .wk th.wk-lab { cursor: pointer; }
