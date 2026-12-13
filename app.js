@@ -1681,6 +1681,65 @@
     return agendaBlocks().filter(function (b) { return b.key === key; })[0] || null;
   }
 
+  // ---------- selector de horas de la agenda (desplegables que se deslizan en el móvil) ----------
+  // Un día se guarda como texto: "8:20 a 14:20 (inglés)", "8 a 17", "17:30" o solo una nota.
+  function parseDayText(text) {
+    var t = String(text || '').trim();
+    var m = /^(\d{1,2})(?:[:.h](\d{2}))?(?:\s*a\s*(\d{1,2})(?:[:.h](\d{2}))?)?\s*(.*)$/.exec(t);
+    if (!t || !m || parseInt(m[1], 10) > 24) return { sh: '', sm: 0, eh: '', em: 0, note: t };
+    return {
+      sh: parseInt(m[1], 10), sm: m[2] ? parseInt(m[2], 10) : 0,
+      eh: m[3] !== undefined ? parseInt(m[3], 10) : '', em: m[4] ? parseInt(m[4], 10) : 0,
+      note: m[5].replace(/^\((.*)\)$/, '$1').trim()
+    };
+  }
+
+  function fmtHM(h, m) { return h + (m ? ':' + pad(m) : ''); }
+
+  function buildDayText(p) {
+    var t = '';
+    if (p.sh !== '') t = fmtHM(p.sh, p.sm) + (p.eh !== '' ? ' a ' + fmtHM(p.eh, p.em) : '');
+    if (p.note) t += t ? ' (' + p.note + ')' : p.note;
+    return t;
+  }
+
+  function hourSelect(name, val) {
+    var h = '<select name="' + name + '" class="tp-h" aria-label="Hora"><option value="">--</option>';
+    for (var i = 0; i <= 24; i++) h += '<option value="' + i + '"' + (val === i ? ' selected' : '') + '>' + pad(i) + '</option>';
+    return h + '</select>';
+  }
+
+  function minuteSelect(name, val) {
+    var list = [];
+    for (var i = 0; i <= 55; i += 5) list.push(i);
+    if (list.indexOf(val) < 0) { list.push(val); list.sort(function (a, b) { return a - b; }); }
+    return '<select name="' + name + '" class="tp-m" aria-label="Minutos">' + list.map(function (m) {
+      return '<option value="' + m + '"' + (val === m ? ' selected' : '') + '>' + pad(m) + '</option>';
+    }).join('') + '</select>';
+  }
+
+  // Bloque de un día: desde (hora:min), hasta (hora:min) y nota.
+  function dayPickerHtml(prefix, label, text) {
+    var p = parseDayText(text);
+    return '<div class="tp-day"><div class="tp-name">' + esc(label) + '</div>' +
+      '<div class="tp-row"><span class="tp-t"><span class="tp-lab">Desde</span>' + hourSelect(prefix + 'sh', p.sh) + ':' + minuteSelect(prefix + 'sm', p.sm) + '</span>' +
+      '<span class="tp-t"><span class="tp-lab">Hasta</span>' + hourSelect(prefix + 'eh', p.eh) + ':' + minuteSelect(prefix + 'em', p.em) + '</span></div>' +
+      '<input name="' + prefix + 'note" maxlength="30" value="' + esc(p.note) + '" placeholder="Nota (opcional): inglés, judo…"></div>';
+  }
+
+  function readDayPicker(form, prefix) {
+    var v = function (n) { return form.elements[prefix + n].value; };
+    return buildDayText({
+      sh: v('sh') === '' ? '' : parseInt(v('sh'), 10), sm: parseInt(v('sm'), 10) || 0,
+      eh: v('eh') === '' ? '' : parseInt(v('eh'), 10), em: parseInt(v('em'), 10) || 0,
+      note: v('note').trim()
+    });
+  }
+
+  function copyDayPicker(form, from, to) {
+    ['sh', 'sm', 'eh', 'em', 'note'].forEach(function (n) { form.elements[to + n].value = form.elements[from + n].value; });
+  }
+
   function agendaEditorHtml() {
     var ed = S.agendaEdit;
     if (!ed) return '';
@@ -1708,8 +1767,7 @@
     if (ed.type === 'row') {
       var sch = (row && row.schedule) || {};
       var inputs = DIAS.map(function (d, i) {
-        return '<label>' + d + '<input name="s' + (i + 1) + '" maxlength="40" value="' + esc(sch[String(i + 1)] || '') +
-          '" placeholder="Ej: 8:20 a 14:20"></label>';
+        return dayPickerHtml('d' + (i + 1), d, sch[String(i + 1)] || '');
       }).join('');
       return '<form id="agenda-row-form" class="card form compact" data-row="' + esc(ed.row) + '">' +
         '<h2>' + esc(name) + ' · línea ' + line + '</h2>' +
@@ -1728,7 +1786,7 @@
       '<h2>' + esc(name) + (row && row.label ? ' (' + esc(row.label) + ')' : '') + ' · ' + DIAS[weekdayOf(ed.date) - 1].toLowerCase() +
       ' ' + fmtDate(ed.date) + '</h2>' +
       '<p class="muted">Habitual de los ' + DIAS[weekdayOf(ed.date) - 1].toLowerCase() + ': ' + (std ? esc(std) : 'nada') + '</p>' +
-      '<label>Solo este día<input name="ctext" maxlength="40" value="' + esc(cur) + '" placeholder="Ej: 8 a 16"></label>' +
+      dayPickerHtml('c', 'Solo este día', cur) +
       '<div class="item-actions"><button type="submit" class="btn primary">Guardar este día</button>' +
       '<button type="button" class="btn" data-action="agenda-cell-clear">Vaciar este día</button>' +
       (cell ? '<button type="button" class="btn" data-action="agenda-cell-reset">Volver al habitual</button>' : '') +
@@ -1801,7 +1859,7 @@
     var parts = form.getAttribute('data-row').split('|');
     var sch = {};
     for (var i = 1; i <= 7; i++) {
-      var v = form.elements['s' + i].value.trim();
+      var v = readDayPicker(form, 'd' + i);
       if (v) sch[String(i)] = v;
     }
     setBusy(form, true);
@@ -3477,7 +3535,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '44';
+  var APP_VERSION = '45';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3797,7 +3855,7 @@
         break;
       case 'agenda-copy-mon':
         var rf = $('agenda-row-form');
-        if (rf) for (var di = 2; di <= 5; di++) rf.elements['s' + di].value = rf.elements.s1.value;
+        if (rf) for (var di = 2; di <= 5; di++) copyDayPicker(rf, 'd1', 'd' + di);
         break;
       case 'agenda-delete-event': deleteAgendaEvent(id); break;
       case 'kids-exit': openKidsExit(); break;
@@ -3847,7 +3905,7 @@
       case 'household-form': saveHousehold(f); break;
       case 'children-form': saveChildren(f); break;
       case 'agenda-row-form': saveAgendaRow(f); break;
-      case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), f.elements.ctext.value.trim(), f); break;
+      case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), readDayPicker(f, 'c'), f); break;
       case 'agenda-event-form': saveAgendaEvent(f); break;
       case 'kids-form': enterKids(f); break;
       case 'cycle-form': saveCycle(f); break;
