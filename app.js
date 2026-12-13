@@ -37,6 +37,7 @@
     welcomeShown: false,
     geminiModels: null,
     debtLedger: [],
+    transferOpen: false,
     debtForgiveness: [],
     transferPicks: [],
     ticketTargetId: null,
@@ -372,14 +373,16 @@
         '<div class="item-sub">Reparto: ' + esc(splitText(e)) + '</div></div>' +
         '<div class="item-amount">' + GF.formatCents(e.amount_cents) + '</div></div>';
     }
-    return '<button type="button" class="item" data-action="edit-expense" data-id="' + esc(e.id) + '">' +
+    // Línea de gasto con lápiz para editarla (como en la lista de compra).
+    return '<div class="item list-row">' +
       '<div class="item-main">' +
       '<div class="item-title">' + esc(e.description) + '</div>' +
       '<div class="item-sub">' + fmtDate(e.expense_date) + ' · ' + esc(e.category) + ' · ' + esc(childName(e.child_id)) + '</div>' +
       '<div class="item-sub">Pagó: ' + esc(memberName(e.paid_by)) + ' · Reparto: ' + esc(splitText(e)) + '</div>' +
       '</div>' +
       '<div class="item-amount">' + GF.formatCents(e.amount_cents) + '</div>' +
-      '</button>';
+      '<button type="button" class="btn" data-action="edit-expense" data-id="' + esc(e.id) + '" aria-label="Editar gasto">✎</button>' +
+      '</div>';
   }
 
   // Bloques de Gastos: 70/30 juntos, 50/50 juntos, 100 % pareja y 100 % yo. Dentro, agrupados por categoría.
@@ -958,7 +961,10 @@
         '<div class="item-sub">Presupuesto ' + GF.formatCents(en.amount) + ' · mi parte ' + GF.formatCents(mine) + '</div>' + adj + '</div>' +
         sel + '</div>';
     });
-    return '<div class="card"><h2>Lo que transfiero este mes</h2>' +
+    var head = '<button type="button" class="btn block" data-action="toggle-transfer">' +
+      (S.transferOpen ? '▾ ' : '▸ ') + 'Lo que transfiero este mes</button>';
+    if (!S.transferOpen) return '<div class="card">' + head + '</div>';
+    return '<div class="card">' + head +
       '<p class="muted">Elige qué parte de cada gasto te toca. La suma es lo que transfieres a la cuenta común.</p>' +
       (rows || '<p class="empty">Este mes no hay gastos de casa.</p>') +
       '<p>Total a transferir: <b>' + GF.formatCents(total) + '</b></p></div>';
@@ -2769,7 +2775,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '33';
+  var APP_VERSION = '34';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3026,6 +3032,10 @@
       case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
+      case 'toggle-transfer':
+        S.transferOpen = !S.transferOpen;
+        renderGastos();
+        break;
       case 'sheet-open': openSheet(); break;
       case 'set-theme': setTheme(el.getAttribute('data-theme')); break;
       case 'sheet-close': $('sheet').classList.add('hidden'); break;
