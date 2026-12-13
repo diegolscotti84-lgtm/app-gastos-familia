@@ -4,7 +4,7 @@ var GF = (function () {
   'use strict';
 
   var CATEGORIES = ['Alimentación', 'Vivienda', 'Suministros', 'Transporte', 'Salud',
-    'Educación', 'Ocio', 'Ropa', 'Hogar', 'Otros'];
+    'Educación', 'Ocio', 'Ropa', 'Hogar', 'Otros', 'A determinar'];
 
   // "12,5" -> 1250 ; "12.50" -> 1250 ; devuelve null si no es válido.
   function parseEuros(text) {

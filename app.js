@@ -122,6 +122,7 @@
 
   function failForm(form, e) {
     setBusy(form, false);
+    if (/split_tbd/.test(errMsg(e))) { toast('Para usar "A determinar" falta ejecutar el SQL 31 en Supabase', true); return; }
     toast(errMsg(e), true);
   }
 
@@ -596,7 +597,30 @@
         out.push([q + '|' + me, q + ' % yo / ' + r + ' % ' + pn, q]);
       }
     });
+    // "A determinar": se guarda como 50 / 50 provisional con split_tbd = true (SQL 31).
+    out.push(['tbd|', 'A determinar', 'tbd']);
     return out;
+  }
+
+  // Valor del selector de reparto para un gasto guardado (tiene en cuenta "A determinar").
+  function splitSelOf(x) {
+    return x && x.split_tbd ? 'tbd|' : splitValueOf(x.split_pct, x.split_member);
+  }
+
+  // Convierte el valor del selector ("70|uid", "50|", "tbd|") en columnas para guardar.
+  function splitPayload(val) {
+    var parts = String(val || '50|').split('|');
+    if (parts[0] === 'tbd') return { split_pct: 50, split_member: null, split_tbd: true };
+    return { split_pct: parseInt(parts[0], 10), split_member: parts[1] || null, split_tbd: false };
+  }
+
+  // split_tbd solo se envía si se eligió "A determinar" o si la columna ya existe (SQL 31).
+  function applySplit(payload, val, rows) {
+    var sp = splitPayload(val);
+    payload.split_pct = sp.split_pct;
+    payload.split_member = sp.split_member;
+    if (sp.split_tbd || (rows || []).some(function (x) { return 'split_tbd' in x; })) payload.split_tbd = sp.split_tbd;
+    return payload;
   }
 
   // Valor canónico de un reparto guardado (siempre relativo a mí, salvo el 100 %).
@@ -609,7 +633,7 @@
 
   function splitOptionsHtml(withHundred, selected) {
     var list = splitChoices(withHundred);
-    if (selected && !list.some(function (o) { return o[0] === selected; })) {
+    if (selected && selected !== 'tbd|' && !list.some(function (o) { return o[0] === selected; })) {
       var mine = parseInt(selected.split('|')[0], 10);
       list.push([selected, mine + ' % yo / ' + (100 - mine) + ' %', mine]);
     }
@@ -1100,7 +1124,7 @@
           ? 'Ingreso de ' + esc(memberName(x.member_id)) +
             (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
           : 'Salida pagada por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
-            (x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
+            (x.split_tbd ? 'reparto a determinar' : x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
               ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
               : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja'));
         html += '<div class="item"><div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
@@ -1335,7 +1359,7 @@
   function movementFormHtml(kind, x) {
     var isSalida = kind === 'salida';
     var me = meId();
-    var splitOpts = splitOptionsHtml(false, x && isSalida ? splitValueOf(x.split_pct, x.split_member) : '50|');
+    var splitOpts = splitOptionsHtml(false, x && isSalida ? splitSelOf(x) : '50|');
     var curBudget = x ? movementMonth(x) : budgetMonth();
     var cats = GF.CATEGORIES.slice();
     if (x && x.category && cats.indexOf(x.category) < 0) cats.push(x.category);
@@ -1389,9 +1413,7 @@
     }
     if (kind === 'salida') {
       payload.category = form.elements.mcategory.value;
-      var parts = form.elements.msplit.value.split('|');
-      payload.split_pct = parseInt(parts[0], 10);
-      payload.split_member = parts[1] || null;
+      applySplit(payload, form.elements.msplit.value, S.movements);
     }
     setBusy(form, true);
     var req = editId
@@ -2367,6 +2389,7 @@
   }
 
   function splitLabel(item) {
+    if (item.split_tbd) return 'Reparto a determinar';
     if (item.split_pct === 50) return '50 / 50';
     if (item.split_pct === 100) return '100 % ' + memberName(item.split_member);
     var other = 100 - item.split_pct;
@@ -2893,6 +2916,7 @@
       house_item_id: supermarket ? item.id : null,
       created_by: meId()
     };
+    if (!supermarket && parts[0] === 'tbd') applySplit(payload, 'tbd|', S.movements);
     var file = S.ticketRead && S.ticketRead.file;
     setBusy(form, true);
     sb.from('account_movements').insert(payload).select('id').single().then(function (r) {
@@ -2984,7 +3008,7 @@
       '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
       '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
       '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
-      '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo gasto de casa o niños</button></div>';
+      '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo Gasto</button></div>';
 
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
       var list = entries.filter(function (en) { return en.item.group_name === g[0]; });
@@ -3044,18 +3068,7 @@
       });
     });
 
-    var extras = S.movements.filter(function (x) {
-      return x.kind === 'salida' && !x.house_item_id && movementMonth(x) === month;
-    });
-    html += '<h3>Extraordinarios</h3>';
-    if (!extras.length) html += '<p class="empty">No hay gastos extraordinarios este mes.</p>';
-    extras.forEach(function (x) {
-      html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(x.description) + '</div>' +
-        '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + esc(payerName(x.member_id)) +
-        (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
-        '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
-        (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') + '</div>';
-    });
+    // Los gastos extraordinarios (salidas de la cuenta común) están ahora solo en la pestaña Gastos.
 
     var unset = houseUnset();
     if (unset.length) {
@@ -3078,7 +3091,7 @@
     if (id !== 'new') S.houseItems.forEach(function (x) { if (x.id === id) it = x; });
     var me = meId();
     var p = partnerRow();
-    var curSplit = it ? splitValueOf(it.split_pct, it.split_member) : '50|';
+    var curSplit = it ? splitSelOf(it) : '50|';
     var lines = '';
     if (it && it.frequency === 'fraccionado') {
       S.houseSchedule.forEach(function (sc) {
@@ -3116,9 +3129,9 @@
     var name = form.elements.hname.value.trim();
     if (!name) { toast('Pon un nombre', true); return; }
     var freq = form.elements.hfreq.value;
-    var parts = form.elements.hsplit.value.split('|');
-    var split = parseInt(parts[0], 10);
-    var member = parts[1] || null;
+    var sp = splitPayload(form.elements.hsplit.value);
+    var split = sp.split_pct;
+    var member = sp.split_member;
     var start = form.elements.hstart.value || null;
     var end = form.elements.hend.value || null;
     var schedule = [];
@@ -3150,6 +3163,7 @@
       start_month: start,
       end_month: end
     };
+    if (sp.split_tbd || S.houseItems.some(function (x) { return 'split_tbd' in x; })) payload.split_tbd = sp.split_tbd;
     // pay_when existe tras el SQL 22: solo se envía si ya está la columna o si se eligió una fecha.
     var when = form.elements.hwhen ? form.elements.hwhen.value : '';
     if (when || S.houseItems.some(function (x) { return 'pay_when' in x; })) payload.pay_when = when || null;
@@ -3648,8 +3662,10 @@
     if (!item) return;
     // Si lo paga la cuenta común, el reparto es 50/50 de forma automática.
     var parts = (form.elements.xpaidby.value ? form.elements.xsplit.value : '50|').split('|');
+    var tbdX = parts[0] === 'tbd';
+    if (tbdX) parts = ['50', ''];
     setBusy(form, true);
-    sb.from('account_movements').insert({
+    sb.from('account_movements').insert(Object.assign(tbdX ? { split_tbd: true } : {}, {
       household_id: S.householdId,
       kind: 'salida',
       amount_cents: cents,
@@ -3661,7 +3677,7 @@
       split_pct: parseInt(parts[0], 10),
       split_member: parts[1] || null,
       created_by: meId()
-    }).select('id').single().then(function (r) {
+    })).select('id').single().then(function (r) {
       if (r.error) throw r.error;
       return sb.from('shopping_items').update({
         done: true, done_on: form.elements.xdate.value, movement_id: r.data.id
@@ -3711,7 +3727,7 @@
     $('ef-payer').innerHTML = '<option value="' + esc(meId()) + '">Yo</option>' +
       (p ? '<option value="' + esc(p.user_id) + '">' + esc(p.display_name) + '</option>' : '');
     var efSplits = splitChoices(false);
-    if (e && e.split_pct !== 50) {
+    if (e && e.split_pct !== 50 && !e.split_tbd) {
       var efMine = e.split_member === meId() ? e.split_pct : 100 - e.split_pct;
       if (!efSplits.some(function (o) { return o[2] === efMine; })) efSplits.push(['', efMine + ' % yo / ' + (100 - efMine) + ' %', efMine]);
     }
@@ -3734,7 +3750,8 @@
     $('ef-date').value = e ? e.expense_date : todayIso();
     $('ef-payer').value = e ? e.paid_by : meId();
     var split = '50';
-    if (e && e.split_pct !== 50) {
+    if (e && e.split_tbd) split = 'tbd';
+    else if (e && e.split_pct !== 50) {
       split = String(e.split_member === meId() ? e.split_pct : 100 - e.split_pct);
     }
     $('ef-split').value = split;
@@ -3757,12 +3774,14 @@
       amount_cents: cents,
       expense_date: date,
       paid_by: $('ef-payer').value,
-      split_pct: parseInt($('ef-split').value, 10),
+      split_pct: $('ef-split').value === 'tbd' ? 50 : parseInt($('ef-split').value, 10),
       split_member: meId(),
       child_id: $('ef-child').value || null,
       category: $('ef-category').value
     };
     if (!S.editingId) payload.created_by = meId();
+    var tbd = $('ef-split').value === 'tbd';
+    if (tbd || S.expenses.some(function (x) { return 'split_tbd' in x; })) payload.split_tbd = tbd;
 
     setBusy(form, true);
     var req = S.editingId
@@ -4060,7 +4079,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '71';
+  var APP_VERSION = '72';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
