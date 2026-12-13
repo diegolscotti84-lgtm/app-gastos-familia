@@ -2768,7 +2768,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '29';
+  var APP_VERSION = '30';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2797,6 +2797,7 @@
     if (darkQuery.addEventListener) darkQuery.addEventListener('change', applyTheme);
   }
   applyTheme();
+  checkUpdateResult();
 
   // Pantalla de carga: logo estático, y el GIF animado si carga; se oculta a los 1,5 s como máximo.
   (function () {
@@ -2843,30 +2844,47 @@
     return Promise.all(jobs);
   }
 
+  // Al abrir la app: si venimos de "Actualizar a la última versión", se compara la versión que se ejecuta de verdad.
+  function checkUpdateResult() {
+    var expect = null;
+    try {
+      expect = localStorage.getItem('gf_update_expect');
+      localStorage.removeItem('gf_update_expect');
+    } catch (e) { expect = null; }
+    if (!expect) return;
+    var msg = expect === APP_VERSION
+      ? 'Actualizada a la versión ' + APP_VERSION + '.'
+      : 'No se pudo actualizar: sigue instalada la versión ' + APP_VERSION + ' y la última es la ' + expect +
+        '. Prueba a borrar datos del sitio en el navegador.';
+    try { localStorage.setItem('gf_update_msg', msg); } catch (e) { /* ignorar */ }
+  }
+
   function refreshApp() {
     var btn = document.querySelector('.refresh-btn');
     if (btn) btn.classList.add('spinning');
-    toast('Comprobando la última versión…');
-    var local = APP_VERSION;
+    toast('Actualizando la app…');
     var remoteP = withTimeout(fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) { return String(j.version); })
       .catch(function () { return null; }), 5000);
     remoteP.then(function (remote) {
-      var msg = !remote ? 'No se pudo comprobar la última versión. Versión instalada: ' + local + '.'
-        : (remote === local ? 'Ya tenías la última versión (' + local + ').'
-          : 'Actualizada de la versión ' + local + ' a la ' + remote + '.');
-      try { localStorage.setItem('gf_update_msg', msg); } catch (e) { /* ignorar */ }
-      // 1) Quitar el service worker y las cachés (sin depender de que respondan).
+      if (!remote) {
+        try { localStorage.setItem('gf_update_msg', 'No se pudo comprobar la última versión (sin conexión).'); } catch (e) { /* ignorar */ }
+        window.location.reload();
+        return;
+      }
+      // La comprobación real se hace al abrir la página nueva (checkUpdateResult), no antes.
+      try { localStorage.setItem('gf_update_expect', remote); } catch (e) { /* ignorar */ }
+      // 1) Quitar el service worker y todas las cachés antes de recargar.
       return withTimeout(cleanCaches(), 4000).then(function () {
-        // 2) Volver a pedir los archivos de la app, para que el navegador guarde la copia nueva.
+        // 2) Pedir de nuevo los archivos de la app para actualizar la copia del navegador.
         var files = ['index.html', 'app.js', 'lib.js', 'config.js', 'styles.css', 'sw.js', 'version.json'];
         return Promise.all(files.map(function (f) {
           return withTimeout(fetch(f, { cache: 'reload' }).catch(function () { return null; }), 4000);
         }));
       }).then(function () {
-        // 3) Abrir la página con una dirección nueva para no reutilizar la copia vieja.
-        window.location.replace(window.location.pathname + '?v=' + (remote || 'x') + '&t=' + Date.now());
+        // 3) Recargar con una dirección nueva: el servidor de la página no puede devolver la copia vieja.
+        window.location.replace(window.location.pathname + '?force=' + Date.now() + '&v=' + remote);
       });
     }).catch(function () {
       window.location.reload();
