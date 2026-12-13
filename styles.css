@@ -20,6 +20,7 @@
   --focus: #9dc3f0;
   --toast-bg: #1b2433;
   --sheet-head: #e3eaf5;
+  --kids: #1d8a6e;
   color-scheme: light;
 }
 
@@ -44,6 +45,7 @@
   --focus: #4f7fbf;
   --toast-bg: #e6ecf7;
   --sheet-head: #26324a;
+  --kids: #3fbf9a;
   color-scheme: dark;
 }
 
@@ -410,3 +412,11 @@ body.top-hidden #view-main { padding-top: 0; }
 .shop-add-row input { flex: 1 1 auto; min-width: 0; min-height: 34px; font-size: 14px; padding: 4px 8px; }
 .shop-add-row .btn { flex: 0 0 auto; min-height: 34px; padding: 4px 12px; font-size: 14px; }
 .shop-add .muted { font-size: 11px; margin: 4px 0 0; }
+
+/* Identificador de color: Casa (azul) y Niños (verde azulado) */
+.grp-casa { --grp-color: var(--accent); }
+.grp-ninos { --grp-color: var(--kids); }
+.grp-h { color: var(--grp-color); border-left: 6px solid var(--grp-color); padding-left: 8px; margin-top: 14px; }
+.grp-tag-casa, .grp-tag-ninos { display: inline-block; font-size: 11px; font-weight: 700; color: #fff; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
+.grp-tag-casa { background: var(--accent); }
+.grp-tag-ninos { background: var(--kids); }

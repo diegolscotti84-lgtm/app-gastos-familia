@@ -1777,7 +1777,7 @@
     [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
       var list = entries.filter(function (en) { return en.item.group_name === g[0]; });
       var na = notApplies.filter(function (it) { return it.group_name === g[0]; });
-      html += '<h3>' + g[1] + '</h3>';
+      html += '<h3 class="grp-h grp-' + g[0] + '">' + g[1] + '</h3>';
       if (!list.length && !na.length) html += '<p class="empty">Nada este mes.</p>';
       list.forEach(function (en) {
         var it = en.item;
@@ -2697,7 +2697,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '23';
+  var APP_VERSION = '24';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
