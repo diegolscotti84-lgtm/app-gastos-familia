@@ -52,7 +52,7 @@ Lo usas para el inicio de sesión con Google y para la Agenda.
 1. Entra en https://console.cloud.google.com y elige el proyecto de la app.
 2. **APIs y servicios**, luego **Biblioteca**: busca **Google Calendar API** y pulsa **Habilitar**.
 3. **APIs y servicios**, luego **Pantalla de consentimiento de OAuth**.
-4. En **Permisos (scopes)**, debe estar `.../auth/calendar.readonly`. Para crear eventos más adelante, añade también `.../auth/calendar.events`.
+4. En **Permisos (scopes)**, deben estar `.../auth/calendar.readonly` y `.../auth/calendar.events` (este último hace falta para el botón "Enviar a Google Calendar" de la agenda semanal). Después, en la app, pulsa **Reconectar** en Agenda > Google Calendar.
 5. En **Usuarios de prueba**, añade los dos correos que van a entrar (el tuyo y el de la segunda cuenta).
 
 ## 4. Ajustes dentro de la app (en el móvil)

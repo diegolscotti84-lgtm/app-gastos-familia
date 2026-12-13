@@ -525,3 +525,10 @@ body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 .kid-step span { flex: 1; text-align: center; font-weight: 700; font-size: 0.95rem; }
 .kid-step button { border: 0; background: none; color: var(--accent); font-size: 1.4rem; font-weight: 700; width: 44px; align-self: stretch; cursor: pointer; }
 .kid-step button:active { background: var(--tile); }
+/* Enviar una actividad a Google Calendar */
+.gsend { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+.gsend-row { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 4px 0; }
+.gsend-row input { width: auto; min-height: 0; }
+.gsend input[type=email] { margin-bottom: 6px; }
+.form label.gsend-row { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.form .gsend-row input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: 0 0 auto; }

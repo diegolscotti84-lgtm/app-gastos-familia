@@ -1434,7 +1434,8 @@
 
   // ---------- agenda (Google Calendar, solo lectura) ----------
   var GCAL_KEY = 'gf_gcal';
-  var GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
+  // Lectura de la agenda y creación de eventos (botón "Enviar a Google Calendar").
+  var GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events';
 
   // El token de Google dura ~1 hora. Se guarda en este navegador con su caducidad.
   function gcalSave(token) {
@@ -1786,6 +1787,102 @@
   }
 
 
+  // ---------- enviar una actividad a Google Calendar ----------
+  // Se crea en el calendario de quien la envía e invita por correo a los demás elegidos
+  // (Google se la añade a su calendario). Los correos se recuerdan en este dispositivo.
+  var GMAIL_KEY = 'gf_gcal_emails';
+
+  function savedEmails() {
+    try { return JSON.parse(localStorage.getItem(GMAIL_KEY) || '{}'); } catch (e) { return {}; }
+  }
+
+  function gcalSendHtml() {
+    if (isKids()) return '';
+    var mails = savedEmails();
+    var html = '<div class="gsend"><div class="tp-name">Enviar a Google Calendar</div>';
+    S.members.forEach(function (m) {
+      var mine = m.user_id === meId();
+      html += '<label class="gsend-row"><input type="checkbox" name="gto" value="' + esc(m.user_id) + '" checked> ' +
+        esc(m.display_name) + (mine ? ' (tu calendario)' : '') + '</label>';
+      if (!mine) {
+        html += '<input name="gmail-' + esc(m.user_id) + '" type="email" placeholder="Correo de Google de ' + esc(m.display_name) +
+          '" value="' + esc(mails[m.user_id] || '') + '">';
+      }
+    });
+    html += gcalToken()
+      ? '<button type="button" class="btn block" data-action="gcal-send">Enviar a Google Calendar</button>'
+      : '<button type="button" class="btn block" data-action="connect-calendar">Conectar Google Calendar para enviar</button>';
+    return html + '</div>';
+  }
+
+  function localTz() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid'; } catch (e) { return 'Europe/Madrid'; }
+  }
+
+  function sendCellToGcal(form) {
+    var token = gcalToken();
+    if (!token) { connectCalendar(); return; }
+    var parts = form.getAttribute('data-row').split('|');
+    var date = form.getAttribute('data-date');
+    var b = blockByKey(parts[0]);
+    var row = agendaRow(parts[0], parseInt(parts[1], 10));
+    var text = readDayPicker(form, 'c');
+    var p = parseDayText(text);
+    var title = (b ? b.name : '') + (row && row.label ? ' · ' + row.label : '') + (p.note ? ' · ' + p.note : '');
+    if (!title) title = text || 'Actividad';
+    var chosen = [];
+    var boxes = form.querySelectorAll('input[name=gto]');
+    for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) chosen.push(boxes[i].value);
+    if (!chosen.length) { toast('Elige al menos a una persona', true); return; }
+    var mails = savedEmails();
+    var attendees = [];
+    for (var j = 0; j < chosen.length; j++) {
+      var uid = chosen[j];
+      if (uid === meId()) continue;
+      var mail = (form.elements['gmail-' + uid] || {}).value;
+      mail = mail ? mail.trim() : '';
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { toast('Pon el correo de ' + memberName(uid), true); return; }
+      mails[uid] = mail;
+      attendees.push({ email: mail });
+    }
+    try { localStorage.setItem(GMAIL_KEY, JSON.stringify(mails)); } catch (e) { /* ignorar */ }
+    if (chosen.indexOf(meId()) >= 0 && S.user && S.user.email) attendees.push({ email: S.user.email, responseStatus: 'accepted' });
+    var ev = { summary: title, description: 'Desde la agenda semanal de Gastos Familia' + (text ? ': ' + text : '') };
+    if (p.sh !== '') {
+      var tz = localTz();
+      var endH = p.eh !== '' ? p.eh : p.sh + 1;
+      var endM = p.eh !== '' ? p.em : p.sm;
+      var endDate = date;
+      if (endH >= 24) { endH -= 24; endDate = addDays(date, 1); }
+      var startH = p.sh >= 24 ? 23 : p.sh;
+      ev.start = { dateTime: date + 'T' + pad(startH) + ':' + pad(p.sm) + ':00', timeZone: tz };
+      ev.end = { dateTime: endDate + 'T' + pad(endH) + ':' + pad(endM) + ':00', timeZone: tz };
+    } else {
+      ev.start = { date: date };
+      ev.end = { date: addDays(date, 1) };
+    }
+    if (attendees.length) ev.attendees = attendees;
+    var btn = form.querySelector('[data-action=gcal-send]');
+    if (btn) btn.disabled = true;
+    fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(ev)
+    }).then(function (res) {
+      if (res.status === 401 || res.status === 403) {
+        gcalClear();
+        throw new Error('Vuelve a conectar Google Calendar y acepta el permiso para crear eventos');
+      }
+      if (!res.ok) throw new Error('Google Calendar respondió con error ' + res.status);
+      toast('Enviado a Google Calendar' + (attendees.length > (chosen.indexOf(meId()) >= 0 ? 1 : 0) ? ' con invitación' : ''));
+      if (btn) btn.disabled = false;
+    }).catch(function (e) {
+      if (btn) btn.disabled = false;
+      toast(errMsg(e), true);
+      renderAgenda();
+    });
+  }
+
   function agendaEditorHtml() {
     var ed = S.agendaEdit;
     if (!ed) return '';
@@ -1837,7 +1934,7 @@
       '<button type="button" class="btn" data-action="agenda-cell-clear">Vaciar este día</button>' +
       (b && cellText(b, row, ed.date).pending ? '<button type="button" class="btn primary" data-action="agenda-cell-validate">Validar tal cual</button>' : '') +
       (cell ? '<button type="button" class="btn" data-action="agenda-cell-reset">Volver al habitual</button>' : '') +
-      '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
+      '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div>' + gcalSendHtml() + '</form>';
   }
 
   function renderWeek() {
@@ -3698,7 +3795,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '53';
+  var APP_VERSION = '54';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4034,6 +4131,7 @@
         break;
       case 'agenda-delete-event': deleteAgendaEvent(id); break;
       case 'agenda-copy-week': copyWeekToNext(); break;
+      case 'gcal-send': sendCellToGcal(el.closest('form')); break;
       case 'child-add': addChild(); break;
       case 'child-remove': removeChild(); break;
       case 'agenda-validate-week': validateWeek(weekStart()); break;
