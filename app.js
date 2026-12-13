@@ -1106,7 +1106,8 @@
     rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (b.cents - a.cents); });
     var tin = 0, tfijo = 0, textra = 0;
     rows.forEach(function (r) { if (r.type === 'in') tin += r.cents; else if (r.type === 'fijo') tfijo -= r.cents; else textra -= r.cents; });
-    var saldo = tin - tfijo - textra;
+    var opening = openingBalance(month);
+    var saldo = opening + tin - tfijo - textra;
     // Gastos fijos del mes que aún no están pagados: lo que falta por salir.
     var pend = 0;
     houseEntries(month).forEach(function (en) { if (!housePaymentOf(en.item.id, month)) pend += en.amount; });
@@ -1114,6 +1115,7 @@
     var html = '<div class="card">' + monthNavHtml(month) +
       '<h2>Balance · ' + esc(monthLabel(month)) + '</h2>' +
       '<div class="bal-grid">' +
+      (opening ? '<div class="bal-tile"><div class="bal-l">Saldo inicial</div><div class="bal-v">' + GF.formatCents(opening) + '</div></div>' : '') +
       '<div class="bal-tile in"><div class="bal-l">Entradas</div><div class="bal-v">' + GF.formatCents(tin) + '</div></div>' +
       '<div class="bal-tile out"><div class="bal-l">Gastos fijos</div><div class="bal-v">−' + GF.formatCents(tfijo) + '</div></div>' +
       '<div class="bal-tile out"><div class="bal-l">Gastos extra</div><div class="bal-v">−' + GF.formatCents(textra) + '</div></div>' +
@@ -1126,7 +1128,7 @@
     if (S.balanceDetail) {
       if (!rows.length) html += '<p class="empty">No hay movimientos en la cuenta común este mes.</p>';
       else {
-        var run = 0, pts = [0];
+        var run = opening, pts = [opening];
         var trs = rows.map(function (r) {
           run += r.cents;
           pts.push(run);
@@ -1137,10 +1139,44 @@
         }).join('');
         html += '<div class="card bal-detail"><h3>Evolución del saldo</h3>' + balanceChartSvg(pts) +
           '<table class="table bal-table"><thead><tr><th>Fecha</th><th>Concepto</th><th class="num">Importe</th><th class="num">Saldo</th></tr></thead>' +
-          '<tbody>' + trs + '</tbody></table></div>';
+          '<tbody>' + (opening ? '<tr><td></td><td><div class="bal-c">Saldo inicial</div></td><td></td><td class="num bal-r">' + GF.formatCents(opening) + '</td></tr>' : '') +
+          trs + '</tbody></table></div>';
       }
     }
+    html += '<form id="opening-form" class="card form compact bal-open" data-month="' + esc(month) + '">' +
+      '<label class="inline">Saldo al empezar ' + esc(monthLabel(month)) + ' (€)' +
+      '<input name="obal" inputmode="decimal" placeholder="0,00" value="' + (opening ? GF.centsToInput(Math.abs(opening)) : '') + '"></label>' +
+      '<label class="inline bal-neg"><input name="oneg" type="checkbox"' + (opening < 0 ? ' checked' : '') + '> En negativo</label>' +
+      '<button type="submit" class="btn">Guardar saldo inicial</button></form>';
     el.innerHTML = html;
+  }
+
+  // Saldo con el que empieza el mes en la cuenta común (households.opening_balances, SQL 32).
+  function openingBalance(month) {
+    var m = (S.household && S.household.opening_balances) || {};
+    var v = parseInt(m[month], 10);
+    return isNaN(v) ? 0 : v;
+  }
+
+  function saveOpening(form) {
+    if (!('opening_balances' in S.household)) { toast('Falta ejecutar el SQL 32 en Supabase', true); return; }
+    var txt = form.elements.obal.value.trim();
+    var cents = txt ? GF.parseEuros(txt) : 0;
+    if (cents === null) { toast('Importe no válido (ej: 1250,00)', true); return; }
+    if (form.elements.oneg.checked) cents = -cents;
+    var map = Object.assign({}, S.household.opening_balances || {});
+    var month = form.getAttribute('data-month');
+    if (cents) map[month] = cents; else delete map[month];
+    setBusy(form, true);
+    sb.from('households').update({ opening_balances: map }).eq('id', S.householdId).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Saldo inicial guardado');
+      return loadAll();
+    }).then(function () {
+      setBusy(form, false);
+      renderAll();
+      setTab('balance');
+    }).catch(function (e) { failForm(form, e); });
   }
 
   // Línea del saldo acumulado movimiento a movimiento (SVG sencillo, sin librerías).
@@ -4171,7 +4207,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '77';
+  var APP_VERSION = '78';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4588,6 +4624,7 @@
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
       case 'agenda-lines-form': saveAgendaLines(f); break;
+      case 'opening-form': saveOpening(f); break;
       case 'children-form': saveChildren(f); break;
       case 'agenda-row-form': saveAgendaRow(f); break;
       case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), readDayPicker(f, 'c'), f); break;

@@ -681,3 +681,10 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .bal-table tr.fijo .bal-a, .bal-table tr.extra .bal-a { color: var(--ink); }
 .bal-r { font-weight: 700; }
 .bal-r.neg { color: var(--danger); }
+
+/* Versión 78: saldo inicial del mes al final de Balance */
+.bal-open { margin-top: 10px; }
+.bal-open label.inline { font-size: 12px; }
+.bal-open input[name=obal] { max-width: 120px; }
+.bal-neg { font-weight: 400; }
+.bal-neg input { flex: 0 0 auto; width: auto; min-height: 0; }

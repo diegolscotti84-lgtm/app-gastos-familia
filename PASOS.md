@@ -37,6 +37,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 29 | `supabase/29_formas_de_pago.sql` | **Pendiente** (formas de pago y tarjetas configurables en Ajustes) |
 | 30 | `supabase/30_lineas_agenda.sql` | **Pendiente** (elegir cuántas líneas tiene cada hijo y los padres en la agenda) |
 | 31 | `supabase/31_reparto_a_determinar.sql` | **Pendiente** (reparto "A determinar" en gastos y salidas) |
+| 32 | `supabase/32_saldo_inicial.sql` | **Pendiente** (saldo inicial de cada mes en Balance) |
 
 Si sale un error, copia el texto y envíamelo.
 
