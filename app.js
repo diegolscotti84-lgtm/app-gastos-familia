@@ -2802,7 +2802,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '37';
+  var APP_VERSION = '38';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
