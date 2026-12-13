@@ -596,13 +596,12 @@
         '<button type="button" class="btn danger" data-action="delete-debt" data-id="' + esc(d.id) + '">Borrar</button>' +
         '</div>';
 
-      html += forgivenessHtml(d);
       if (open) {
         html += '<div class="card form compact">' +
           '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select id="pay-how-' + esc(d.id) + '">' + methodOptions(null) + '</select></label>' +
           payOptionsHtml(d, cuotas, rem) +
-          '</div>';
+          '</div>' + forgivenessHtml(d);
         cuotas.forEach(function (x) {
           var isPaid = !!x.paid_on;
           html += '<div class="item' + (isPaid ? ' paid' : '') + '"><div class="item-main">' +
@@ -731,8 +730,8 @@
   // Perdón: cada miembro pulsa y elige quién asume al 100 %. Solo se aplica cuando los dos coinciden.
   function forgivenessHtml(d) {
     if (d.forgiven_on) {
-      return '<div class="item-sub">Perdonada el ' + fmtDate(d.forgiven_on) + ' · asume ' +
-        esc(d.assigned_to ? memberName(d.assigned_to) : '—') + ' al 100 %</div>';
+      return '<div class="card compact"><div class="item-sub">Perdonada el ' + fmtDate(d.forgiven_on) + ' · asume ' +
+        esc(d.assigned_to ? memberName(d.assigned_to) : '—') + ' al 100 %</div></div>';
     }
     var a = meId();
     var p = partnerRow();
@@ -740,24 +739,28 @@
     var votes = S.debtForgiveness.filter(function (v) { return v.debt_id === d.id; });
     var mine = votes.filter(function (v) { return v.member_id === a; })[0] || null;
     var theirs = b ? (votes.filter(function (v) { return v.member_id === b; })[0] || null) : null;
-    var btns = '<button type="button" class="btn" data-action="forgive-debt" data-id="' + esc(d.id) +
-      '" data-assumer="' + esc(a) + '">Perdonar y asumo yo (100 %)</button>' +
-      (b ? '<button type="button" class="btn" data-action="forgive-debt" data-id="' + esc(d.id) +
-        '" data-assumer="' + esc(b) + '">Perdonar y asume ' + esc(partnerName()) + ' (100 %)</button>' : '');
+    // "X perdona a Y": quien perdona asume la deuda al 100 %.
+    var opts = '<button type="button" class="btn primary block" data-action="forgive-debt" data-id="' + esc(d.id) +
+      '" data-assumer="' + esc(a) + '">' + esc(memberName(a)) + ' perdona a ' + esc(partnerName()) + '</button>' +
+      (b ? '<button type="button" class="btn primary block" data-action="forgive-debt" data-id="' + esc(d.id) +
+        '" data-assumer="' + esc(b) + '">' + esc(partnerName()) + ' perdona a ' + esc(memberName(a)) + '</button>' : '');
+    var choose = '<button type="button" class="btn block" data-action="toggle-forgive" data-id="' + esc(d.id) + '">' +
+      (S.forgiveOpenId === d.id ? 'Cerrar' : 'Perdonar deuda') + '</button>' +
+      (S.forgiveOpenId === d.id ? '<p class="muted">¿Quién perdona a quién?</p>' + opts : '');
     var s = '<div class="card compact"><b>Perdón de deuda</b>';
     if (!votes.length) {
-      s += '<p class="muted">Hace falta que lo pulsen los dos y elijan quién asume.</p>' + btns;
+      s += '<p class="muted">Hace falta que lo pulsen los dos. Quien perdona asume la deuda al 100 %.</p>' + choose;
     } else if (mine && !theirs) {
       s += '<p>Estado: <b>perdón solicitado</b>. Asume ' + esc(memberName(mine.assumer_id)) +
         '. Falta que lo pulse ' + esc(partnerName()) + '.</p>' +
-        '<button type="button" class="btn" data-action="unforgive-debt" data-id="' + esc(d.id) + '">Retirar mi petición</button>';
+        '<button type="button" class="btn block" data-action="unforgive-debt" data-id="' + esc(d.id) + '">Retirar mi petición</button>';
     } else if (!mine && theirs) {
-      s += '<p>Estado: <b>perdón solicitado</b> por ' + esc(partnerName()) + ' (asume ' +
-        esc(memberName(theirs.assumer_id)) + '). Pulsa tú para confirmar.</p>' + btns;
+      s += '<p>Estado: <b>perdón solicitado</b> por ' + esc(partnerName()) + ': ' + esc(memberName(theirs.assumer_id)) +
+        ' asume la deuda. Pulsa tú para confirmar.</p>' + opts;
     } else if (mine.assumer_id === theirs.assumer_id) {
       s += '<p>Estado: <b>perdón confirmado</b>, se aplicará al actualizar.</p>';
     } else {
-      s += '<p>Estado: <b>perdón solicitado</b>, pero no coincidís en quién asume. Elegid la misma opción.</p>' + btns;
+      s += '<p>Estado: <b>perdón solicitado</b>, pero no coincidís en quién asume. Elegid la misma opción.</p>' + opts;
     }
     return s + '</div>';
   }
@@ -2694,7 +2697,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '22';
+  var APP_VERSION = '23';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2853,6 +2856,10 @@
       case 'undo-installment': undoInstallment(id); break;
       case 'pay-next': payNext(id, parseInt(el.getAttribute('data-n'), 10) || 1); break;
       case 'settle-ledger': settleLedger(id); break;
+      case 'toggle-forgive':
+        S.forgiveOpenId = S.forgiveOpenId === id ? null : id;
+        renderDeudas();
+        break;
       case 'forgive-debt': forgiveDebt(id, el.getAttribute('data-assumer')); break;
       case 'unforgive-debt': unforgiveDebt(id); break;
       case 'new-movement':
