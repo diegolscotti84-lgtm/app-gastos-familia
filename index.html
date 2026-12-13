@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=92">
+  <link rel="stylesheet" href="styles.css?v=93">
 </head>
 <body>
 
@@ -25,6 +25,8 @@
       <h1>Family Management App</h1>
       <p class="muted">Reparto de gastos entre dos personas</p>
     </div>
+
+    <p id="invite-banner" class="card hidden">Te han invitado a un hogar. Crea tu cuenta (o entra) con el correo al que te llegó la invitación y entrarás directamente.</p>
 
     <form id="login-form" class="card form">
       <label>Email
@@ -159,8 +161,21 @@
 
         <div id="invite-box" class="card">
           <h2>Invitar a tu pareja</h2>
-          <p>Pídele que se registre y use este código al unirse:</p>
-          <p class="big code" id="invite-code"></p>
+          <p id="invite-full" class="muted hidden"></p>
+          <form id="invite-form" class="form compact">
+            <label class="inline">Su correo<input id="invite-email" type="email" autocomplete="off" placeholder="correo@ejemplo.com" required></label>
+            <button type="submit" class="btn primary block">Crear enlace de invitación</button>
+          </form>
+          <div id="invite-link-box" class="hidden">
+            <p class="muted">Envíale este enlace. Caduca en 7 días, sirve una sola vez y solo para ese correo.</p>
+            <p class="invite-link" id="invite-link"></p>
+            <div class="item-actions">
+              <button type="button" class="btn" data-action="invite-copy">Copiar enlace</button>
+              <button type="button" class="btn" data-action="invite-share">Compartir</button>
+            </div>
+          </div>
+          <p class="muted">O, si lo prefieres, que se registre y escriba este código en "Unirme con código":
+            <b class="code" id="invite-code"></b> <button type="button" class="btn mini" data-action="invite-code-copy">Copiar</button></p>
         </div>
 
         <form id="children-form" class="card form">
@@ -295,8 +310,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=92"></script>
-  <script src="lib.js?v=92"></script>
-  <script src="app.js?v=92"></script>
+  <script src="config.js?v=93"></script>
+  <script src="lib.js?v=93"></script>
+  <script src="app.js?v=93"></script>
 </body>
 </html>

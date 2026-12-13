@@ -39,6 +39,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 31 | `supabase/31_reparto_a_determinar.sql` | **Pendiente** (reparto "A determinar" en gastos y salidas) |
 | 32 | `supabase/32_saldo_inicial.sql` | **Pendiente** (saldo inicial de cada mes en Balance) |
 | 33 | `supabase/33_gasto_para_quien.sql` | **Pendiente** (para quién es cada gasto extra: Casa y/o hijos) |
+| 34 | `supabase/34_invitacion_por_enlace.sql` | **Pendiente** (invitar a la pareja con un enlace que caduca y sirve una vez) |
 
 Si sale un error, copia el texto y envíamelo.
 

@@ -720,3 +720,7 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .sheet-table tr.sheet-edit.sel td { background: var(--tile); }
 .sheet-table tr.sheet-form td { background: var(--soft); padding: 4px; }
 .sheet-table tr.sheet-form .card { margin: 0; max-width: 520px; }
+
+/* Versión 93: invitación por enlace */
+.invite-link { font-family: monospace; font-size: 12px; word-break: break-all; background: var(--soft); padding: 8px; border-radius: 8px; }
+#invite-banner { border: 2px solid var(--accent); }

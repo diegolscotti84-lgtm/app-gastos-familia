@@ -303,7 +303,10 @@
     }
     S.user = S.session.user;
     return loadAll().then(function (hasHousehold) {
-      if (!hasHousehold) { showView('setup'); return; }
+      if (!hasHousehold) {
+        // Si llegó con un enlace de invitación, entra directamente al hogar.
+        return tryJoinWithInvite().then(function (ok) { if (ok) return route(); showView('setup'); });
+      }
       showView('main');
       renderAll();
       if (!S.welcomeShown && !isKids()) {
@@ -577,7 +580,10 @@
     $('children-inputs').innerHTML = S.children.map(function (c, i) {
       return '<label class="inline">Hijo ' + (i + 1) + '<input id="child-name-' + (i + 1) + '" type="text" maxlength="40" value="' + esc(c.name) + '"></label>';
     }).join('') || '<p class="muted">Sin hijos todavía.</p>';
-    $('invite-box').classList.toggle('hidden', !!partnerRow());
+    // La invitación se ve siempre; si el hogar ya tiene dos miembros se avisa (solo caben dos).
+    var pr = partnerRow();
+    $('invite-full').classList.toggle('hidden', !pr);
+    if (pr) $('invite-full').textContent = 'El hogar ya tiene dos miembros (tú y ' + pr.display_name + '). Solo caben dos: para que entre otra persona hay que liberar ese hueco antes.';
     $('invite-code').textContent = S.household.invite_code;
   }
 
@@ -4476,6 +4482,60 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
+  // ---------- invitación por enlace (SQL 34) ----------
+  function inviteUrl(token) {
+    return location.origin + location.pathname.replace(/index\.html$/, '') + '?invite=' + token;
+  }
+
+  function createInvite(form) {
+    var email = $('invite-email').value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Escribe un correo válido', true); return; }
+    setBusy(form, true);
+    sb.from('household_invites').insert({ household_id: S.householdId, email: email, created_by: meId() })
+      .select('token').single().then(function (r) {
+        if (r.error) throw r.error;
+        setBusy(form, false);
+        S.inviteLink = inviteUrl(r.data.token);
+        $('invite-link').textContent = S.inviteLink;
+        $('invite-link-box').classList.remove('hidden');
+        toast('Enlace creado: envíaselo');
+      }).catch(function (e) {
+        setBusy(form, false);
+        toast(/household_invites/.test(errMsg(e)) ? 'Falta ejecutar el SQL 34 en Supabase' : errMsg(e), true);
+      });
+  }
+
+  function copyText(t, msg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(function () { toast(msg); }, function () { toast('No se pudo copiar', true); });
+    } else toast('No se pudo copiar', true);
+  }
+
+  // Al abrir la app con ?invite=..., se guarda el enlace hasta que la persona tenga sesión.
+  function captureInvite() {
+    var m = /[?&]invite=([0-9a-f-]{36})/i.exec(location.search);
+    if (m) {
+      try { localStorage.setItem('gf_invite', m[1]); } catch (e) { /* ignorar */ }
+      history.replaceState(null, '', location.pathname);
+    }
+    var has = false;
+    try { has = !!localStorage.getItem('gf_invite'); } catch (e) { has = false; }
+    var b = document.getElementById('invite-banner');
+    if (b) b.classList.toggle('hidden', !has);
+  }
+
+  function tryJoinWithInvite() {
+    var tok = null;
+    try { tok = localStorage.getItem('gf_invite'); } catch (e) { tok = null; }
+    if (!tok) return Promise.resolve(false);
+    return sb.rpc('join_with_invite', { p_token: tok, p_display_name: displayNameFromSession() }).then(function (r) {
+      try { localStorage.removeItem('gf_invite'); } catch (e) { /* ignorar */ }
+      if (r.error) { toast(errMsg(r.error), true); return false; }
+      toast('Te has unido al hogar');
+      return true;
+    });
+  }
+
   function joinHousehold(form) {
     var code = $('join-code').value.trim().toUpperCase();
     if (!code) { toast('Escribe el código de invitación', true); return; }
@@ -4564,7 +4624,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '92';
+  var APP_VERSION = '93';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4843,6 +4903,12 @@
         S.infoCasa = !S.infoCasa;
         renderCasa();
         break;
+      case 'invite-copy': copyText(S.inviteLink || '', 'Enlace copiado'); break;
+      case 'invite-code-copy': copyText(S.household.invite_code, 'Código copiado'); break;
+      case 'invite-share':
+        if (navigator.share) navigator.share({ title: 'Family Management App', text: 'Te invito a nuestra app de gastos y agenda familiar. Entra con este enlace:', url: S.inviteLink }).catch(function () {});
+        else copyText(S.inviteLink || '', 'Enlace copiado');
+        break;
       case 'extra-for':
         S.extraFor = el.getAttribute('data-for') || '';
         renderTab();
@@ -4997,6 +5063,7 @@
       case 'signup-form': submitSignup(f); break;
       case 'create-form': createHousehold(f); break;
       case 'join-form': joinHousehold(f); break;
+      case 'invite-form': createInvite(f); break;
       case 'expense-form': saveExpense(f); break;
       case 'settlement-form': saveSettlement(f); break;
       case 'debt-form': saveDebt(f); break;
@@ -5104,6 +5171,7 @@
       return;
     }
     sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    captureInvite();
     document.addEventListener('click', onClick);
     document.addEventListener('submit', onSubmit);
     document.addEventListener('change', onChange);
