@@ -1494,6 +1494,8 @@
     return '<form id="movement-form" class="card form"' + (x ? ' data-id="' + esc(x.id) + '"' : '') + '>' +
       '<h2>' + (x ? (isSalida ? 'Editar gasto extra' : 'Editar ingreso') : (isSalida ? 'Nuevo gasto extra' : 'Nuevo ingreso')) + '</h2>' +
       '<input type="hidden" name="kind" value="' + kind + '">' +
+      '<label>Descripción<input name="mdesc" maxlength="120" required value="' + (x ? esc(x.description) : '') + '" placeholder="' +
+      (isSalida ? 'Ej: Supermercado' : 'Ej: Ingreso mensual') + '"></label>' +
       '<label>Importe (€)<input name="mamount" inputmode="decimal" placeholder="0,00" required value="' + (x ? GF.centsToInput(x.amount_cents) : '') + '"></label>' +
       '<label>Fecha<input name="mdate" type="date" value="' + (x ? esc(x.movement_date) : todayIso()) + '" required></label>' +
       (isSalida ? '' : '<label>Cuenta para el mes de<select name="mbudget">' + [-1, 0, 1].map(function (k) {
@@ -1503,8 +1505,6 @@
       '<p class="muted">La nómina que entra a final de mes cuenta para el mes siguiente.</p>') +
       '<label>' + (isSalida ? 'Quién lo pagó' : 'Quién ingresa') + '<select name="mmember">' +
       (isSalida ? memberOptions(x ? x.member_id : me, 'Cuenta común') : memberOptions(x ? x.member_id : me, null)) + '</select></label>' +
-      '<label>Descripción<input name="mdesc" maxlength="120" required value="' + (x ? esc(x.description) : '') + '" placeholder="' +
-      (isSalida ? 'Ej: Supermercado' : 'Ej: Ingreso mensual') + '"></label>' +
       (isSalida ? '<label>Categoría<select name="mcategory">' + cats.map(function (c) {
         return '<option value="' + esc(c) + '"' + (x && x.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
       }).join('') + '</select></label>' +
@@ -4222,7 +4222,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '80';
+  var APP_VERSION = '81';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4427,6 +4427,8 @@
         S.movementKind = el.getAttribute('data-kind');
         renderAll();
         scrollToForm('movement-form');
+        var md = document.querySelector('#movement-form [name=mdesc]');
+        if (md) md.focus();
         break;
       case 'edit-movement':
         S.movementKind = null;
