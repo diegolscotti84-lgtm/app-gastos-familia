@@ -167,10 +167,31 @@
       (other ? memberName(other) : 'Pareja') + ' ' + (100 - e.split_pct) + '%';
   }
 
+  // Pagos de Casa y niños como filas de Gastos (fuente única: house_payments, no se copian).
+  function houseAsExpenses(month) {
+    var out = [];
+    S.housePayments.forEach(function (hp) {
+      if (month && hp.due_month !== month) return;
+      var it = S.houseItems.filter(function (i) { return i.id === hp.item_id; })[0];
+      if (!it) return;
+      out.push({
+        _house: true, _group: it.group_name === 'ninos' ? 'ninos' : 'casa',
+        id: 'hp-' + hp.id, description: it.name,
+        category: it.group_name === 'ninos' ? 'Niños' : 'Casa',
+        expense_date: hp.paid_on, amount_cents: hp.amount_cents,
+        paid_by: hp.paid_by, payment_method: hp.payment_method,
+        split_pct: it.split_pct, split_member: it.split_member, child_id: null
+      });
+    });
+    return out;
+  }
+
   function filteredExpenses() {
-    return S.expenses.filter(function (e) {
+    var real = S.expenses.filter(function (e) {
       return GF.matchesFilter(e, S.filterMonth, S.filterChild);
     });
+    if (S.filterChild && S.filterChild !== 'general') return real;
+    return real.concat(houseAsExpenses(S.filterMonth));
   }
 
   function sumCents(list) {
@@ -341,6 +362,15 @@
   }
 
   function expenseItemHtml(e) {
+    if (e._house) {
+      return '<div class="item list-row grp-row"><div class="item-main">' +
+        '<div class="item-title"><span class="grp-tag grp-tag-' + e._group + '">' + (e._group === 'ninos' ? 'Niños' : 'Casa') + '</span>' +
+        esc(e.description) + '</div>' +
+        '<div class="item-sub">' + fmtDate(e.expense_date) + ' · Pagó: ' +
+        (e.paid_by ? esc(memberName(e.paid_by)) : 'Cuenta común') + (e.payment_method ? ' · ' + esc(e.payment_method) : '') + '</div>' +
+        '<div class="item-sub">Reparto: ' + esc(splitText(e)) + '</div></div>' +
+        '<div class="item-amount">' + GF.formatCents(e.amount_cents) + '</div></div>';
+    }
     return '<button type="button" class="item" data-action="edit-expense" data-id="' + esc(e.id) + '">' +
       '<div class="item-main">' +
       '<div class="item-title">' + esc(e.description) + '</div>' +
@@ -836,6 +866,11 @@
     var month = S.filterMonth || currentMonth();
     var ingresos = {}, total = { ingreso: 0, salida: 0 };
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
+    var houseCommon = 0;
+    S.housePayments.forEach(function (hp) {
+      if (hp.due_month === month && !hp.paid_by) houseCommon += hp.amount_cents;
+    });
+    total.salida += houseCommon;
     S.movements.forEach(function (x) {
       if (x.movement_date.slice(0, 7) !== month) return;
       total[x.kind] += x.amount_cents;
@@ -850,6 +885,7 @@
       html += '<p>' + esc(m.display_name) + ': ingresado <b>' + GF.formatCents(have) + '</b> de ' +
         GF.formatCents(need) + (miss > 0 ? ' · faltan <b>' + GF.formatCents(miss) + '</b>' : ' · completo') + '</p>';
     });
+    if (houseCommon) html += '<p class="muted">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa desde la cuenta común.</p>';
     html += '<p>Saldo del mes: <b>' + GF.formatCents(total.ingreso - total.salida) + '</b> (ingresos ' +
       GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + ')</p>' +
       '<div class="item-actions">' +
@@ -1983,23 +2019,52 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
     var method = form.elements.hmethod.value;
     setBusy(form, true);
+    var itemId = form.elements.hitem.value;
     sb.from('house_payments').insert({
       household_id: S.householdId,
-      item_id: form.elements.hitem.value,
+      item_id: itemId,
       due_month: form.elements.hmonth.value,
       amount_cents: cents,
       paid_on: date,
       paid_by: form.elements.hpaidby.value || null,
       payment_method: method || null
-    }).then(function (r) {
+    }).select().single().then(function (r) {
       if (r.error) throw r.error;
       S.housePayItem = null;
+      addHouseLedger(r.data, itemId);
       toast('Pago registrado');
       return loadAll();
     }).then(function () {
       renderAll();
       setTab('casa');
     }).catch(function (e) { failForm(form, e); });
+  }
+
+  // Parte que corresponde al otro miembro en un gasto de casa (según 70/30, 50/50 o 100 %).
+  function sharePctFor(item, uid) {
+    if (item.split_pct === 50) return 50;
+    if (item.split_pct === 100) return item.split_member === uid ? 100 : 0;
+    return item.split_member === uid ? item.split_pct : 100 - item.split_pct;
+  }
+
+  // Si lo pagó un miembro con su dinero, el otro queda debiendo su parte (diferencia enlazada al pago).
+  function addHouseLedger(hp, itemId) {
+    if (!hp || !hp.paid_by) return;
+    var item = S.houseItems.filter(function (i) { return i.id === itemId; })[0];
+    var p = partnerRow();
+    var other = hp.paid_by === meId() ? (p ? p.user_id : null) : meId();
+    if (!item || !other) return;
+    var amt = Math.round(hp.amount_cents * sharePctFor(item, other) / 100);
+    if (amt <= 0) return;
+    sb.from('debt_ledger').insert({
+      household_id: S.householdId, debt_id: null, house_payment_id: hp.id,
+      debtor_id: other, creditor_id: hp.paid_by, amount_cents: amt,
+      origin: item.name + ' · ' + monthLabel(hp.due_month), origin_date: hp.paid_on, created_by: meId()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+    }).catch(function (e) {
+      toast('Pago guardado, pero no se pudo registrar la diferencia: ' + errMsg(e), true);
+    });
   }
 
   function undoHousePayment(id) {
@@ -2701,7 +2766,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '25';
+  var APP_VERSION = '26';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
