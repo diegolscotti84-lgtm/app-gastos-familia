@@ -3117,10 +3117,10 @@
   function monthNavHtml(month) {
     return '<div class="month-nav">' +
       '<button type="button" class="btn" data-action="month-prev">‹ Anterior</button>' +
-      '<b>' + esc(monthLabel(month)) + '</b>' +
+      '<div class="month-mid"><b>' + esc(monthLabel(month)) + '</b>' +
+      '<button type="button" class="btn mini month-today" data-action="month-today">Mes actual</button></div>' +
       '<button type="button" class="btn" data-action="month-next">Siguiente ›</button>' +
-      '</div>' +
-      '<div class="item-actions"><button type="button" class="btn" data-action="month-today">Ver mes de presupuesto</button></div>';
+      '</div>';
   }
 
   function houseUnset() {
@@ -4222,7 +4222,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '79';
+  var APP_VERSION = '80';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
