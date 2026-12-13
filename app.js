@@ -352,7 +352,7 @@
     document.body.classList.toggle('on-agenda', tab === 'agenda');
     showTop();
     $('sheet-open').classList.toggle('hidden', isKids() || ['casa', 'gastos', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
-    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
+    var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', balance: 'tab-balance', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
     });
@@ -374,6 +374,7 @@
     else if (S.tab === 'deudas') renderDeudas();
     else if (S.tab === 'agenda') renderAgenda();
     else if (S.tab === 'casa') renderCasa();
+    else if (S.tab === 'balance') renderBalance();
     else if (S.tab === 'listas') renderListas();
     else if (S.tab === 'ajustes') renderAjustes();
   }
@@ -1080,6 +1081,58 @@
   }
 
   // ---------- cuenta común: ingresos y salidas ----------
+  // ---------- Balance: entradas de la cuenta común menos gastos fijos y extras del mes ----------
+  function renderBalance() {
+    var el = $('balance-content');
+    if (!el || !S.household) return;
+    var month = viewMonth();
+    var rows = [];
+    S.movements.forEach(function (x) {
+      if (movementMonth(x) !== month) return;
+      rows.push({
+        date: x.movement_date,
+        text: x.description || (x.kind === 'ingreso' ? 'Ingreso' : 'Salida'),
+        sub: x.kind === 'ingreso' ? 'Entrada · ' + memberName(x.member_id) : (x.house_item_id ? 'Gasto fijo' : 'Gasto extra') + ' · ' + (x.category || ''),
+        type: x.kind === 'ingreso' ? 'in' : (x.house_item_id ? 'fijo' : 'extra'),
+        cents: x.kind === 'ingreso' ? x.amount_cents : -x.amount_cents
+      });
+    });
+    // Pagos de gastos fijos hechos desde la cuenta común (sin "quién pagó").
+    S.housePayments.forEach(function (hp) {
+      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by) return;
+      var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
+      rows.push({ date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents });
+    });
+    rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (b.cents - a.cents); });
+    var tin = 0, tfijo = 0, textra = 0;
+    rows.forEach(function (r) { if (r.type === 'in') tin += r.cents; else if (r.type === 'fijo') tfijo -= r.cents; else textra -= r.cents; });
+    var saldo = tin - tfijo - textra;
+    // Gastos fijos del mes que aún no están pagados: lo que falta por salir.
+    var pend = 0;
+    houseEntries(month).forEach(function (en) { if (!housePaymentOf(en.item.id, month)) pend += en.amount; });
+
+    var html = '<div class="card">' + monthNavHtml(month) +
+      '<h2>Balance · ' + esc(monthLabel(month)) + '</h2>' +
+      '<div class="bal-grid">' +
+      '<div class="bal-tile in"><div class="bal-l">Entradas</div><div class="bal-v">' + GF.formatCents(tin) + '</div></div>' +
+      '<div class="bal-tile out"><div class="bal-l">Gastos fijos</div><div class="bal-v">−' + GF.formatCents(tfijo) + '</div></div>' +
+      '<div class="bal-tile out"><div class="bal-l">Gastos extra</div><div class="bal-v">−' + GF.formatCents(textra) + '</div></div>' +
+      '<div class="bal-tile total' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">Saldo</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
+      '</div>' +
+      '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
+      '</div>';
+    if (!rows.length) html += '<p class="empty">No hay movimientos en la cuenta común este mes.</p>';
+    var run = 0;
+    rows.forEach(function (r) {
+      run += r.cents;
+      html += '<div class="bal-row ' + r.type + '"><div class="bal-main"><div class="item-title">' + esc(r.text) + '</div>' +
+        '<div class="item-sub">' + fmtDate(r.date) + ' · ' + esc(r.sub) + '</div></div>' +
+        '<div class="bal-amt">' + (r.cents >= 0 ? '+' : '−') + GF.formatCents(Math.abs(r.cents)) +
+        '<div class="bal-run">' + GF.formatCents(run) + '</div></div></div>';
+    });
+    el.innerHTML = html;
+  }
+
   function renderCuenta() {
     var el = $('cuenta-content');
     if (!el || !S.household) return;
@@ -1140,8 +1193,6 @@
         if (S.movementEditId === x.id) html += movementFormHtml(x.kind, x);
       });
     }
-    // Mismo mes que la tarjeta de la cuenta común: lo que se elige aquí es lo que cada uno tiene que ingresar arriba.
-    html += transferBlockHtml(month);
     el.innerHTML = html;
   }
 
@@ -3084,6 +3135,8 @@
     }
 
     if (S.houseEditId) html += houseFormHtml(S.houseEditId);
+    // "Lo que transfiero este mes" (antes en Gastos): mismo mes que se está viendo aquí.
+    html += transferBlockHtml(month);
     html = ticketConfirmHtml() + html;
     $('casa-content').innerHTML = html;
   }
@@ -4081,7 +4134,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '74';
+  var APP_VERSION = '75';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4357,7 +4410,7 @@
         break;
       case 'toggle-transfer':
         S.transferOpen = !S.transferOpen;
-        renderGastos();
+        renderTab();
         break;
       case 'sheet-open': openSheet(); break;
       case 'set-theme': setTheme(el.getAttribute('data-theme')); break;

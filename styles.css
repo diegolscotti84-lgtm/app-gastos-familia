@@ -643,3 +643,24 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 
 /* Versión 73: número de versión pequeño a la derecha de la cabecera */
 .top-version { flex: 0 0 auto; font-size: 9px; font-weight: 400; opacity: .7; letter-spacing: .2px; }
+
+/* Versión 75: pestañas Gastos Fijos / Gastos Extra en dos líneas y nueva pestaña Balance */
+.bottom-nav span { line-height: 1.1; text-align: center; }
+.bottom-nav button { padding: 4px 1px; }
+.bal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+.bal-tile { border-radius: 12px; padding: 8px 10px; background: var(--tile); }
+.bal-l { font-size: 11px; color: var(--muted); }
+.bal-v { font-size: 1.05rem; font-weight: 800; }
+.bal-tile.in .bal-v { color: var(--paid-line); }
+.bal-tile.out .bal-v { color: var(--pend-line); }
+.bal-tile.total { background: var(--soft); border: 2px solid var(--accent); }
+.bal-tile.total.neg .bal-v { color: var(--danger); }
+.bal-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 4px; border-radius: 10px; background: var(--card); border-left: 4px solid var(--line); }
+.bal-row.in { border-left-color: var(--paid-line); }
+.bal-row.fijo { border-left-color: var(--accent); }
+.bal-row.extra { border-left-color: var(--pend-line); }
+.bal-main { flex: 1 1 auto; min-width: 0; }
+.bal-main .item-title { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bal-amt { text-align: right; font-weight: 700; white-space: nowrap; font-size: 0.9rem; }
+.bal-row.in .bal-amt { color: var(--paid-line); }
+.bal-run { font-size: 10.5px; font-weight: 400; color: var(--muted); }
