@@ -708,3 +708,4 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .forwho legend { font-weight: 600; padding: 0 4px; }
 .form .forwho label.chk { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
 .form .forwho label.chk input { width: 18px; height: 18px; min-height: 0; margin: 0; }
+.imp-raw pre { white-space: pre-wrap; font-size: 10.5px; max-height: 260px; overflow: auto; background: var(--soft); padding: 6px; border-radius: 8px; }

@@ -1316,34 +1316,46 @@
     });
   }
 
-  // Convierte líneas del extracto en movimientos {date, concept, cents}. Formato habitual del Santander:
-  // "02/12/2026 02/12/2026 COMPRA TARJETA ... MERCADONA -45,30 EUR 1.234,56 EUR" (fecha operación, fecha valor, concepto, importe, saldo).
+  // Convierte el texto del extracto en movimientos {date, concept, cents}.
+  // No depende de que cada movimiento esté en una sola línea: une todo el texto y lo corta por fechas.
+  // Fechas dd/mm/aaaa, dd-mm-aa o dd.mm.aaaa; dos fechas seguidas (operación y valor) cuentan como una.
+  // Importes "1.234,56", "-45,30", "45,30-" o "−45,30 €"; con dos importes, el último es el saldo.
   function parseBankLines(lines) {
-    var out = [], last = null;
-    var dateRe = /(\d{2})[\/\-.](\d{2})[\/\-.](\d{2,4})/g;
-    var amtRe = /[-−]?\s?\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)/g;
-    lines.forEach(function (line) {
-      var dates = line.match(dateRe) || [];
-      var amts = line.match(amtRe) || [];
-      if (!dates.length || !amts.length || line.search(dateRe) > 3) {
-        // Línea de continuación del concepto (sin fecha al principio ni importe).
-        if (last && !dates.length && !amts.length && line.length < 80 && !/saldo|p[áa]gina|fecha|concepto|importe/i.test(line)) last.concept += ' ' + line.trim();
-        return;
+    var text = lines.join(' | ');
+    var dateRe = /(?:^|[^\d])(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})(?!\d)/g;
+    var amtRe = /(?:^|[^\d.,])([-−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(\s?-)?(?![\d])/g;
+    var marks = [], m;
+    while ((m = dateRe.exec(text))) {
+      var d = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+      if (d < 1 || d > 31 || mo < 1 || mo > 12) continue;
+      var y = m[3].length === 2 ? '20' + m[3] : m[3];
+      var start = m.index + (m[0].length - (m[1].length + m[2].length + m[3].length + 2));
+      marks.push({ start: start, end: dateRe.lastIndex, date: y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2) });
+    }
+    // Junta fechas pegadas (fecha operación + fecha valor).
+    var segs = [];
+    marks.forEach(function (mk) {
+      var prev = segs[segs.length - 1];
+      if (prev && mk.start - prev.lastEnd <= 4) { prev.lastEnd = mk.end; return; }
+      segs.push({ start: mk.start, lastEnd: mk.end, date: mk.date });
+    });
+    var out = [];
+    segs.forEach(function (sg, k) {
+      var end = k + 1 < segs.length ? segs[k + 1].start : text.length;
+      var body = text.slice(sg.lastEnd, end);
+      var amts = [], a;
+      amtRe.lastIndex = 0;
+      while ((a = amtRe.exec(body))) {
+        var cents = parseInt(a[2].replace(/\./g, ''), 10) * 100 + parseInt(a[3], 10);
+        var neg = !!(a[1] || a[4]);
+        amts.push({ cents: neg ? -cents : cents, txt: a[0], idx: a.index });
       }
-      var m = /(\d{2})[\/\-.](\d{2})[\/\-.](\d{2,4})/.exec(dates[0]);
-      var yy = m[3].length === 2 ? '20' + m[3] : m[3];
-      var date = yy + '-' + m[2] + '-' + m[1];
-      // Con dos importes, el último es el saldo y el anterior el movimiento.
-      var amtTxt = amts.length >= 2 ? amts[amts.length - 2] : amts[0];
-      var neg = /[-−]/.test(amtTxt);
-      var cents = GF.parseEuros(amtTxt.replace(/[-−\s]/g, '').replace(/\./g, ''));
-      if (cents === null) return;
-      var concept = line;
-      dates.forEach(function (d) { concept = concept.replace(d, ''); });
-      amts.forEach(function (a) { concept = concept.replace(a, ''); });
-      concept = concept.replace(/\bEUR\b|€/g, '').replace(/\s+/g, ' ').trim();
-      last = { date: date, concept: concept || 'Movimiento', cents: neg ? -cents : cents };
-      out.push(last);
+      if (!amts.length) return;
+      var mv = amts.length >= 2 ? amts[amts.length - 2] : amts[0];
+      var concept = body.slice(0, amts[0].idx);
+      concept = concept.replace(/\|/g, ' ').replace(/\bEUR\b|€/g, '').replace(/\s+/g, ' ').trim();
+      if (/^(saldo|fecha|total)/i.test(concept) && !mv.cents) return;
+      out.push({ date: sg.date, concept: concept || 'Movimiento', cents: mv.cents });
     });
     return out;
   }
@@ -1385,7 +1397,13 @@
       '<p class="muted">Del ' + fmtDate(im.from) + ' al ' + fmtDate(im.to) + ': ' + rows.length + ' cargos encontrados' +
       (im.skipped ? ' (' + im.skipped + ' fuera de fechas o ingresos, no se importan)' : '') +
       '. Los marcados en naranja ya parecen estar en la app y vienen sin marcar.</p>';
-    if (!rows.length) html += '<p class="empty">No he encontrado cargos en esas fechas. Si el PDF sí los tiene, envíame una captura del extracto para ajustar el lector.</p>';
+    if (!rows.length) {
+      var smp = im.sample || [];
+      html += '<p class="empty">' + (!smp.length
+        ? 'El PDF no tiene texto: parece una imagen escaneada. Descárgalo de nuevo desde la web del banco como "PDF" de movimientos.'
+        : 'No he encontrado cargos en esas fechas (movimientos leídos en todo el PDF: ' + (im.found || 0) + '). Si el PDF sí los tiene, abre "Texto leído del PDF", haz una captura (puedes tapar los datos sensibles) y envíamela.') + '</p>';
+      if (smp.length) html += '<details class="imp-raw"><summary>Texto leído del PDF</summary><pre>' + esc(smp.join('\n')) + '</pre></details>';
+    }
     rows.forEach(function (r, i) {
       html += '<label class="imp-row' + (r.dup ? ' dup' : '') + '"><input type="checkbox" data-imp="' + i + '"' + (r.checked ? ' checked' : '') + '>' +
         '<span class="imp-main"><span class="imp-c">' + esc(r.concept) + '</span>' +
@@ -1416,7 +1434,7 @@
         rows.push(r);
       });
       rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
-      S.importBank = { step: 'review', from: from, to: to, rows: rows, skipped: skipped };
+      S.importBank = { step: 'review', from: from, to: to, rows: rows, skipped: skipped, found: all.length, sample: lines.slice(0, 40) };
       renderTab();
     }).catch(function (e) {
       S.importBank = { step: 'pick', from: from, to: to };
@@ -4468,7 +4486,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '86';
+  var APP_VERSION = '87';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
