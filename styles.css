@@ -392,3 +392,21 @@ main { padding: 10px 10px 90px; }
 .topbar { padding: 10px 12px; }
 .topbar .refresh-btn { padding: 2px 4px; min-height: 0; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
 .topbar .refresh-btn svg { width: 14px; height: 14px; }
+
+/* Cabecera que se oculta hacia arriba para ganar espacio */
+:root { --top-h: 52px; }
+#view-main .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 30; transition: transform .3s ease; }
+#view-main { padding-top: var(--top-h); }
+#view-main .filters { transition: none; }
+body.top-hidden .topbar { transform: translateY(-100%); }
+body.top-hidden #view-main { padding-top: 0; }
+#view-main { transition: padding-top .3s ease; }
+.topbar { min-height: var(--top-h); box-sizing: border-box; }
+.topbar h1 { font-size: 15px; }
+
+/* Compra habitual: añadir en un solo renglón */
+.shop-add { padding: 6px 8px; margin-bottom: 6px; }
+.shop-add-row { display: flex; gap: 6px; align-items: stretch; }
+.shop-add-row input { flex: 1 1 auto; min-width: 0; min-height: 34px; font-size: 14px; padding: 4px 8px; }
+.shop-add-row .btn { flex: 0 0 auto; min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.shop-add .muted { font-size: 11px; margin: 4px 0 0; }

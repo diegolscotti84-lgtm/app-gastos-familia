@@ -267,8 +267,30 @@
     setTab(S.tab);
   }
 
+  var topTimer = null;
+  function showTop() {
+    document.body.classList.remove('top-hidden');
+    clearTimeout(topTimer);
+    topTimer = setTimeout(function () { document.body.classList.add('top-hidden'); }, 2000);
+  }
+  function hideTop() {
+    clearTimeout(topTimer);
+    document.body.classList.add('top-hidden');
+  }
+  var lastY = 0;
+  window.addEventListener('scroll', function () {
+    var y = window.pageYOffset || 0;
+    if (y < lastY - 4 || y < 8) showTop();
+    else if (y > lastY + 4) hideTop();
+    lastY = y;
+  }, { passive: true });
+  document.addEventListener('touchstart', function (ev) {
+    if (ev.touches && ev.touches[0] && ev.touches[0].clientY < 40) showTop();
+  }, { passive: true });
+
   function setTab(tab) {
     S.tab = tab;
+    showTop();
     $('sheet-open').classList.toggle('hidden', ['casa', 'gastos', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
     var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
@@ -2145,10 +2167,10 @@
       .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
     var extras = S.shoppingItems.filter(function (x) { return x.kind === 'extra'; });
 
-    html += '<div class="card form"><h2>Compra habitual</h2>' +
-      '<label>Producto<input id="shop-compra-name" maxlength="80" placeholder="Ej: leche"></label>' +
-      '<button type="button" class="btn primary block" data-action="add-shop" data-kind="compra">Añadir a la compra</button>' +
-      '<p class="muted">Toca un producto dos veces (o el lápiz) para cambiar el nombre o la categoría.</p></div>';
+    html += '<div class="card shop-add"><div class="shop-add-row">' +
+      '<input id="shop-compra-name" maxlength="80" placeholder="Añadir producto (ej: leche)" aria-label="Producto">' +
+      '<button type="button" class="btn primary" data-action="add-shop" data-kind="compra">Añadir</button></div>' +
+      '<p class="muted">Doble toque en un producto para editarlo.</p></div>';
     if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
 
     // Vista elegida: por categorías (con cabeceras) o alfabética (una sola lista). Pendientes arriba en ambas.
@@ -2672,7 +2694,7 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '21';
+  var APP_VERSION = '22';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
