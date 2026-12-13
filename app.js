@@ -2153,7 +2153,7 @@
 
   function sheetTable(head, rows) {
     var h = '<tr>' + head.map(function (t, i) { return '<th' + (i >= head.length - 3 && /Importe|Cuota|Total|Pendiente|Pagado|Gastos/.test(t) ? ' class="num"' : '') + '>' + esc(t) + '</th>'; }).join('') + '</tr>';
-    var b = rows.map(function (r) { return '<tr>' + r.join('') + '</tr>'; }).join('');
+    var b = rows.map(function (r) { return '<tr>' + (Array.isArray(r) ? r.join('') : r) + '</tr>'; }).join('');
     return '<table class="table sheet-table"><thead>' + h + '</thead><tbody>' + (b || '<tr><td colspan="' + head.length + '">Sin datos</td></tr>') + '</tbody></table>';
   }
 
@@ -2768,7 +2768,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '31';
+  var APP_VERSION = '32';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
