@@ -1514,7 +1514,7 @@
     if (desc) list.reverse();
     html += '<div class="shop-view">' +
       '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha ' +
-      (desc ? '↓ (recientes primero)' : '↑ (antiguos primero)') + '</button>' +
+      (desc ? '↓' : '↑') + '</button>' +
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button></div>';
     if (!list.length) html += '<p class="empty">No hay gastos extra este mes.</p>';
     if (view === 'categoria') {
@@ -4486,7 +4486,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '87';
+  var APP_VERSION = '88';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
