@@ -3349,6 +3349,74 @@
     }
   }
 
+  // ---------- exportar la tabla abierta a Excel (.xlsx) y compartirla ----------
+  var XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = XLSX_URL;
+      sc.onload = function () { window.XLSX ? resolve(window.XLSX) : reject(new Error('Excel no disponible')); };
+      sc.onerror = function () { reject(new Error('Sin conexión para crear el Excel')); };
+      document.head.appendChild(sc);
+    });
+  }
+
+  // "1.234,56 €" -> 1234.56; el resto se deja como texto.
+  function sheetValue(t) {
+    t = (t || '').trim();
+    if (t === '—') return '';
+    if (/^-?[\d.]+(,\d+)?\s*€?$/.test(t) && /\d/.test(t)) {
+      var n = Number(t.replace(/€/g, '').trim().replace(/\./g, '').replace(',', '.'));
+      if (!isNaN(n)) return n;
+    }
+    return t;
+  }
+
+  function exportSheetExcel() {
+    var table = document.querySelector('#sheet-body table');
+    if (!table) { toast('No hay tabla que exportar', true); return; }
+    var title = $('sheet-title').textContent || 'Tabla';
+    var rows = [];
+    table.querySelectorAll('tr').forEach(function (tr) {
+      var r = [];
+      tr.querySelectorAll('th,td').forEach(function (c) { r.push(c.tagName === 'TH' ? c.textContent.trim() : sheetValue(c.textContent)); });
+      rows.push(r);
+    });
+    toast('Creando Excel…');
+    loadXlsx().then(function (X) {
+      var ws = X.utils.aoa_to_sheet(rows);
+      ws['!cols'] = (rows[0] || []).map(function (_, i) {
+        var w = 8;
+        rows.forEach(function (r) { w = Math.max(w, String(r[i] === undefined ? '' : r[i]).length + 2); });
+        return { wch: Math.min(w, 40) };
+      });
+      var wb = X.utils.book_new();
+      X.utils.book_append_sheet(wb, ws, title.replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31) || 'Tabla');
+      var out = X.write(wb, { bookType: 'xlsx', type: 'array' });
+      var name = title.replace(/[^\wáéíóúñü·\- ]+/gi, '').replace(/\s+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.xlsx';
+      var mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      var file = null;
+      try { file = new File([out], name, { type: mime }); } catch (e) { file = null; }
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file], title: title }).catch(function (e) {
+          if (e && e.name === 'AbortError') return;
+          downloadBlob(new Blob([out], { type: mime }), name);
+        });
+      }
+      downloadBlob(new Blob([out], { type: mime }), name);
+    }).catch(function (e) { toast('No se pudo crear el Excel: ' + errMsg(e), true); });
+  }
+
+  function downloadBlob(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    toast('Excel descargado: ' + name);
+  }
+
   function renderListas() {
     var html = '';
     // Pendientes arriba; los comprados bajan. Desmarcar un producto lo sube otra vez.
@@ -3921,7 +3989,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '63';
+  var APP_VERSION = '64';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4201,6 +4269,7 @@
         break;
       case 'sheet-open': openSheet(); break;
       case 'set-theme': setTheme(el.getAttribute('data-theme')); break;
+      case 'sheet-excel': exportSheetExcel(); break;
       case 'sheet-close': $('sheet').classList.add('hidden'); break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
       case 'edit-shop':

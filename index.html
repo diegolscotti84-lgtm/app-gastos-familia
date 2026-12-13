@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon-64.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=63">
+  <link rel="stylesheet" href="styles.css?v=64">
 </head>
 <body>
 
@@ -82,7 +82,6 @@
   <div id="view-main" class="view hidden">
     <header class="topbar">
       <h1 id="household-title">Family Management App</h1>
-      <button type="button" class="btn small reload-btn" data-action="reload-data" title="Recargar datos" aria-label="Recargar datos"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button>
     </header>
 
     <div id="filter-bar" class="filters">
@@ -217,6 +216,7 @@
         </div>
 
         <div class="card">
+          <button type="button" class="btn block reload-btn" data-action="reload-data">Recargar datos</button>
           <button type="button" class="btn block" data-action="refresh-app">Actualizar a la última versión de la app</button>
           <p id="update-status" class="muted"></p>
           <p class="muted center">Descarga la última versión. Tus datos y tu sesión se mantienen.</p>
@@ -264,12 +264,12 @@
       <button type="button" data-tab="listas" data-kids="1"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="m3.5 6.5 1.2 1.2 2-2.2M3.5 12l1.2 1.2 2-2.2M3.5 17.5l1.2 1.2 2-2.2"/></svg><span>Listas</span></button>
       <button type="button" data-tab="deudas"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15 8.8a3.6 3.6 0 1 0 0 6.4M7.5 11h5.5M7.5 13.2h5.5"/></svg><span>Deudas</span></button>
       <button type="button" data-tab="agenda" data-kids="1"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2"/></svg><span>Agenda</span></button>
-      <button type="button" data-tab="ajustes"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span>Ajustes</span></button>
+      <button type="button" data-tab="ajustes"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Ajustes</span></button>
       <button type="button" class="kids-only" data-action="kids-exit"><svg class="nav-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><span>Salir</span></button>
     </nav>
   </div>
 
-  <div id="sheet" class="sheet hidden"><div class="sheet-bar"><b id="sheet-title"></b><button type="button" class="btn small" data-action="sheet-close">Cerrar</button></div><div class="sheet-scroll" id="sheet-body"></div></div>
+  <div id="sheet" class="sheet hidden"><div class="sheet-bar"><b id="sheet-title"></b><div class="sheet-btns"><button type="button" class="btn small primary" data-action="sheet-excel">Exportar a Excel</button><button type="button" class="btn small" data-action="sheet-close">Cerrar</button></div></div><div class="sheet-scroll" id="sheet-body"></div></div>
   <div id="splash" class="splash"><img id="splash-img" src="icons/icon-192.png" alt="Family Management App"></div>
   <div id="welcome" class="welcome hidden">
     <div class="welcome-box" id="welcome-content"></div>
@@ -282,8 +282,8 @@
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js?v=63"></script>
-  <script src="lib.js?v=63"></script>
-  <script src="app.js?v=63"></script>
+  <script src="config.js?v=64"></script>
+  <script src="lib.js?v=64"></script>
+  <script src="app.js?v=64"></script>
 </body>
 </html>
