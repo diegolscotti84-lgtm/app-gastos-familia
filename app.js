@@ -650,7 +650,7 @@
 
   // Quién paga: la cuenta común (null en la base de datos) o un miembro.
   var COMMON_ACCOUNT = 'Cuenta común Santander';
-  var PAY_METHODS = ['Domiciliado', 'Transferencia', 'Tarjeta Diego', 'Tarjeta Florencia'];
+  var PAY_METHODS = ['Domiciliado', 'Transferencia', 'Tarjeta Diego', 'Tarjeta Florencia', 'Tarjeta Común'];
 
   function payerName(uid) {
     return uid ? memberName(uid) : COMMON_ACCOUNT;
@@ -3855,7 +3855,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '59';
+  var APP_VERSION = '60';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
