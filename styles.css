@@ -479,7 +479,7 @@ body.top-hidden #view-main { padding-top: 0; }
 
 /* Modo niños */
 .bottom-nav .kids-only { display: none; }
-.kids-mode .bottom-nav .kids-only { display: block; }
+.kids-mode .bottom-nav .kids-only { display: flex; }
 .kids-mode .bottom-nav [data-tab]:not([data-kids]) { display: none; }
 .kids-mode .wk-cell, .kids-mode .wk th.wk-lab { cursor: default; }
 @media (min-width: 900px) { .kids-mode .wk th, .kids-mode .wk td { font-size: 15px; } .kids-mode .wk-cell { height: 46px; } }
@@ -570,3 +570,22 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .sheet-open, .fab-row { bottom: calc(70px + var(--safe-bottom)); }
 .sheet { padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); }
 .camera-box { padding: calc(12px + var(--safe-top)) 12px calc(12px + var(--safe-bottom)); }
+
+/* Versión 63: barra inferior con iconos y pestaña actual resaltada; llega hasta el borde de la pantalla */
+body::before { background: var(--card); }
+.bottom-nav { background: var(--card); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + var(--safe-bottom)); gap: 2px; box-shadow: 0 -4px 16px rgba(0,0,0,.18); }
+.bottom-nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 58px; padding: 4px 2px; border-radius: 16px; background: transparent; color: var(--muted); box-shadow: none; transition: background .2s, color .2s; -webkit-tap-highlight-color: transparent; }
+.bottom-nav button.active { background: var(--soft); color: var(--accent); box-shadow: none; }
+.bottom-nav button:active { transform: scale(.96); }
+.bottom-nav .nav-ic { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bottom-nav button.active .nav-ic { stroke-width: 2.2; filter: drop-shadow(0 2px 4px rgba(59,125,216,.35)); }
+.bottom-nav button.active span { font-weight: 700; }
+main { padding-bottom: calc(100px + var(--safe-bottom)); }
+.sheet-open, .fab-row { bottom: calc(86px + var(--safe-bottom)); }
+.toast { bottom: calc(100px + var(--safe-bottom)); }
+
+/* Ajustes: etiqueta a la izquierda y cuadro de texto a la derecha */
+.form label.inline { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.form label.inline input { flex: 1 1 auto; min-width: 0; width: auto; margin-top: 0; }
+.h-info { display: flex; align-items: center; gap: 8px; }
+.h-info .info-btn { margin: 0; flex: 0 0 auto; }

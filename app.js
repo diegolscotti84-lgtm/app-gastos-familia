@@ -317,7 +317,7 @@
   // ---------- renderizado ----------
   function renderAll() {
     applyKidsMode();
-    $('household-title').textContent = isKids() ? 'Modo niños' : 'GGC - Gestión de Gastos Compartidos';
+    $('household-title').textContent = isKids() ? 'Modo niños' : 'Family Management App';
     if (S.tab === 'form') S.tab = 'gastos';
     setTab(S.tab);
   }
@@ -562,7 +562,7 @@
     $('household-splits').value = splitRatiosText();
     $('methods-box').innerHTML = payMethodsAdminHtml();
     $('children-inputs').innerHTML = S.children.map(function (c, i) {
-      return '<label>Hijo ' + (i + 1) + '<input id="child-name-' + (i + 1) + '" type="text" maxlength="40" value="' + esc(c.name) + '"></label>';
+      return '<label class="inline">Hijo ' + (i + 1) + '<input id="child-name-' + (i + 1) + '" type="text" maxlength="40" value="' + esc(c.name) + '"></label>';
     }).join('') || '<p class="muted">Sin hijos todavía.</p>';
     $('invite-box').classList.toggle('hidden', !!partnerRow());
     $('invite-code').textContent = S.household.invite_code;
@@ -1926,7 +1926,7 @@
     }
     try { localStorage.setItem(GMAIL_KEY, JSON.stringify(mails)); } catch (e) { /* ignorar */ }
     if (chosen.indexOf(meId()) >= 0 && S.user && S.user.email) attendees.push({ email: S.user.email, responseStatus: 'accepted' });
-    var ev = { summary: title, description: 'Desde la agenda semanal de Gastos Familia' + (text ? ': ' + text : '') };
+    var ev = { summary: title, description: 'Desde la agenda semanal de Family Management App' + (text ? ': ' + text : '') };
     if (p.sh !== '') {
       var tz = localTz();
       var endH = p.eh !== '' ? p.eh : p.sh + 1;
@@ -3921,7 +3921,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '62';
+  var APP_VERSION = '63';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3933,7 +3933,7 @@
     var dark = pref === 'oscuro' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#0f1624' : '#f2f5fa');
+    if (meta) meta.setAttribute('content', dark ? '#1a2335' : '#ffffff');
     var btns = document.querySelectorAll('[data-action="set-theme"]');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('primary', btns[i].getAttribute('data-theme') === pref);
@@ -4188,6 +4188,9 @@
       case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
+      case 'toggle-kids-info':
+        $('kids-info').classList.toggle('hidden');
+        break;
       case 'toggle-info-casa':
         S.infoCasa = !S.infoCasa;
         renderCasa();
