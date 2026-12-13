@@ -512,3 +512,9 @@ body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 @media (min-width: 1200px) { .kids-mode .wk-time { font-size: 14px; } }
 .tp-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .tp-head .tp-name { margin: 0 auto 0 0; }
+/* Casillas copiadas de otra semana, pendientes de validar */
+.wk-cell.pending { background: #fff3cd; position: relative; }
+.wk-cell.pending::after { content: '?'; position: absolute; top: 1px; right: 4px; font-size: 10px; color: #a66b00; font-weight: 800; }
+[data-theme="dark"] .wk-cell.pending { background: #4a3b12; }
+[data-theme="dark"] .wk-cell.pending::after { color: #ffd166; }
+.wk-pend-card { border: 2px solid #e0a800; }

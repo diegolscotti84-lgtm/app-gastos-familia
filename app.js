@@ -1621,7 +1621,7 @@
   function cellText(block, row, date) {
     if (!row) return { text: '', changed: false };
     var c = agendaCell(row.id, date);
-    if (c) return { text: c.text, changed: true };
+    if (c) return { text: c.text, changed: true, pending: !!c.pending };
     if (block.key !== 'extras' && festivoFor(block.name, date)) return { text: '', changed: false };
     return { text: standardText(row, date), changed: false };
   }
@@ -1669,7 +1669,7 @@
             : '<span class="wk-time">' + esc(fmtHM(pt.sh, pt.sm) + (pt.eh !== '' ? ' a ' + fmtHM(pt.eh, pt.em) : '')) + '</span>' +
               (pt.note ? '<span class="wk-note">' + esc(pt.note) + '</span>' : '');
           var sel = S.agendaEdit && S.agendaEdit.type === 'cell' && S.agendaEdit.row === rk && S.agendaEdit.date === d;
-          html += '<td class="wk-cell' + (d === today ? ' today' : '') + (ct.changed ? ' changed' : '') +
+          html += '<td class="wk-cell' + (d === today ? ' today' : '') + (ct.changed ? ' changed' : '') + (ct.pending ? ' pending' : '') +
             (festivoFor(b.name, d) && b.key !== 'extras' ? ' fest' : '') + (sel ? ' sel' : '') + '"' +
             (kids ? '' : ' data-action="agenda-cell" data-row="' + esc(rk) + '" data-date="' + d + '"') + '>' +
             shown + '</td>';
@@ -1792,6 +1792,7 @@
       dayPickerHtml('c', 'Solo este día', cur) +
       '<div class="item-actions"><button type="submit" class="btn primary">Guardar este día</button>' +
       '<button type="button" class="btn" data-action="agenda-cell-clear">Vaciar este día</button>' +
+      (cell && cell.pending ? '<button type="button" class="btn primary" data-action="agenda-cell-validate">Validar tal cual</button>' : '') +
       (cell ? '<button type="button" class="btn" data-action="agenda-cell-reset">Volver al habitual</button>' : '') +
       '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
   }
@@ -1818,7 +1819,14 @@
     } else {
       html += '<p class="muted">Toca una casilla para cambiar solo ese día, o el nombre de la línea para su horario habitual. ' +
         '</p>';
-      html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button></div>';
+      var nPend = weekPendingCells(start).length;
+      html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button>' +
+        '<button type="button" class="btn" data-action="agenda-copy-week">Copiar esta semana a la siguiente</button></div>';
+      if (nPend) {
+        html += '<div class="card wk-pend-card"><p><b>' + nPend + (nPend === 1 ? ' casilla pendiente' : ' casillas pendientes') +
+          ' de validar</b> en esta semana (marcadas en amarillo). Revísalas y valida cuando estén bien.</p>' +
+          '<button type="button" class="btn primary block" data-action="agenda-validate-week">Validar toda la semana</button></div>';
+      }
       html += agendaEditorHtml();
       var upcoming = S.agendaEvents.filter(function (e) { return e.end_date >= start; })
         .sort(function (x, y) { return x.start_date < y.start_date ? -1 : 1; }).slice(0, 12);
@@ -1883,11 +1891,63 @@
         row_id: row.id,
         cell_date: date,
         text: text
-      }, { onConflict: 'row_id,cell_date' });
+      }, { onConflict: 'row_id,cell_date' }).then(function (r) {
+        // Al guardar un día, deja de estar pendiente de validar (si existe la columna, SQL 25).
+        var old = agendaCell(row.id, date);
+        if (r.error || !old || !old.pending) return r;
+        return sb.from('agenda_cells').update({ pending: false }).eq('id', old.id);
+      });
     }).then(function (r) {
       if (r.error) throw r.error;
       return afterAgendaSave('Guardado solo para ese día');
     }).catch(function (e) { if (form) failForm(form, e); else toast(errMsg(e), true); });
+  }
+
+  // Casillas pendientes de validar en la semana que empieza en start.
+  function weekPendingCells(start) {
+    var end = addDays(start, 6);
+    return S.agendaCells.filter(function (c) { return c.pending && c.cell_date >= start && c.cell_date <= end; });
+  }
+
+  // Copia lo que se ve esta semana (horario habitual y cambios) a la semana siguiente,
+  // como cambios de un día pendientes de validar. No toca los días ya validados de la otra semana
+  // ni copia los días festivos de esta.
+  function copyWeekToNext() {
+    var start = weekStart();
+    var rows = [];
+    agendaBlocks().forEach(function (b) {
+      for (var line = 1; line <= b.lines; line++) {
+        var row = agendaRow(b.key, line);
+        if (!row) continue;
+        for (var i = 0; i < 7; i++) {
+          var d = addDays(start, i);
+          var target = addDays(d, 7);
+          if (b.key !== 'extras' && (festivoFor(b.name, d) || festivoFor(b.name, target))) continue;
+          var existing = agendaCell(row.id, target);
+          if (existing && !existing.pending) continue;
+          var text = cellText(b, row, d).text;
+          if (!existing && text === standardText(row, target) && !text) continue;
+          rows.push({ household_id: S.householdId, row_id: row.id, cell_date: target, text: text, pending: true });
+        }
+      }
+    });
+    if (!rows.length) { toast('No hay horarios que copiar esta semana', true); return; }
+    if (!window.confirm('¿Copiar el horario de esta semana a la siguiente? Quedará pendiente de validar.')) return;
+    sb.from('agenda_cells').upsert(rows, { onConflict: 'row_id,cell_date' }).then(function (r) {
+      if (r.error) throw r.error;
+      S.weekStart = addDays(start, 7);
+      return afterAgendaSave('Copiado a la semana siguiente: queda pendiente de validar');
+    }).catch(function (e) {
+      toast(/pending/.test(errMsg(e)) ? 'Falta ejecutar el SQL 25 en Supabase' : errMsg(e), true);
+    });
+  }
+
+  function validateCells(ids, msg) {
+    if (!ids.length) return;
+    sb.from('agenda_cells').update({ pending: false }).in('id', ids).then(function (r) {
+      if (r.error) throw r.error;
+      return afterAgendaSave(msg);
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   function resetAgendaCell(rowKey, date) {
@@ -3541,7 +3601,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '48';
+  var APP_VERSION = '49';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3876,6 +3936,18 @@
         toast(targets.length > 1 ? 'Pegado de lunes a viernes' : 'Pegado');
         break;
       case 'agenda-delete-event': deleteAgendaEvent(id); break;
+      case 'agenda-copy-week': copyWeekToNext(); break;
+      case 'agenda-validate-week':
+        validateCells(weekPendingCells(weekStart()).map(function (c) { return c.id; }), 'Semana validada');
+        break;
+      case 'agenda-cell-validate':
+        if (S.agendaEdit) {
+          var vp = S.agendaEdit.row.split('|');
+          var vr = agendaRow(vp[0], parseInt(vp[1], 10));
+          var vc = vr ? agendaCell(vr.id, S.agendaEdit.date) : null;
+          if (vc) validateCells([vc.id], 'Día validado');
+        }
+        break;
       case 'kids-exit': openKidsExit(); break;
       case 'cycle-edit': S.cycleEdit = !S.cycleEdit; renderGastos(); break;
       case 'cycle-cancel': S.cycleEdit = false; renderGastos(); break;
