@@ -631,7 +631,7 @@
           '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select id="pay-how-' + esc(d.id) + '">' + methodOptions(null) + '</select></label>' +
           payOptionsHtml(d, cuotas, rem) +
-          '</div>' + forgivenessHtml(d);
+          '</div>' + (FEATURE_PERDON ? forgivenessHtml(d) : '');
         cuotas.forEach(function (x) {
           var isPaid = !!x.paid_on;
           html += '<div class="item' + (isPaid ? ' paid' : '') + '"><div class="item-main">' +
@@ -2766,7 +2766,9 @@
     $('welcome').classList.remove('hidden');
   }
 
-  var APP_VERSION = '27';
+  // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
+  var FEATURE_PERDON = false;
+  var APP_VERSION = '28';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
