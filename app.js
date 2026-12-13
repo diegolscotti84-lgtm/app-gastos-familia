@@ -360,7 +360,8 @@
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-tab') === tab);
     }
-    $('filter-bar').classList.toggle('hidden', tab !== 'gastos' && tab !== 'resumen');
+    // Gastos Extra usa el selector de mes común (como Gastos Fijos y Balance); la barra de filtros queda para Resumen.
+    $('filter-bar').classList.toggle('hidden', tab !== 'resumen');
     renderTab();
     window.scrollTo(0, 0);
   }
@@ -1123,6 +1124,7 @@
       '</div>' +
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
       '</div>';
+    html += cuentaCardHtml(month);
     html += '<button type="button" class="btn block' + (S.balanceDetail ? '' : ' primary') + '" data-action="balance-detail">' +
       (S.balanceDetail ? '▾ Ocultar detalle' : '▸ Detalle') + '</button>';
     if (S.balanceDetail) {
@@ -1209,10 +1211,29 @@
       '<button type="button" class="btn primary block" data-action="new-movement" data-kind="salida">+ Nuevo Gasto</button></div>';
   }
 
-  function renderCuenta() {
-    var el = $('cuenta-content');
-    if (!el || !S.household) return;
-    var month = S.filterMonth || budgetMonth();
+  // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
+  function movementRowHtml(x) {
+    var sub = x.kind === 'ingreso'
+      ? 'Ingreso de ' + esc(memberName(x.member_id)) +
+        (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
+      : 'Pagado por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
+        (x.split_tbd ? 'reparto a determinar' : x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
+          ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
+          : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja'));
+    var h = '<div class="item"><div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
+      '<div class="item-title">' + esc(x.description) + '</div>' +
+      '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + sub + '</div>' +
+      '</div><div class="item-amount">' + (x.kind === 'salida' ? '−' : '+') + GF.formatCents(x.amount_cents) + '</div>' +
+      '<button type="button" class="btn" data-action="edit-movement" data-id="' + esc(x.id) + '" aria-label="Editar">✎</button>' +
+      (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
+      '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button>' +
+      '</div>';
+    if (S.movementEditId === x.id) h += movementFormHtml(x.kind, x);
+    return h;
+  }
+
+  // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
+  function cuentaCardHtml(month) {
     var ingresos = {}, total = { ingreso: 0, salida: 0 };
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
     var houseCommon = 0;
@@ -1225,8 +1246,7 @@
       total[x.kind] += x.amount_cents;
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
-
-    var html = ticketConfirmHtml() + casaModuleHtml(month) + '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>' +
+    var html = '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>' +
       '<p class="muted">Periodo de gastos: del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) +
       ' <button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></p>' +
       (S.cycleEdit ? cycleFormHtml(month) : '');
@@ -1244,30 +1264,23 @@
       '<div class="item-actions">' +
       '<button type="button" class="btn primary" data-action="new-movement" data-kind="ingreso">+ Ingreso</button>' +
       '</div></div>';
+    if (S.movementKind === 'ingreso') html += movementFormHtml('ingreso');
+    S.movements.filter(function (x) { return x.kind === 'ingreso' && movementMonth(x) === month; })
+      .forEach(function (x) { html += movementRowHtml(x); });
+    return html;
+  }
 
-    if (S.movementKind) html += movementFormHtml(S.movementKind);
-
-    var list = S.movements.filter(function (x) { return movementMonth(x) === month; });
-    if (list.length) {
-      list.forEach(function (x) {
-        var sub = x.kind === 'ingreso'
-          ? 'Ingreso de ' + esc(memberName(x.member_id)) +
-            (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
-          : 'Salida pagada por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
-            (x.split_tbd ? 'reparto a determinar' : x.split_pct === 50 ? '50 / 50' : (x.split_member === meId()
-              ? x.split_pct + ' % yo / ' + (100 - x.split_pct) + ' % pareja'
-              : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja'));
-        html += '<div class="item"><div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
-          '<div class="item-title">' + esc(x.description) + '</div>' +
-          '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + sub + '</div>' +
-          '</div><div class="item-amount">' + (x.kind === 'salida' ? '−' : '+') + GF.formatCents(x.amount_cents) + '</div>' +
-          '<button type="button" class="btn" data-action="edit-movement" data-id="' + esc(x.id) + '" aria-label="Editar">✎</button>' +
-          (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
-          '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button>' +
-          '</div>';
-        if (S.movementEditId === x.id) html += movementFormHtml(x.kind, x);
-      });
-    }
+  // Gastos Extra: mismo selector de mes que Gastos Fijos y Balance; bloque Casa y niños y gastos extra del mes.
+  function renderCuenta() {
+    var el = $('cuenta-content');
+    if (!el || !S.household) return;
+    var month = viewMonth();
+    S.filterMonth = month;
+    S.filterChild = '';
+    var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month);
+    if (S.movementKind === 'salida') html += movementFormHtml('salida');
+    S.movements.filter(function (x) { return x.kind === 'salida' && movementMonth(x) === month; })
+      .forEach(function (x) { html += movementRowHtml(x); });
     el.innerHTML = html;
   }
 
@@ -1566,11 +1579,11 @@
       if (r && r.error) throw r.error;
       S.movementKind = null;
       S.movementEditId = null;
-      toast(editId ? 'Cambios guardados' : (kind === 'salida' ? 'Salida registrada' : 'Ingreso registrado'));
+      toast(editId ? 'Cambios guardados' : (kind === 'salida' ? 'Gasto extra registrado' : 'Ingreso registrado'));
       return loadAll();
     }).then(function () {
       renderAll();
-      setTab('gastos');
+      setTab(kind === 'ingreso' ? 'balance' : 'gastos');
     }).catch(function (e) { failForm(form, e); });
   }
 
@@ -1581,7 +1594,7 @@
       return loadAll();
     }).then(function () {
       renderAll();
-      setTab('gastos');
+      setTab(S.tab);
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
@@ -4222,7 +4235,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '81';
+  var APP_VERSION = '82';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4433,7 +4446,7 @@
       case 'edit-movement':
         S.movementKind = null;
         S.movementEditId = S.movementEditId === id ? null : id;
-        renderGastos();
+        renderTab();
         break;
       case 'cancel-movement':
         S.movementKind = null;
@@ -4592,8 +4605,8 @@
         }
         break;
       case 'kids-exit': openKidsExit(); break;
-      case 'cycle-edit': S.cycleEdit = !S.cycleEdit; renderGastos(); break;
-      case 'cycle-cancel': S.cycleEdit = false; renderGastos(); break;
+      case 'cycle-edit': S.cycleEdit = !S.cycleEdit; renderTab(); break;
+      case 'cycle-cancel': S.cycleEdit = false; renderTab(); break;
       case 'kids-forgot':
         $('welcome').classList.add('hidden');
         logout();
