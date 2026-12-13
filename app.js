@@ -636,7 +636,12 @@
           '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select id="pay-how-' + esc(d.id) + '">' + methodOptions(null) + '</select></label>' +
           payOptionsHtml(d, cuotas, rem) +
-          '</div>' + (FEATURE_PERDON ? forgivenessHtml(d) : '');
+          '</div>' +
+          '<div class="card compact inst-edit"><label>Número de cuotas de esta deuda' +
+          '<input id="inst-n-' + esc(d.id) + '" type="number" min="1" max="360" inputmode="numeric" value="' + d.installments + '"></label>' +
+          '<button type="button" class="btn block" data-action="set-installments" data-id="' + esc(d.id) + '">Cambiar número de cuotas</button>' +
+          '<p class="muted">Las cuotas se vuelven a calcular. No se puede cambiar si ya hay cuotas pagadas.</p></div>' +
+          (FEATURE_PERDON ? forgivenessHtml(d) : '');
         cuotas.forEach(function (x) {
           var isPaid = !!x.paid_on;
           html += '<div class="item' + (isPaid ? ' paid' : '') + '"><div class="item-main">' +
@@ -701,6 +706,26 @@
     s += '<button type="button" class="btn block" data-action="pay-all" data-id="' + esc(d.id) +
       '">Saldar todas las pendientes (' + pend.length + ' · ' + GF.formatCents(rem) + ')</button>';
     return s;
+  }
+
+  // Cambia el número de cuotas de una deuda; la base de datos regenera las cuotas si no hay pagos.
+  function setInstallments(debtId) {
+    var input = $('inst-n-' + debtId);
+    var n = input ? parseInt(input.value, 10) : NaN;
+    if (!(n >= 1 && n <= 360)) { toast('Pon un número de cuotas entre 1 y 360', true); return; }
+    sb.from('debts').update({ installments: n }).eq('id', debtId).then(function (r) {
+      if (r.error) throw r.error;
+      return loadAll();
+    }).then(function () {
+      var d = S.debts.filter(function (x) { return x.id === debtId; })[0];
+      if (!d || d.installments !== n) {
+        toast('No se cambió: esta deuda ya tiene cuotas pagadas', true);
+      } else {
+        toast('Ahora son ' + n + ' cuotas');
+      }
+      renderAll();
+      setTab('deudas');
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   function payNext(debtId, n) {
@@ -2777,7 +2802,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '35';
+  var APP_VERSION = '36';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -2967,6 +2992,7 @@
         break;
       case 'undo-installment': undoInstallment(id); break;
       case 'pay-next': payNext(id, parseInt(el.getAttribute('data-n'), 10) || 1); break;
+      case 'set-installments': setInstallments(id); break;
       case 'settle-ledger': settleLedger(id); break;
       case 'toggle-forgive':
         S.forgiveOpenId = S.forgiveOpenId === id ? null : id;
