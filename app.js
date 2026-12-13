@@ -3921,7 +3921,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '61';
+  var APP_VERSION = '62';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3933,7 +3933,7 @@
     var dark = pref === 'oscuro' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#1f4a86' : '#1f5fae');
+    if (meta) meta.setAttribute('content', dark ? '#0f1624' : '#f2f5fa');
     var btns = document.querySelectorAll('[data-action="set-theme"]');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('primary', btns[i].getAttribute('data-theme') === pref);

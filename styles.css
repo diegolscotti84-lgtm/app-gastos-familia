@@ -489,7 +489,7 @@ body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
 /* Tablet en horizontal (modo niños): la semana entera cabe sin desplazarse */
 @media (orientation: landscape) and (min-width: 900px) and (max-height: 900px) {
   .kids-mode .wk th, .kids-mode .wk td { font-size: 14px; padding: 2px 5px; }
-  .kids-mode .wk-cell { height: calc((100vh - 240px) / 13); }
+  .kids-mode .wk-cell { height: calc((100vh - 240px) / 13); height: calc((100dvh - 240px) / 13); }
   .kids-mode .wk thead th { padding: 3px 2px; }
   .kids-mode .wk-scroll { margin-top: 2px; }
 }
@@ -554,3 +554,19 @@ details.fold .form { margin-top: 8px; }
 .pm-line input[name=pmlast4] { flex: 0 0 90px; }
 .pm-line select { flex: 1 1 auto; min-width: 0; }
 .pm-line .btn.mini { flex: 1 1 0; padding: 6px 10px; }
+
+/* Pantalla completa en el móvil (versión 62): la app se dibuja también detrás de la barra de estado
+   y de la barra de navegación de Android (viewport-fit=cover) y deja el margen justo con safe-area. */
+:root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+html, body { background: var(--bg); }
+.view { min-height: 100vh; min-height: 100dvh; padding-top: calc(16px + var(--safe-top)); }
+#view-main { padding-top: calc(var(--top-h) + var(--safe-top)); }
+body.top-hidden #view-main { padding-top: var(--safe-top); }
+#view-main .topbar { padding-top: calc(10px + var(--safe-top)); min-height: calc(var(--top-h) + var(--safe-top)); }
+/* Franja bajo la barra de estado con el color de fondo cuando la cabecera se oculta */
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-top); background: var(--bg); z-index: 29; pointer-events: none; }
+.bottom-nav { padding-bottom: var(--safe-bottom); }
+.toast { bottom: calc(88px + var(--safe-bottom)); }
+.sheet-open, .fab-row { bottom: calc(70px + var(--safe-bottom)); }
+.sheet { padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); }
+.camera-box { padding: calc(12px + var(--safe-top)) 12px calc(12px + var(--safe-bottom)); }
