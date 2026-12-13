@@ -1226,8 +1226,8 @@
       }
       return '<div class="item xfer-row"><div class="item-main"><div class="item-title">' + esc(it.name) + '</div>' +
         '<div class="item-sub">Presupuesto ' + GF.formatCents(en.amount) + ' · mi parte <b>' + GF.formatCents(en.mine) + '</b></div>' + adj +
-        '<label class="xfer-when">Se paga <select data-paywhen="' + esc(it.id) + '" aria-label="Cuándo se paga">' +
-        payWhenOptions(it.pay_when) + '</select></label></div>' + sel + '</div>';
+        '</div><select class="xfer-date" data-paywhen="' + esc(it.id) + '" aria-label="Cuándo se paga" title="Cuándo se paga">' +
+        payWhenOptions(it.pay_when) + '</select>' + sel + '</div>';
     };
     var byDay = function (x, y) {
       var dx = payDay(x.item), dy = payDay(y.item);
@@ -3989,7 +3989,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '64';
+  var APP_VERSION = '65';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
