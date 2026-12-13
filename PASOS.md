@@ -29,6 +29,7 @@ Si un archivo ya lo ejecutaste antes, puedes volver a ejecutarlo: no borra datos
 | 16 | `supabase/16_perdon_deudas.sql` | **Pendiente** (perdón de deuda, ejecutar después del 15) |
 | 17 a 21 | `supabase/17_...` a `supabase/21_...` | Ajustes de deudas (en orden) |
 | 23 | `supabase/23_seguridad_rls.sql` | **Pendiente** (seguridad: cierra la base de datos; ejecutar después del 22; al final debe salir una tabla vacía) |
+| 24 | `supabase/24_repartos_y_meses.sql` | **Pendiente** (repartos personalizables y fechas de cada mes; después del 23) |
 
 Si sale un error, copia el texto y envíamelo.
 

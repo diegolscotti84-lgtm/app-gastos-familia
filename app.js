@@ -24,6 +24,8 @@
     agendaCells: [],
     agendaEvents: [],
     agendaMissing: false,
+    budgetCycles: [],
+    cycleEdit: false,
     agendaEdit: null,
     agendaView: null,
     weekStart: null,
@@ -263,8 +265,10 @@
           sb.from('debt_forgiveness').select('*').eq('household_id', S.householdId),
           sb.from('agenda_rows').select('*').eq('household_id', S.householdId).order('line', { ascending: true }),
           sb.from('agenda_cells').select('*').eq('household_id', S.householdId),
-          sb.from('agenda_events').select('*').eq('household_id', S.householdId).order('start_date', { ascending: true })
+          sb.from('agenda_events').select('*').eq('household_id', S.householdId).order('start_date', { ascending: true }),
+          sb.from('budget_cycles').select('*').eq('household_id', S.householdId)
         ]).then(function (r) {
+          S.budgetCycles = r[5].error ? [] : (r[5].data || []);
           S.debtLedger = r[0].error ? [] : (r[0].data || []);
           S.debtForgiveness = r[1].error ? [] : (r[1].data || []);
           // Agenda semanal (archivo 22).
@@ -542,11 +546,80 @@
     $('profile-contrib').value = me ? GF.centsToInput(me.monthly_contribution_cents || 0) : '0,00';
     $('household-name').value = S.household.name;
     $('household-cycle').value = cycleDay();
+    $('household-splits').value = splitRatiosText();
     for (var i = 0; i < 3; i++) {
       $('child-name-' + (i + 1)).value = S.children[i] ? S.children[i].name : 'Hijo ' + (i + 1);
     }
     $('invite-box').classList.toggle('hidden', !!partnerRow());
     $('invite-code').textContent = S.household.invite_code;
+  }
+
+  // ---------- repartos (Ajustes > Hogar) ----------
+  // Cada número es el reparto mayor: 50 = 50/50, 70 = 70/30, 60 = 60/40, 100 = 100/0.
+  function splitRatios() {
+    var o = S.household && S.household.split_options;
+    var list = (o && o.length ? o : [50, 70, 100]).map(function (x) { return parseInt(x, 10); });
+    return list.filter(function (x, i) { return x >= 50 && x <= 100 && list.indexOf(x) === i; })
+      .sort(function (a, b) { return a - b; });
+  }
+
+  // Opciones de reparto para los formularios: [valor 'pct|miembro', texto, mi parte].
+  function splitChoices(withHundred) {
+    var me = meId();
+    var p = partnerRow();
+    var pn = p ? p.display_name : 'pareja';
+    var out = [];
+    splitRatios().forEach(function (r) {
+      if (r === 50) out.push(['50|', '50 / 50', 50]);
+      else if (r === 100) {
+        if (!withHundred) return;
+        out.push(['100|' + me, '100 % yo', 100]);
+        if (p) out.push(['100|' + p.user_id, '100 % ' + pn, 0]);
+      } else {
+        var q = 100 - r;
+        out.push([r + '|' + me, r + ' % yo / ' + q + ' % ' + pn, r]);
+        out.push([q + '|' + me, q + ' % yo / ' + r + ' % ' + pn, q]);
+      }
+    });
+    return out;
+  }
+
+  // Valor canónico de un reparto guardado (siempre relativo a mí, salvo el 100 %).
+  function splitValueOf(pct, member) {
+    if (pct === 50) return '50|';
+    if (pct === 100) return '100|' + member;
+    if (pct === 0) return '100|' + otherId(member);
+    return (member === meId() ? pct : 100 - pct) + '|' + meId();
+  }
+
+  function splitOptionsHtml(withHundred, selected) {
+    var list = splitChoices(withHundred);
+    if (selected && !list.some(function (o) { return o[0] === selected; })) {
+      var mine = parseInt(selected.split('|')[0], 10);
+      list.push([selected, mine + ' % yo / ' + (100 - mine) + ' %', mine]);
+    }
+    return list.map(function (o) {
+      return '<option value="' + esc(o[0]) + '"' + (o[0] === (selected || '50|') ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+    }).join('');
+  }
+
+  // Texto de Ajustes: "50/50, 70/30, 100/0".
+  function splitRatiosText() {
+    return splitRatios().map(function (r) { return r + '/' + (100 - r); }).join(', ');
+  }
+
+  function parseSplitRatios(text) {
+    var out = [];
+    var bad = false;
+    String(text || '').split(/[,;\s]+/).forEach(function (part) {
+      if (!part) return;
+      var a = parseInt(part.split(/[\/-]/)[0], 10);
+      if (isNaN(a) || a < 0 || a > 100) { bad = true; return; }
+      var r = Math.max(a, 100 - a);
+      if (out.indexOf(r) < 0) out.push(r);
+    });
+    if (bad || !out.length) return null;
+    return out.sort(function (x, y) { return x - y; });
   }
 
   // ---------- deudas ----------
@@ -926,7 +999,10 @@
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
 
-    var html = '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>';
+    var html = '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>' +
+      '<p class="muted">Mes de nómina: del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) +
+      ' <button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></p>' +
+      (S.cycleEdit ? cycleFormHtml(month) : '');
     S.members.forEach(function (m) {
       var need = m.monthly_contribution_cents || 0;
       var have = ingresos[m.user_id] || 0;
@@ -1021,11 +1097,11 @@
     }).join('');
   }
 
-  // Grupo del reparto: 50/50 es de la casa, 70/30 es reparto de niños, 100 % de uno solo.
+  // Grupo del reparto: 50/50 es de la casa, 70/30 (u otro) es reparto de niños, 100 % de uno solo.
   function splitGroup(it) {
     if (it.split_pct === 50) return 'casa';
-    if (it.split_pct === 30 || it.split_pct === 70) return 'ninos';
-    return 'otros';
+    if (it.split_pct === 100 || it.split_pct === 0) return 'otros';
+    return 'r' + Math.max(it.split_pct, 100 - it.split_pct);
   }
 
   // Cuánto transfiero yo este mes desde mi cuenta personal a la común.
@@ -1033,7 +1109,7 @@
     var entries = houseEntries(month);
     var total = 0;
     var byStage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
-    var groups = { casa: [], ninos: [], otros: [] };
+    var groups = { casa: [], otros: [] };
     entries.forEach(function (en) {
       var it = en.item;
       var pct = pickFor(it.id, month);
@@ -1042,12 +1118,13 @@
       en.mine = Math.round(en.amount * pct / 100);
       total += en.mine;
       byStage[payStage(it)] += en.mine;
-      groups[splitGroup(it)].push(en);
+      var gk = splitGroup(it);
+      (groups[gk] = groups[gk] || []).push(en);
     });
     var rowHtml = function (en) {
       var it = en.item;
       var sel = '<select data-xfer="' + esc(it.id) + '" data-month="' + esc(month) + '" aria-label="Mi parte">' +
-        [0, 30, 50, 70, 100].map(function (v) {
+        pickValues(en.pct).map(function (v) {
           return '<option value="' + v + '"' + (v === en.pct ? ' selected' : '') + '>' + v + ' %</option>';
         }).join('') + '</select>';
       var adj = '';
@@ -1069,11 +1146,19 @@
       return dx - dy || String(x.item.name).localeCompare(String(y.item.name), 'es');
     };
     var rows = '';
-    [['casa', 'Casa · 50 / 50'], ['ninos', 'Niños · 70 / 30'], ['otros', 'Solo de uno · 100 %']].forEach(function (g) {
-      var list = groups[g[0]].sort(byDay);
+    var order = [['casa', 'Casa · 50 / 50']];
+    Object.keys(groups).filter(function (k) { return k.charAt(0) === 'r'; })
+      .sort(function (a, b) { return parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10); })
+      .forEach(function (k) {
+        var r = parseInt(k.slice(1), 10);
+        order.push([k, (r === 70 ? 'Niños' : 'Reparto') + ' · ' + r + ' / ' + (100 - r)]);
+      });
+    order.push(['otros', 'Solo de uno · 100 %']);
+    order.forEach(function (g) {
+      var list = (groups[g[0]] || []).sort(byDay);
       if (!list.length) return;
       var sub = list.reduce(function (t, en) { return t + en.mine; }, 0);
-      rows += '<h3 class="grp-h grp-' + (g[0] === 'ninos' ? 'ninos' : 'casa') + '">' + g[1] +
+      rows += '<h3 class="grp-h grp-' + (g[0].charAt(0) === 'r' ? 'ninos' : 'casa') + '">' + g[1] +
         ' <span class="muted">· mi parte ' + GF.formatCents(sub) + '</span></h3>';
       list.forEach(function (en) { rows += rowHtml(en); });
     });
@@ -1118,6 +1203,14 @@
       '<p>Total a transferir: <b>' + GF.formatCents(total) + '</b></p></div>';
   }
 
+  // Porcentajes que se pueden elegir en "mi parte": 0, 100 y los de los repartos configurados.
+  function pickValues(current) {
+    var vals = [0, 100];
+    splitRatios().forEach(function (r) { [r, 100 - r].forEach(function (v) { if (vals.indexOf(v) < 0) vals.push(v); }); });
+    if (current !== null && current !== undefined && vals.indexOf(current) < 0) vals.push(current);
+    return vals.sort(function (a, b) { return a - b; });
+  }
+
   function savePayWhen(itemId, value) {
     sb.from('house_items').update({ pay_when: value || null }).eq('id', itemId).then(function (r) {
       if (r.error) throw r.error;
@@ -1151,9 +1244,7 @@
     var isSalida = kind === 'salida';
     var me = meId();
     var p = partnerRow();
-    var splitOpts = '<option value="50|">50 / 50</option>' +
-      '<option value="70|' + esc(me) + '">70 % yo / 30 % pareja</option>' +
-      (p ? '<option value="30|' + esc(me) + '">30 % yo / 70 % pareja</option>' : '');
+    var splitOpts = splitOptionsHtml(false, '50|');
     return '<form id="movement-form" class="card form">' +
       '<h2>' + (isSalida ? 'Nueva salida' : 'Nuevo ingreso') + '</h2>' +
       '<input type="hidden" name="kind" value="' + kind + '">' +
@@ -1660,7 +1751,10 @@
       html += '<div class="item-actions"><button type="button" class="btn" data-action="week-today">Esta semana</button></div>';
     }
     html += weekGridHtml(start);
-    if (!isKids()) {
+    if (isKids()) {
+      html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Añadir evento</button></div>';
+      if (S.agendaEdit && S.agendaEdit.type === 'event') html += agendaEditorHtml();
+    } else {
       html += '<p class="muted">Toca una casilla para cambiar solo ese día, o el nombre de la línea para su horario habitual. ' +
         'Las casillas con borde de puntos son cambios de un día.</p>';
       html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button></div>';
@@ -1851,7 +1945,7 @@
   function splitLabel(item) {
     if (item.split_pct === 50) return '50 / 50';
     if (item.split_pct === 100) return '100 % ' + memberName(item.split_member);
-    var other = item.split_pct === 70 ? 30 : 70;
+    var other = 100 - item.split_pct;
     return item.split_pct + ' % ' + memberName(item.split_member) + ' / ' + other + ' % ' +
       (item.split_member === meId() ? partnerName() : memberName(meId()));
   }
@@ -1863,16 +1957,61 @@
     return d ? d : 28;
   }
 
+  // Día en que empieza un mes de nómina AAAA-MM: el que se haya movido a mano (tabla budget_cycles)
+  // o, si no, el día cycle_day del mes anterior.
+  function cycleStart(month) {
+    for (var i = 0; i < S.budgetCycles.length; i++) {
+      if (S.budgetCycles[i].month === month) return S.budgetCycles[i].start_date;
+    }
+    var prev = shiftMonth(month, -1);
+    var last = new Date(parseInt(prev.slice(0, 4), 10), parseInt(prev.slice(5, 7), 10), 0).getDate();
+    var d = Math.min(cycleDay(), last);
+    if (d <= 1) return month + '-01';
+    return prev + '-' + pad(d);
+  }
+
+  // Último día de un mes de nómina: el día antes de que empiece el siguiente.
+  function cycleEnd(month) { return addDays(cycleStart(shiftMonth(month, 1)), -1); }
+
   // Mes de nómina al que pertenece una fecha AAAA-MM-DD.
   function cycleMonthOf(iso) {
-    var y = parseInt(iso.slice(0, 4), 10);
-    var m = parseInt(iso.slice(5, 7), 10);
-    var d = parseInt(iso.slice(8, 10), 10);
-    if (d >= cycleDay()) {
-      m += 1;
-      if (m > 12) { m = 1; y += 1; }
-    }
-    return y + '-' + pad(m);
+    var m0 = iso.slice(0, 7);
+    var next = shiftMonth(m0, 1);
+    if (iso >= cycleStart(next)) return next;
+    if (iso >= cycleStart(m0)) return m0;
+    return shiftMonth(m0, -1);
+  }
+
+  function cycleFormHtml(month) {
+    return '<form id="cycle-form" class="card form compact" data-month="' + esc(month) + '">' +
+      '<h2>Fechas de ' + esc(monthLabel(month)) + '</h2>' +
+      '<p class="muted">Cuándo empieza y termina este mes de nómina. El mes siguiente empezará el día después del final.</p>' +
+      '<label>Empieza<input name="cstart" type="date" required value="' + cycleStart(month) + '"></label>' +
+      '<label>Termina<input name="cend" type="date" required value="' + cycleEnd(month) + '"></label>' +
+      '<div class="item-actions"><button type="submit" class="btn primary">Guardar fechas</button>' +
+      '<button type="button" class="btn" data-action="cycle-cancel">Cancelar</button></div></form>';
+  }
+
+  function saveCycle(form) {
+    var month = form.getAttribute('data-month');
+    var start = form.elements.cstart.value;
+    var end = form.elements.cend.value;
+    if (!start || !end || end < start) { toast('Revisa las fechas', true); return; }
+    setBusy(form, true);
+    sb.from('budget_cycles').upsert([
+      { household_id: S.householdId, month: month, start_date: start },
+      { household_id: S.householdId, month: shiftMonth(month, 1), start_date: addDays(end, 1) }
+    ], { onConflict: 'household_id,month' }).then(function (r) {
+      if (r.error) throw r.error;
+      S.cycleEdit = false;
+      toast('Fechas del mes guardadas');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+    }).catch(function (e) {
+      setBusy(form, false);
+      toast(/budget_cycles/.test(errMsg(e)) ? 'Falta ejecutar el SQL 24 en Supabase' : errMsg(e), true);
+    });
   }
 
   // Mes de presupuesto de hoy.
@@ -2254,10 +2393,7 @@
       '<label>Categoría (si no es supermercado)<select name="tccat">' +
       GF.CATEGORIES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('') +
       '</select></label>' +
-      '<label>Si no es supermercado, reparto<select name="tcsplit">' +
-      '<option value="50|">50 / 50</option>' +
-      '<option value="70|' + esc(me) + '">70 % yo / 30 % pareja</option>' +
-      (p ? '<option value="30|' + esc(me) + '">30 % yo / 70 % pareja</option>' : '') +
+      '<label>Si no es supermercado, reparto<select name="tcsplit">' + splitOptionsHtml(false, '50|') +
       '</select></label>' +
       '<p class="muted">Líneas leídas: ' + ((d.lines || []).length) + '. Revisa el importe antes de guardar.</p>' +
       '<button type="submit" class="btn primary block">Guardar gasto</button>' +
@@ -2455,14 +2591,7 @@
     if (id !== 'new') S.houseItems.forEach(function (x) { if (x.id === id) it = x; });
     var me = meId();
     var p = partnerRow();
-    var splitOpts = [
-      ['50|', '50 / 50'],
-      ['70|' + me, '70 % yo / 30 % pareja'],
-      ['30|' + me, '30 % yo / 70 % pareja'],
-      ['100|' + me, '100 % yo']
-    ];
-    if (p) splitOpts.push(['100|' + p.user_id, '100 % ' + esc(p.display_name)]);
-    var curSplit = it ? (it.split_pct === 50 ? '50|' : it.split_pct === 100 ? '100|' + it.split_member : it.split_pct + '|' + it.split_member) : '50|';
+    var curSplit = it ? splitValueOf(it.split_pct, it.split_member) : '50|';
     var lines = '';
     if (it && it.frequency === 'fraccionado') {
       S.houseSchedule.forEach(function (sc) {
@@ -2477,9 +2606,7 @@
       '>Casa</option><option value="ninos"' + (it && it.group_name === 'ninos' ? ' selected' : '') + '>Niños</option></select></label>' +
       '<label>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
       (it ? GF.centsToInput(it.amount_cents) : '') + '"></label>' +
-      '<label>Reparto<select name="hsplit">' + splitOpts.map(function (o) {
-        return '<option value="' + o[0] + '"' + (o[0] === curSplit ? ' selected' : '') + '>' + o[1] + '</option>';
-      }).join('') + '</select></label>' +
+      '<label>Reparto<select name="hsplit">' + splitOptionsHtml(true, curSplit) + '</select></label>' +
       '<label>Frecuencia<select name="hfreq">' +
       ['mensual', 'bimestral', 'fraccionado'].map(function (f) {
         var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses', fraccionado: 'Pagos en meses concretos' }[f];
@@ -2810,7 +2937,7 @@
     html += '<div class="card shop-add"><div class="shop-add-row">' +
       '<input id="shop-compra-name" maxlength="80" placeholder="Añadir producto (ej: leche)" aria-label="Producto">' +
       '<button type="button" class="btn primary" data-action="add-shop" data-kind="compra">Añadir</button></div>' +
-      (isKids() ? '' : '<p class="muted">Doble toque en un producto para editarlo.</p>') + '</div>';
+      '<p class="muted">Doble toque en un producto para editarlo.</p></div>';
     if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
 
     // Vista elegida: por categorías (con cabeceras) o alfabética (una sola lista). Pendientes arriba en ambas.
@@ -2888,11 +3015,8 @@
           '<label>Fecha<input name="xdate" type="date" required value="' + todayIso() + '"></label>' +
           '<label>Quién pagó<select name="xpaidby">' + payerOptions(null) + '</select></label>' +
           '<label>Cómo<select name="xmethod">' + methodOptions(null) + '</select></label>' +
-          '<div id="xsplit-wrap" style="display:none"><label>¿El reparto es 50/50 o 70/30?<select name="xsplit">' +
-          '<option value="50|">50 / 50</option>' +
-          '<option value="70|' + esc(meId()) + '">70 % yo / 30 % pareja</option>' +
-          (partnerRow() ? '<option value="30|' + esc(meId()) + '">30 % yo / 70 % pareja</option>' : '') +
-          '</select></label></div>' +
+          '<div id="xsplit-wrap" style="display:none"><label>¿Qué reparto tiene?<select name="xsplit">' +
+          splitOptionsHtml(false, '50|') + '</select></label></div>' +
           '<button type="submit" class="btn primary block">Guardar como gasto extra</button>' +
           '</form>';
       }
@@ -3026,9 +3150,14 @@
 
     $('ef-payer').innerHTML = '<option value="' + esc(meId()) + '">Yo</option>' +
       (p ? '<option value="' + esc(p.user_id) + '">' + esc(p.display_name) + '</option>' : '');
-    $('ef-split').innerHTML = '<option value="50">50% / 50%</option>' +
-      '<option value="70">70% yo / 30% pareja</option>' +
-      '<option value="30">30% yo / 70% pareja</option>';
+    var efSplits = splitChoices(false);
+    if (e && e.split_pct !== 50) {
+      var efMine = e.split_member === meId() ? e.split_pct : 100 - e.split_pct;
+      if (!efSplits.some(function (o) { return o[2] === efMine; })) efSplits.push(['', efMine + ' % yo / ' + (100 - efMine) + ' %', efMine]);
+    }
+    $('ef-split').innerHTML = efSplits.map(function (o) {
+      return '<option value="' + o[2] + '">' + esc(o[1]) + '</option>';
+    }).join('');
     var ch = '<option value="">General</option>';
     S.children.forEach(function (c) {
       ch += '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>';
@@ -3170,6 +3299,13 @@
     var upd = { name: name };
     var cd = parseInt(($('household-cycle') || {}).value, 10);
     if (cd >= 1 && cd <= 31 && cd !== cycleDay()) upd.cycle_day = cd;
+    var splitsTxt = $('household-splits') ? $('household-splits').value : '';
+    if (splitsTxt && splitsTxt !== splitRatiosText()) {
+      var ratios = parseSplitRatios(splitsTxt);
+      if (!ratios) { toast('Revisa los repartos (ej: 50/50, 70/30, 60/40, 100/0)', true); return; }
+      if (!('split_options' in S.household)) { toast('Falta ejecutar el SQL 24 en Supabase', true); return; }
+      upd.split_options = ratios;
+    }
     sb.from('households').update(upd).eq('id', S.householdId).then(function (r) {
       if (r.error) throw r.error;
       toast('Nombre del hogar guardado');
@@ -3341,7 +3477,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '41';
+  var APP_VERSION = '42';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -3664,6 +3800,8 @@
         break;
       case 'agenda-delete-event': deleteAgendaEvent(id); break;
       case 'kids-exit': openKidsExit(); break;
+      case 'cycle-edit': S.cycleEdit = !S.cycleEdit; renderGastos(); break;
+      case 'cycle-cancel': S.cycleEdit = false; renderGastos(); break;
       case 'kids-forgot':
         $('welcome').classList.add('hidden');
         logout();
@@ -3711,6 +3849,7 @@
       case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), f.elements.ctext.value.trim(), f); break;
       case 'agenda-event-form': saveAgendaEvent(f); break;
       case 'kids-form': enterKids(f); break;
+      case 'cycle-form': saveCycle(f); break;
       case 'kids-exit-form': exitKids(f); break;
       default: break;
     }
@@ -3767,7 +3906,7 @@
     document.addEventListener('change', onChange);
     document.addEventListener('dblclick', function (ev) {
       var row = ev.target.closest ? ev.target.closest('[data-shop-row]') : null;
-      if (!row || isKids()) return;
+      if (!row) return;
       S.shopEditId = row.getAttribute('data-shop-row');
       renderListas();
     });

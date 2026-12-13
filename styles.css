@@ -482,8 +482,8 @@ body.top-hidden #view-main { padding-top: 0; }
 .bottom-nav .kids-only { display: none; }
 .kids-mode .bottom-nav .kids-only { display: block; }
 .kids-mode .bottom-nav [data-tab]:not([data-kids]) { display: none; }
-.kids-mode #tab-listas .btn.danger, .kids-mode #tab-listas [data-action="edit-shop"] { display: none; }
 .kids-mode .wk-cell, .kids-mode .wk th.wk-lab { cursor: default; }
 @media (min-width: 900px) { .kids-mode .wk th, .kids-mode .wk td { font-size: 15px; } .kids-mode .wk-cell { height: 46px; } }
 /* La agenda semanal aprovecha el ancho en tablet y ordenador */
 body.on-agenda main, body.on-agenda #view-main { max-width: 1200px; }
+.btn.mini { min-height: 0; padding: 2px 10px; font-size: 13px; width: auto; }
