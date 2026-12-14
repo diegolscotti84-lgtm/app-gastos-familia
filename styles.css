@@ -704,10 +704,10 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .import-btn { margin: 0 0 8px; }
 .imp-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-weight: 400; cursor: pointer; }
 .imp-row.dup { background: var(--pend-bg); border-color: var(--pend-line); }
-.imp-row input { flex: 0 0 auto; width: 18px; height: 18px; min-height: 0; margin: 0; }
+.imp-row input[type=checkbox] { flex: 0 0 auto; width: 18px; height: 18px; min-height: 0; margin: 0; }
 .imp-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .imp-c { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
-.imp-name { font-size: 13px; font-weight: 600; padding: 4px 6px; min-height: 0; margin: 0 0 2px; width: 100%; }
+.imp-row .imp-name { display: block; box-sizing: border-box; width: 100%; height: auto; min-height: 32px; font-size: 13px; font-weight: 600; padding: 4px 6px; margin: 0 0 2px; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .imp-bank { opacity: .7; overflow-wrap: anywhere; }
 .imp-s { font-size: 10.5px; color: var(--muted); }
 .imp-a { flex: 0 0 auto; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
