@@ -1194,7 +1194,7 @@
       if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
       var who = commonPaidPersonal(it, hp);
-      rows.push({ date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents, warn: who });
+      rows.push({ itemId: it ? it.id : null, date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents, warn: who });
     });
     // Gastos personales (100 % de una persona) que salieron de la cuenta común, por persona.
     var warnBy = {};
@@ -1889,13 +1889,18 @@
   // Buscador de Gastos Extra: busca en el concepto (y la categoría) o en el importe.
   // "34", "12,42" o "12.42" encuentran el importe; el texto ignora mayúsculas y acentos.
   function extraMatches(x, q) {
+    return textMatches(q, (x.description || '') + ' ' + (x.category || ''), x.amount_cents);
+  }
+
+  // Coincide si el texto (sin mayúsculas ni acentos) contiene la búsqueda o si es un importe que coincide.
+  function textMatches(q, text, cents) {
     var t = normText(q);
-    var amt = GF.formatCents(x.amount_cents).replace(/[^0-9,]/g, '');
+    var amt = cents === null || cents === undefined ? '' : GF.formatCents(cents).replace(/[^0-9,]/g, '');
     var qa = String(q).replace(/\s|€/g, '');
     qa = qa.indexOf(',') >= 0 ? qa.replace(/\./g, '') : qa.replace(/\./g, ',');
-    if (/^[0-9,]+$/.test(qa) && amt.indexOf(qa) >= 0) return true;
+    if (amt && /^[0-9,]+$/.test(qa) && amt.indexOf(qa) >= 0) return true;
     if (!t) return false;
-    return (normText(x.description) + ' ' + normText(x.category)).indexOf(t) >= 0;
+    return normText(text).indexOf(t) >= 0;
   }
 
   // Total y lista de gastos extra del mes, con el filtro Para quién, la búsqueda y el orden actuales.
@@ -1954,6 +1959,33 @@
   // Al escribir en el buscador solo se repinta la lista, para no perder el foco del campo.
   function onExtraSearch(ev) {
     var t = ev.target;
+    if (t && t.id === 'casa-search') {
+      // Solo se repinta la lista de Gastos Fijos (el campo no pierde el foco).
+      S.casaSearch = t.value;
+      var tmp = document.createElement('div');
+      tmp.innerHTML = casaHtml();
+      var nl = tmp.querySelector('#casa-list'), ol = $('casa-list');
+      if (nl && ol) ol.innerHTML = nl.innerHTML;
+      var cw = t.parentNode, cx = cw.querySelector('[data-action="casa-search-clear"]');
+      if (t.value && !cx) cw.insertAdjacentHTML('beforeend', '<button type="button" class="btn mini" data-action="casa-search-clear" aria-label="Borrar búsqueda">✕</button>');
+      if (!t.value && cx) cx.remove();
+      return;
+    }
+    if (t && t.id === 'sheet-search') {
+      sheetView().q = t.value;
+      var sw = t.parentNode, sx = sw.querySelector('[data-action="sheet-search-clear"]');
+      if (t.value && !sx) sw.insertAdjacentHTML('beforeend', '<button type="button" class="btn mini" data-action="sheet-search-clear" aria-label="Borrar búsqueda">✕</button>');
+      if (!t.value && sx) sx.remove();
+      sheetHighlight(true);
+      return;
+    }
+    if (t && t.id === 'sheet-filter-find') {
+      var fq = normText(t.value);
+      document.querySelectorAll('#sheet-tools .sf-opt').forEach(function (lb) {
+        lb.style.display = !fq || lb.getAttribute('data-sf').indexOf(fq) >= 0 ? '' : 'none';
+      });
+      return;
+    }
     if (!t || t.id !== 'extra-search') return;
     S.extraSearch = t.value;
     var box = $('extra-list');
@@ -2427,6 +2459,7 @@
       return loadAll();
     }).then(function () {
       renderAll();
+      if (S.sheetEditId) { S.sheetEditId = null; renderTab(); openSheet(true); return; }
       setTab(S.tab);
     }).catch(function (e) { toast(errMsg(e), true); });
   }
@@ -4475,6 +4508,16 @@
   }
 
   function renderCasa() {
+    var el = $('casa-content');
+    if (el) el.innerHTML = casaHtml();
+  }
+
+  // Buscador de Gastos Fijos: nombre, grupo o importe (como el de Gastos Extra).
+  function houseMatches(it, cents, q) {
+    return textMatches(q, it.name + ' ' + houseGroupLabel(it), cents);
+  }
+
+  function casaHtml() {
     var month = viewMonth();
     // Filtro que viene del aviso de Balance: solo gastos personales pagados con la cuenta común.
     var wf = S.casaWarnFilter;
@@ -4486,6 +4529,7 @@
       return px - py;
     });
     var notApplies = wf ? [] : notAppliesItems(month, entries);
+    var hq = (S.casaSearch || '').trim();
     var paid = 0, pending = 0;
     entries.forEach(function (en) {
       var pay = en.pay || housePaymentOf(en.item.id, month);
@@ -4499,6 +4543,21 @@
         '<p class="muted">Para corregir uno: "Deshacer pago" y vuelve a marcarlo pagado poniendo quién lo pagó.</p>' +
         '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
       if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
+    }
+    // Lupa pequeña para buscar un gasto fijo (como en Gastos Extra).
+    var hOpen = S.casaSearchOpen || !!hq;
+    html += '<div class="casa-search-row">' + (hOpen
+      ? '<div class="extra-search"><input id="casa-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar gasto fijo o importe" value="' + esc(S.casaSearch || '') + '">' +
+        (hq ? '<button type="button" class="btn mini" data-action="casa-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>' : '') +
+      '<button type="button" class="btn mini search-toggle' + (hOpen ? ' primary' : '') + '" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button></div>';
+    html += '<div id="casa-list">';
+    if (hq) {
+      entries = entries.filter(function (en) {
+        var pay = en.pay || housePaymentOf(en.item.id, month);
+        return houseMatches(en.item, pay ? pay.amount_cents : en.amount, hq);
+      });
+      notApplies = notApplies.filter(function (it) { return houseMatches(it, it.amount_cents, hq); });
+      if (!entries.length && !notApplies.length) html += '<p class="empty">Ningún gasto fijo coincide con «' + esc(hq) + '» este mes.</p>';
     }
     // El editor de un gasto fijo se abre justo debajo de ese gasto; solo el "Nuevo" va abajo del todo.
     var editShown = false;
@@ -4520,7 +4579,7 @@
       var list = entries.filter(function (en) { return inGroup(en.item, g); });
       var na = notApplies.filter(function (it) { return inGroup(it, g); });
       // Los grupos personales solo salen si tienen algún gasto.
-      if ((g[0] === 'personal' || wf) && !list.length && !na.length) return;
+      if ((g[0] === 'personal' || wf || hq) && !list.length && !na.length) return;
       // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
       html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + (g[0] === 'casa'
         ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' : '') + '</h3>';
@@ -4589,7 +4648,7 @@
 
     // Los gastos extraordinarios (salidas de la cuenta común) están ahora solo en la pestaña Gastos.
 
-    var unset = wf ? [] : houseUnset();
+    var unset = wf ? [] : houseUnset().filter(function (it) { return !hq || houseMatches(it, it.amount_cents, hq); });
     if (unset.length) {
       html += '<h3>Sin fecha todavía</h3>';
       unset.forEach(function (it) {
@@ -4603,10 +4662,11 @@
 
     if (S.houseEditId && !editShown) html += houseFormHtml(S.houseEditId);
     else html += '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo Gasto fijo</button>';
+    html += '</div>';
     // "Lo que transfiero este mes" (antes en Gastos): mismo mes que se está viendo aquí.
     html += transferBlockHtml(month);
     if (S.tab === 'casa') html = ticketConfirmHtml() + html;
-    $('casa-content').innerHTML = html;
+    return html;
   }
 
   function houseFormHtml(id) {
@@ -4733,6 +4793,7 @@
       return loadAll();
     }).then(function () {
       renderAll();
+      if (S.sheetEditId) { S.sheetEditId = null; renderTab(); openSheet(true); return; }
       setTab('casa');
     }).catch(function (e) { failForm(form, e); });
   }
@@ -4745,6 +4806,7 @@
       return loadAll();
     }).then(function () {
       renderAll();
+      if (S.sheetEditId) { S.sheetEditId = null; renderTab(); openSheet(true); return; }
       setTab('casa');
     }).catch(function (e) { toast(errMsg(e), true); });
   }
@@ -4900,21 +4962,211 @@
     return '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + (v === null || v === undefined || v === '' ? '—' : esc(String(v))) + '</td>';
   }
 
+  // Pestañas cuya tabla lleva filtro y orden en cada columna y lupa para buscar en toda la tabla.
+  var SHEET_TOOLS = ['casa', 'gastos', 'balance'];
+  function sheetHasTools() { return SHEET_TOOLS.indexOf(S.tab) >= 0; }
+  // Estado de la tabla de cada pestaña: orden, filtros por columna y búsqueda.
+  function sheetView() {
+    if (!S.sheetViews) S.sheetViews = {};
+    return S.sheetViews[S.tab] || (S.sheetViews[S.tab] = { sort: null, filters: {}, q: '' });
+  }
+
+  // Texto de cada celda de una fila (la casilla de Validado cuenta como Sí / No).
+  var sheetTpl = null;
+  function sheetRowTexts(cells) {
+    if (!sheetTpl) sheetTpl = document.createElement('template');
+    sheetTpl.innerHTML = '<table><tbody><tr>' + cells + '</tr></tbody></table>';
+    return Array.prototype.map.call(sheetTpl.content.querySelectorAll('td'), function (td) {
+      var chk = td.querySelector('input[type=checkbox]');
+      if (chk) return chk.checked ? 'Sí' : 'No';
+      var t = td.textContent.trim();
+      return t === '—' ? '' : t;
+    });
+  }
+
+  // Clave para ordenar: fechas dd/mm/aaaa e importes como números; el resto como texto.
+  function sheetSortKey(t) {
+    var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t);
+    if (m) return Number(m[3] + m[2] + m[1]);
+    var v = sheetValue(t);
+    return typeof v === 'number' ? v : t;
+  }
+  function sheetCompare(a, b) {
+    if (a === '' || b === '') return a === b ? 0 : a === '' ? 1 : -1; // vacíos al final
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    if (typeof a === 'number') return -1;
+    if (typeof b === 'number') return 1;
+    return a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' });
+  }
+
+  var FUNNEL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" fill="currentColor"/></svg>';
+
   function sheetTable(head, rows) {
-    var h = '<tr>' + head.map(function (t, i) { return '<th' + (i >= head.length - 3 && /Importe|Cuota|Total|Pendiente|Pagado|Gastos/.test(t) ? ' class="num"' : '') + '>' + esc(t) + '</th>'; }).join('') + '</tr>';
-    var b = rows.map(function (r) {
-      // Fila editable: {id, cells}. Al pulsarla se abre debajo el mismo formulario que en la lista.
-      if (r && r.cells !== undefined) {
-        var h = '<tr class="sheet-edit' + (S.sheetEditId === r.id ? ' sel' : '') + '" data-action="sheet-row" data-id="' + esc(r.id) + '">' + r.cells + '</tr>';
-        if (S.sheetEditId === r.id) {
-          var mv = S.movements.filter(function (m) { return m.id === r.id; })[0];
-          if (mv) h += '<tr class="sheet-form"><td colspan="' + head.length + '">' + movementFormHtml(mv.kind, mv) + '</td></tr>';
-        }
-        return h;
+    var tools = sheetHasTools();
+    var v = tools ? sheetView() : null;
+    var items = rows.map(function (r, i) {
+      var o = (r && r.cells !== undefined) ? r : { cells: Array.isArray(r) ? r.join('') : r };
+      return { id: o.id || null, kind: o.kind || 'mov', pin: !!o.pin, cells: o.cells, idx: i, texts: tools ? sheetRowTexts(o.cells) : null };
+    });
+    S.sheetRows = items;
+    var shown = items;
+    if (tools) {
+      var pinned = items.filter(function (x) { return x.pin; });
+      shown = items.filter(function (x) { return !x.pin; });
+      Object.keys(v.filters).forEach(function (c) {
+        var allow = v.filters[c];
+        if (!allow) return;
+        shown = shown.filter(function (x) { return allow.indexOf(x.texts[c] || '') >= 0; });
+      });
+      if (v.sort) {
+        var c = v.sort.col, dir = v.sort.dir;
+        shown = shown.slice().sort(function (x, y) {
+          return (sheetCompare(sheetSortKey(x.texts[c] || ''), sheetSortKey(y.texts[c] || '')) * dir) || (x.idx - y.idx);
+        });
       }
-      return '<tr>' + (Array.isArray(r) ? r.join('') : r) + '</tr>';
+      shown = pinned.concat(shown);
+    }
+    var h = '<tr>' + head.map(function (t, i) {
+      var num = i >= head.length - 3 && /Importe|Cuota|Total|Pendiente|Pagado|Gastos|Saldo/.test(t);
+      if (!tools) return '<th' + (num ? ' class="num"' : '') + '>' + esc(t) + '</th>';
+      var fOn = !!v.filters[i];
+      var sOn = v.sort && v.sort.col === i;
+      return '<th class="th-tools' + (num ? ' num' : '') + '"><span class="th-l">' + esc(t) + '</span><span class="th-btns">' +
+        '<button type="button" class="th-btn' + (fOn || S.sheetFilterCol === i ? ' on' : '') + '" data-action="sheet-filter" data-col="' + i + '" title="Filtrar" aria-label="Filtrar ' + esc(t) + '">' + FUNNEL_SVG + '</button>' +
+        '<button type="button" class="th-btn' + (sOn ? ' on' : '') + '" data-action="sheet-sort" data-col="' + i + '" title="Ordenar" aria-label="Ordenar ' + esc(t) + '">' +
+        (sOn ? (v.sort.dir > 0 ? '↑' : '↓') : '↕') + '</button></span></th>';
+    }).join('') + '</tr>';
+    var formShown = false;
+    var b = shown.map(function (r) {
+      // Fila editable: al pulsarla se abre debajo el mismo formulario que en la lista.
+      if (r.id) {
+        var sel = S.sheetEditId === r.id;
+        var html = '<tr class="sheet-edit' + (sel ? ' sel' : '') + '" data-action="sheet-row" data-kind="' + r.kind + '" data-id="' + esc(r.id) + '">' + r.cells + '</tr>';
+        if (sel && !formShown) {
+          var form = '';
+          if (r.kind === 'house') {
+            if (S.houseItems.some(function (x) { return x.id === r.id; })) form = houseFormHtml(r.id);
+          } else {
+            var mv = S.movements.filter(function (m) { return m.id === r.id; })[0];
+            if (mv) form = movementFormHtml(mv.kind, mv);
+          }
+          if (form) { formShown = true; html += '<tr class="sheet-form"><td colspan="' + head.length + '">' + form + '</td></tr>'; }
+        }
+        return html;
+      }
+      return '<tr>' + r.cells + '</tr>';
     }).join('');
-    return '<table class="table sheet-table"><thead>' + h + '</thead><tbody>' + (b || '<tr><td colspan="' + head.length + '">Sin datos</td></tr>') + '</tbody></table>';
+    var empty = items.length ? 'Ninguna fila con estos filtros' : 'Sin datos';
+    return '<table class="table sheet-table"><thead>' + h + '</thead><tbody>' + (b || '<tr><td colspan="' + head.length + '">' + empty + '</td></tr>') + '</tbody></table>';
+  }
+
+  // Barra de la tabla: lupa para buscar en toda la tabla, filtros activos y panel del filtro de una columna.
+  function sheetToolsHtml(head) {
+    if (!sheetHasTools()) return '';
+    var v = sheetView();
+    var html = '<div class="sheet-search">' +
+      '<span class="sheet-lupa" aria-hidden="true">🔍</span>' +
+      '<input id="sheet-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar en toda la tabla" value="' + esc(v.q) + '">' +
+      '<span id="sheet-hits" class="sheet-hits"></span>' +
+      '<button type="button" class="btn mini" data-action="sheet-search-next" title="Siguiente coincidencia" aria-label="Siguiente coincidencia">↓</button>' +
+      (v.q ? '<button type="button" class="btn mini" data-action="sheet-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') +
+      '</div>';
+    var act = Object.keys(v.filters).filter(function (c) { return v.filters[c]; });
+    if (act.length || v.sort) {
+      html += '<div class="sheet-active">' +
+        (act.length ? 'Filtro: ' + act.map(function (c) { return '<b>' + esc(head[c] || '') + '</b>'; }).join(', ') : '') +
+        (v.sort ? (act.length ? ' · ' : '') + 'Orden: <b>' + esc(head[v.sort.col] || '') + ' ' + (v.sort.dir > 0 ? '↑' : '↓') + '</b>' : '') +
+        ' <button type="button" class="btn mini" data-action="sheet-reset">✕ Quitar filtros y orden</button></div>';
+    }
+    var c = S.sheetFilterCol;
+    if (c !== null && c !== undefined && head[c] !== undefined) {
+      // Valores de esa columna en las filas que dejan pasar los demás filtros.
+      var rows = (S.sheetRows || []).filter(function (x) {
+        return !x.pin && Object.keys(v.filters).every(function (k) {
+          return Number(k) === c || !v.filters[k] || v.filters[k].indexOf(x.texts[k] || '') >= 0;
+        });
+      });
+      var counts = {};
+      rows.forEach(function (x) { var t = x.texts[c] || ''; counts[t] = (counts[t] || 0) + 1; });
+      var vals = Object.keys(counts).sort(function (a, b) { return sheetCompare(sheetSortKey(a), sheetSortKey(b)); });
+      var cur = v.filters[c];
+      html += '<div class="sheet-filter"><div class="sf-head"><b>Filtrar: ' + esc(head[c]) + '</b>' +
+        '<button type="button" class="btn mini" data-action="sheet-filter-close" aria-label="Cerrar">✕</button></div>' +
+        (vals.length > 8 ? '<input id="sheet-filter-find" type="search" autocomplete="off" placeholder="Buscar valor">' : '') +
+        '<div class="sf-btns"><button type="button" class="btn mini" data-action="sheet-filter-all">Todos</button>' +
+        '<button type="button" class="btn mini" data-action="sheet-filter-none">Ninguno</button></div>' +
+        '<div class="sf-list">' + vals.map(function (t) {
+          return '<label class="sf-opt" data-sf="' + esc(normText(t)) + '"><input type="checkbox" value="' + esc(t) + '"' +
+            (!cur || cur.indexOf(t) >= 0 ? ' checked' : '') + '> <span>' + (t ? esc(t) : '<i>(vacío)</i>') + '</span> <span class="muted">' + counts[t] + '</span></label>';
+        }).join('') + '</div>' +
+        '<div class="sf-btns"><button type="button" class="btn mini primary" data-action="sheet-filter-apply">Aplicar</button>' +
+        (cur ? '<button type="button" class="btn mini" data-action="sheet-filter-clear">Quitar filtro</button>' : '') + '</div></div>';
+    }
+    return html;
+  }
+
+  // Resalta en la tabla lo que se busca (sin distinguir mayúsculas ni acentos).
+  function sheetFold(ch) {
+    var f = ch.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    return f.length === 1 ? f : ch.toLowerCase();
+  }
+  function sheetHighlight(jump) {
+    var body = $('sheet-body');
+    var hitsEl = $('sheet-hits');
+    if (!body) return;
+    body.querySelectorAll('mark.sheet-mark').forEach(function (mk) {
+      var p = mk.parentNode;
+      p.replaceChild(document.createTextNode(mk.textContent), mk);
+      p.normalize();
+    });
+    body.querySelectorAll('tr.sheet-hit').forEach(function (tr) { tr.classList.remove('sheet-hit'); });
+    var q = sheetHasTools() ? (sheetView().q || '').trim() : '';
+    if (!q) { if (hitsEl) hitsEl.textContent = ''; S.sheetHit = -1; return; }
+    var needles = [Array.prototype.map.call(q, sheetFold).join('')];
+    // "12.42" también encuentra "12,42".
+    if (/^[\d.]+$/.test(q) && q.indexOf('.') >= 0) needles.push(q.replace(/\./g, ','));
+    var marks = [];
+    body.querySelectorAll('tbody tr:not(.sheet-form) td').forEach(function (td) {
+      var walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT, null);
+      var nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach(function (node) {
+        var txt = node.nodeValue;
+        var folded = Array.prototype.map.call(txt, sheetFold).join('');
+        var ranges = [];
+        needles.forEach(function (n) {
+          var from = 0, k;
+          while (n && (k = folded.indexOf(n, from)) >= 0) { ranges.push([k, k + n.length]); from = k + n.length; }
+        });
+        if (!ranges.length) return;
+        ranges.sort(function (a, b) { return a[0] - b[0]; });
+        var frag = document.createDocumentFragment();
+        var pos = 0;
+        ranges.forEach(function (r) {
+          if (r[0] < pos) return;
+          if (r[0] > pos) frag.appendChild(document.createTextNode(txt.slice(pos, r[0])));
+          var mk = document.createElement('mark');
+          mk.className = 'sheet-mark';
+          mk.textContent = txt.slice(r[0], r[1]);
+          frag.appendChild(mk);
+          marks.push(mk);
+          pos = r[1];
+        });
+        if (pos < txt.length) frag.appendChild(document.createTextNode(txt.slice(pos)));
+        node.parentNode.replaceChild(frag, node);
+        var tr = td.parentNode;
+        if (tr) tr.classList.add('sheet-hit');
+      });
+    });
+    var rowsHit = body.querySelectorAll('tr.sheet-hit').length;
+    if (hitsEl) hitsEl.textContent = marks.length ? rowsHit + (rowsHit === 1 ? ' fila' : ' filas') : 'Nada';
+    if (!marks.length) { S.sheetHit = -1; return; }
+    if (jump) {
+      S.sheetHit = jump === 'next' ? (S.sheetHit + 1) % marks.length : 0;
+      var cur = marks[S.sheetHit];
+      cur.classList.add('cur');
+      if (cur.scrollIntoView) cur.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
   }
 
   function sheetData(tab) {
@@ -4926,15 +5178,15 @@
       var head = ['Concepto', 'Grupo', 'Importe mes', 'Reparto', 'Estado', 'Pagado por', 'Cómo', 'Fecha pago'];
       var rows = houseEntries(month).map(function (en) {
         var pay = housePaymentOf(en.item.id, month);
-        return sheetCell(en.item.name) + sheetCell(houseGroupLabel(en.item)) +
+        return { id: en.item.id, kind: 'house', cells: sheetCell(en.item.name) + sheetCell(houseGroupLabel(en.item)) +
           sheetCell(GF.formatCents(pay ? pay.amount_cents : en.amount), 'num') + sheetCell(splitLabel(en.item)) +
           sheetCell(pay ? 'Pagado' : 'Pendiente', pay ? 'st-paid' : 'st-pend') +
           sheetCell(pay ? (pay.paid_by ? memberName(pay.paid_by) : 'Cuenta común') : '') +
-          sheetCell(pay ? pay.payment_method : '') + sheetCell(pay ? fmtDate(pay.paid_on) : '');
+          sheetCell(pay ? pay.payment_method : '') + sheetCell(pay ? fmtDate(pay.paid_on) : '') };
       });
       notAppliesItems(month, houseEntries(month)).forEach(function (it) {
-        rows.push(sheetCell(it.name) + sheetCell(houseGroupLabel(it)) +
-          sheetCell('No aplica') + sheetCell(splitLabel(it)) + sheetCell('No aplica') + sheetCell('') + sheetCell('') + sheetCell(''));
+        rows.push({ id: it.id, kind: 'house', cells: sheetCell(it.name) + sheetCell(houseGroupLabel(it)) +
+          sheetCell('No aplica') + sheetCell(splitLabel(it)) + sheetCell('No aplica') + sheetCell('') + sheetCell('') + sheetCell('') });
       });
       return { title: 'Casa y niños · ' + monthLabel(month), head: head, rows: rows };
     }
@@ -4943,7 +5195,7 @@
       var xl = S.extraShown || [];
       var xh = ['Validado', 'Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Cuenta', 'Reparto'];
       var xr = xl.map(function (x) {
-        return { id: x.id, cells: '<td class="val-cell">' + validatedBoxHtml(x) + '</td>' + sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
+        return { id: x.id, kind: 'mov', cells: '<td class="val-cell">' + validatedBoxHtml(x) + '</td>' + sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
           sheetCell(forWhoText(x)) + sheetCell(GF.formatCents(x.amount_cents), 'num') + sheetCell(accountLabel(x.member_id)) +
           sheetCell(movSplitText(x)) };
       });
@@ -4955,13 +5207,13 @@
       var run = op;
       var bh = ['Fecha', 'Concepto', 'Tipo', 'Detalle', 'Importe', 'Saldo'];
       var br = [];
-      if (op) br.push(sheetCell('') + sheetCell('Saldo inicial') + sheetCell('') + sheetCell('') + sheetCell('') + sheetCell(GF.formatCents(op), 'num'));
+      if (op) br.push({ pin: true, cells: sheetCell('') + sheetCell('Saldo inicial') + sheetCell('') + sheetCell('') + sheetCell('') + sheetCell(GF.formatCents(op), 'num') });
       bs.rows.forEach(function (r) {
         run += r.cents;
         var cells = sheetCell(fmtDate(r.date)) + sheetCell(r.text) +
           sheetCell(r.type === 'in' ? 'Entrada' : r.type === 'fijo' ? 'Gasto fijo' : r.type === 'personal' ? 'Tarjeta personal' : 'Gasto extra') + sheetCell(r.sub) +
           sheetCell(GF.formatCents(r.cents), 'num') + sheetCell(GF.formatCents(run), 'num');
-        br.push(r.id ? { id: r.id, cells: cells } : cells);
+        br.push(r.id ? { id: r.id, kind: 'mov', cells: cells } : r.itemId ? { id: r.itemId, kind: 'house', cells: cells } : cells);
       });
       return { title: 'Balance cuenta común · ' + monthLabel(bs.month), head: bh, rows: br };
     }
@@ -5013,8 +5265,13 @@
       if (!data) { toast('Esta pestaña no tiene tabla', true); return; }
       $('sheet-title').textContent = data.title;
       $('sheet-body').innerHTML = sheetTable(data.head, data.rows);
+      var hadFocus = document.activeElement && document.activeElement.id === 'sheet-search';
+      var tl = $('sheet-tools');
+      if (tl) tl.innerHTML = sheetToolsHtml(data.head);
+      if (hadFocus && $('sheet-search')) { var si = $('sheet-search'); si.focus(); si.setSelectionRange(si.value.length, si.value.length); }
       $('sheet').classList.remove('hidden');
       $('sheet-body').scrollTop = sc;
+      sheetHighlight(false);
     } catch (e) {
       toast('No se pudo crear la tabla: ' + errMsg(e), true);
     }
@@ -5052,7 +5309,10 @@
     table.querySelectorAll('tr').forEach(function (tr) {
       if (tr.classList.contains('sheet-form')) return;
       var r = [];
-      tr.querySelectorAll('th,td').forEach(function (c) { r.push(c.tagName === 'TH' ? c.textContent.trim() : sheetValue(c.textContent)); });
+      tr.querySelectorAll('th,td').forEach(function (c) {
+        var lab = c.tagName === 'TH' ? c.querySelector('.th-l') : null;
+        r.push(c.tagName === 'TH' ? (lab || c).textContent.trim() : sheetValue(c.textContent));
+      });
       rows.push(r);
     });
     toast('Creando Excel…');
@@ -5808,7 +6068,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '122';
+  var APP_VERSION = '123';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6123,6 +6383,7 @@
       case 'cancel-house':
         S.houseEditId = null;
         S.houseDraft = null;
+        if (S.sheetEditId) { S.sheetEditId = null; openSheet(true); break; }
         renderCasa();
         break;
       case 'delete-house': deleteHouseItem(id); break;
@@ -6200,14 +6461,78 @@
         S.transferOpen = !S.transferOpen;
         renderTab();
         break;
-      case 'sheet-open': openSheet(); break;
+      case 'sheet-open': S.sheetFilterCol = null; openSheet(); break;
       case 'set-theme': setTheme(el.getAttribute('data-theme')); break;
       case 'sheet-excel': exportSheetExcel(); break;
       case 'sheet-row':
         S.sheetEditId = S.sheetEditId === id ? null : id;
+        if (S.sheetEditId && el.getAttribute('data-kind') === 'house') { S.houseEditId = null; S.housePayItem = null; S.houseDraft = null; renderCasa(); }
         openSheet(true);
         break;
-      case 'sheet-close': S.sheetEditId = null; $('sheet').classList.add('hidden'); break;
+      case 'sheet-close': S.sheetEditId = null; S.sheetFilterCol = null; $('sheet').classList.add('hidden'); break;
+      case 'sheet-sort': {
+        var sv = sheetView();
+        var col = Number(el.getAttribute('data-col'));
+        // Primera vez ↑, segunda ↓, tercera sin orden.
+        if (!sv.sort || sv.sort.col !== col) sv.sort = { col: col, dir: 1 };
+        else if (sv.sort.dir > 0) sv.sort.dir = -1;
+        else sv.sort = null;
+        openSheet(true);
+        break;
+      }
+      case 'sheet-filter': {
+        var fc = Number(el.getAttribute('data-col'));
+        S.sheetFilterCol = S.sheetFilterCol === fc ? null : fc;
+        openSheet(true);
+        break;
+      }
+      case 'sheet-filter-close': S.sheetFilterCol = null; openSheet(true); break;
+      case 'sheet-filter-all':
+      case 'sheet-filter-none': {
+        var on = el.getAttribute('data-action') === 'sheet-filter-all';
+        document.querySelectorAll('#sheet-tools .sf-opt').forEach(function (lb) {
+          if (lb.style.display === 'none') return;
+          lb.querySelector('input').checked = on;
+        });
+        break;
+      }
+      case 'sheet-filter-apply': {
+        var fv = sheetView();
+        var boxes = document.querySelectorAll('#sheet-tools .sf-opt input');
+        var keep = [];
+        boxes.forEach(function (bx) { if (bx.checked) keep.push(bx.value); });
+        fv.filters[S.sheetFilterCol] = keep.length === boxes.length ? null : keep;
+        S.sheetFilterCol = null;
+        openSheet(true);
+        break;
+      }
+      case 'sheet-filter-clear':
+        sheetView().filters[S.sheetFilterCol] = null;
+        S.sheetFilterCol = null;
+        openSheet(true);
+        break;
+      case 'sheet-reset': {
+        var rv = sheetView();
+        rv.filters = {};
+        rv.sort = null;
+        S.sheetFilterCol = null;
+        openSheet(true);
+        break;
+      }
+      case 'sheet-search-next': sheetHighlight('next'); break;
+      case 'sheet-search-clear':
+        sheetView().q = '';
+        openSheet(true);
+        break;
+      case 'casa-search-toggle':
+        if (S.casaSearchOpen || S.casaSearch) { S.casaSearchOpen = false; S.casaSearch = ''; renderCasa(); }
+        else { S.casaSearchOpen = true; renderCasa(); var ci = $('casa-search'); if (ci) ci.focus(); }
+        break;
+      case 'casa-search-clear':
+        S.casaSearch = '';
+        renderCasa();
+        var cc = $('casa-search'); if (cc) cc.focus();
+        break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
       case 'edit-shop':
         S.shopEditId = id;

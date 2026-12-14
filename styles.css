@@ -880,3 +880,35 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .wk-pend-card { position: relative; padding-top: 14px; }
 .wk-pend-card .wk-pend-i { position: absolute; top: 5px; right: 6px; width: 18px; height: 18px; margin: 0; font-size: 11px; }
 .wk-pend-card .wk-pend-txt { margin: 0 18px 10px 0; font-size: 13.5px; }
+
+/* Tabla: filtro y orden en cada columna, lupa para buscar en toda la tabla (v123) */
+.sheet-tools { border-bottom: 1px solid var(--line); background: var(--card); }
+.sheet-tools:empty { display: none; }
+.sheet-search { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.sheet-search input { flex: 1 1 auto; min-width: 0; min-height: 30px; padding: 2px 10px; font-size: 16px; border-radius: 15px; }
+.sheet-search .btn.mini { min-height: 30px; border-radius: 15px; padding: 2px 10px; }
+.sheet-lupa { font-size: 14px; }
+.sheet-hits { font-size: 12px; color: var(--muted, #888); white-space: nowrap; }
+.sheet-active { padding: 0 8px 4px; font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sheet-active .btn.mini { font-size: 12px; }
+.sheet-filter { margin: 0 8px 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-size: 13px; }
+.sheet-filter .sf-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+.sheet-filter input[type=search] { width: 100%; min-height: 30px; padding: 2px 8px; font-size: 16px; margin-bottom: 4px; }
+.sheet-filter .sf-btns { display: flex; gap: 6px; margin: 4px 0; }
+.sheet-filter .sf-list { max-height: 34vh; overflow: auto; }
+.sheet-filter .sf-opt { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-weight: normal; margin: 0; }
+.sheet-filter .sf-opt input { width: auto; min-height: 0; margin: 0; }
+.sheet-filter .sf-opt .muted { margin-left: auto; font-size: 11px; }
+.sheet-table th.th-tools { padding: 2px 3px; }
+.sheet-table th.th-tools .th-l { display: inline-block; vertical-align: middle; }
+.sheet-table .th-btns { display: inline-flex; gap: 2px; margin-left: 3px; vertical-align: middle; }
+.sheet-table .th-btn { width: 18px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--ink); font-size: 11px; line-height: 16px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: .7; }
+.sheet-table .th-btn svg { width: 11px; height: 11px; }
+.sheet-table .th-btn.on { opacity: 1; background: var(--accent, #2f6fdf); border-color: var(--accent, #2f6fdf); color: #fff; }
+.sheet-table tr.sheet-hit td { background: rgba(255, 214, 0, .12); }
+.sheet-table mark.sheet-mark { background: #ffd84d; color: #000; padding: 0; border-radius: 2px; }
+.sheet-table mark.sheet-mark.cur { background: #ff9800; }
+/* Lupa de Gastos Fijos */
+.casa-search-row { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin: 0 0 6px; }
+.casa-search-row .extra-search { flex: 1 1 auto; margin: 0; }
+.casa-search-row .search-toggle { padding: 2px 8px; min-height: 28px; border-radius: 14px; font-size: 12px; }
