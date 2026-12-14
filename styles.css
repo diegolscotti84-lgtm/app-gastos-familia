@@ -749,3 +749,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .val-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .item.validated { border-left: 4px solid #2e9d5b; }
 .sheet-table td.val-cell { text-align: center; }
+
+/* Buscador (lupa) de Gastos Extra */
+.for-filter .search-toggle { margin-left: auto; padding: 2px 8px; }
+.extra-search { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; }
+.extra-search input { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 4px 10px; font-size: 16px; border-radius: 16px; }
+.extra-search .btn.mini { min-height: 32px; border-radius: 16px; }

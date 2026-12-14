@@ -1572,29 +1572,37 @@
     }).join('') + '</fieldset>';
   }
 
-  // Gastos Extra: mismo selector de mes que Gastos Fijos y Balance; bloque Casa y niños y gastos extra del mes.
-  function renderCuenta() {
-    var el = $('cuenta-content');
-    if (!el || !S.household) return;
-    var month = viewMonth();
-    S.filterMonth = month;
-    S.filterChild = '';
-    var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month) +
-      '<button type="button" class="btn block import-btn" data-action="import-open">⇩ Importar extracto bancario (PDF)</button>' +
-      importHtml(month);
-    if (S.movementKind === 'salida') html += movementFormHtml('salida');
+  // Opciones del filtro "Para quién" de Gastos Extra: Todos, Casa o un hijo.
+  function extraForOpts() {
+    return [['', 'Todos'], ['casa', 'Casa']].concat(S.children.map(function (c) { return [c.id, c.name]; }));
+  }
+
+  // Buscador de Gastos Extra: busca en el concepto (y la categoría) o en el importe.
+  // "34", "12,42" o "12.42" encuentran el importe; el texto ignora mayúsculas y acentos.
+  function extraMatches(x, q) {
+    var t = normText(q);
+    var amt = GF.formatCents(x.amount_cents).replace(/[^0-9,]/g, '');
+    var qa = String(q).replace(/\s|€/g, '');
+    qa = qa.indexOf(',') >= 0 ? qa.replace(/\./g, '') : qa.replace(/\./g, ',');
+    if (/^[0-9,]+$/.test(qa) && amt.indexOf(qa) >= 0) return true;
+    if (!t) return false;
+    return (normText(x.description) + ' ' + normText(x.category)).indexOf(t) >= 0;
+  }
+
+  // Total y lista de gastos extra del mes, con el filtro Para quién, la búsqueda y el orden actuales.
+  // También deja en S.extraShown lo que se ve, para "Ver como tabla".
+  function extraListHtml(month) {
+    var html = '';
     var view = extraView();
     var list = S.movements.filter(function (x) { return x.kind === 'salida' && movementMonth(x) === month; })
       .sort(function (a, b) { return a.movement_date < b.movement_date ? -1 : a.movement_date > b.movement_date ? 1 : 0; });
     var desc = extraDesc();
     if (desc) list.reverse();
-    // Filtro "Para quién": Todos, Casa o un hijo (account_movements.for_who).
     var fk = S.extraFor || '';
     if (fk) list = list.filter(function (x) { return (x.for_who || []).indexOf(fk) >= 0; });
-    var forOpts = [['', 'Todos'], ['casa', 'Casa']].concat(S.children.map(function (c) { return [c.id, c.name]; }));
-    html += '<div class="for-filter">' + forOpts.map(function (o) {
-      return '<button type="button" class="btn mini' + (fk === o[0] ? ' primary' : '') + '" data-action="extra-for" data-for="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
-    }).join('') + '</div>';
+    var q = (S.extraSearch || '').trim();
+    if (q) list = list.filter(function (x) { return extraMatches(x, q); });
+    var forOpts = extraForOpts();
     S.extraShown = list;
     html += '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto' : ' gastos') + ' · total <b>' +
       GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b>' +
@@ -1603,7 +1611,11 @@
       '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha ' +
       (desc ? '↓' : '↑') + '</button>' +
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button></div>';
-    if (!list.length) html += '<p class="empty">' + (fk ? 'No hay gastos extra para ' + esc(forOpts.filter(function (o) { return o[0] === fk; })[0][1]) + ' este mes.' : 'No hay gastos extra este mes.') + '</p>';
+    if (!list.length) {
+      var fo = forOpts.filter(function (o) { return o[0] === fk; })[0];
+      html += '<p class="empty">' + (q ? 'Ningún gasto extra coincide con «' + esc(q) + '» este mes.' :
+        fk && fo ? 'No hay gastos extra para ' + esc(fo[1]) + ' este mes.' : 'No hay gastos extra este mes.') + '</p>';
+    }
     if (view === 'categoria') {
       var cats = [];
       list.forEach(function (x) { var c = x.category || 'Sin categoría'; if (cats.indexOf(c) < 0) cats.push(c); });
@@ -1616,6 +1628,46 @@
     } else {
       list.forEach(function (x) { html += movementRowHtml(x); });
     }
+    return html;
+  }
+
+  // Al escribir en el buscador solo se repinta la lista, para no perder el foco del campo.
+  function onExtraSearch(ev) {
+    var t = ev.target;
+    if (!t || t.id !== 'extra-search') return;
+    S.extraSearch = t.value;
+    var box = $('extra-list');
+    if (box) box.innerHTML = extraListHtml(viewMonth());
+    var wrap = t.parentNode;
+    var clr = wrap.querySelector('[data-action="extra-search-clear"]');
+    if (t.value && !clr) wrap.insertAdjacentHTML('beforeend', '<button type="button" class="btn mini" data-action="extra-search-clear" aria-label="Borrar búsqueda">✕</button>');
+    if (!t.value && clr) clr.remove();
+  }
+
+  // Gastos Extra: mismo selector de mes que Gastos Fijos y Balance; bloque Casa y niños y gastos extra del mes.
+  function renderCuenta() {
+    var el = $('cuenta-content');
+    if (!el || !S.household) return;
+    var month = viewMonth();
+    S.filterMonth = month;
+    S.filterChild = '';
+    var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month) +
+      '<button type="button" class="btn block import-btn" data-action="import-open">⇩ Importar extracto bancario (PDF)</button>' +
+      importHtml(month);
+    if (S.movementKind === 'salida') html += movementFormHtml('salida');
+    var fk = S.extraFor || '';
+    var forOpts = extraForOpts();
+    var q = S.extraSearch || '';
+    var searchOpen = S.extraSearchOpen || !!q;
+    html += '<div class="for-filter">' + forOpts.map(function (o) {
+      return '<button type="button" class="btn mini' + (fk === o[0] ? ' primary' : '') + '" data-action="extra-for" data-for="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
+    }).join('') +
+      '<button type="button" class="btn mini search-toggle' + (searchOpen ? ' primary' : '') + '" data-action="extra-search-toggle" title="Buscar" aria-label="Buscar">🔍</button></div>';
+    if (searchOpen) {
+      html += '<div class="extra-search"><input id="extra-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar concepto o importe" value="' + esc(q) + '">' +
+        (q ? '<button type="button" class="btn mini" data-action="extra-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>';
+    }
+    html += '<div id="extra-list">' + extraListHtml(month) + '</div>';
     el.innerHTML = html;
   }
 
@@ -4813,7 +4865,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '101';
+  var APP_VERSION = '102';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5104,6 +5156,15 @@
         S.extraFor = el.getAttribute('data-for') || '';
         renderTab();
         break;
+      case 'extra-search-toggle':
+        if (S.extraSearchOpen || S.extraSearch) { S.extraSearchOpen = false; S.extraSearch = ''; renderTab(); }
+        else { S.extraSearchOpen = true; renderTab(); var si = $('extra-search'); if (si) si.focus(); }
+        break;
+      case 'extra-search-clear':
+        S.extraSearch = '';
+        renderTab();
+        var sc = $('extra-search'); if (sc) sc.focus();
+        break;
       case 'extra-view':
         try {
           var nv = el.getAttribute('data-view');
@@ -5372,6 +5433,7 @@
     document.addEventListener('click', onClick);
     document.addEventListener('submit', onSubmit);
     document.addEventListener('change', onChange);
+    document.addEventListener('input', onExtraSearch);
     document.addEventListener('dblclick', function (ev) {
       var row = ev.target.closest ? ev.target.closest('[data-shop-row]') : null;
       if (!row) return;
