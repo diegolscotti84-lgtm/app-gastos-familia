@@ -1257,7 +1257,9 @@
         (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
       : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + 'Pagado por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
         movSplitText(x);
-    var h = '<div class="item"><div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
+    var h = '<div class="item' + (x.kind === 'salida' && x.validated ? ' validated' : '') + '">' +
+      (x.kind === 'salida' ? validatedBoxHtml(x) : '') +
+      '<div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
       '<div class="item-title">' + esc(x.description) + '</div>' +
       '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + sub + '</div>' +
       '</div><div class="item-amount">' + (x.kind === 'salida' ? '−' : '+') + GF.formatCents(x.amount_cents) + '</div>' +
@@ -1267,6 +1269,33 @@
       '</div>';
     if (S.movementEditId === x.id) h += movementFormHtml(x.kind, x);
     return h;
+  }
+
+  // Casilla "validado" de un gasto extra (account_movements.validated, SQL 36). El texto oculto sirve para el Excel.
+  function validatedBoxHtml(x) {
+    return '<label class="val-chk" title="Validado"><input type="checkbox" data-validate="' + esc(x.id) + '"' +
+      (x.validated ? ' checked' : '') + ' aria-label="Validado"><span class="val-txt">' + (x.validated ? 'Sí' : 'No') + '</span></label>';
+  }
+
+  // Marca o desmarca un gasto extra como validado y lo guarda.
+  function saveValidated(id, on) {
+    var mv = S.movements.filter(function (m) { return m.id === id; })[0];
+    if (!mv) return;
+    var prev = !!mv.validated;
+    mv.validated = on;
+    refreshValidated();
+    sb.from('account_movements').update({ validated: on }).eq('id', id).then(function (r) {
+      if (r.error) {
+        mv.validated = prev;
+        refreshValidated();
+        toast('No se pudo guardar el validado: ' + errMsg(r.error) + ' (¿falta ejecutar supabase/36_gasto_validado.sql?)', true);
+      }
+    });
+  }
+
+  function refreshValidated() {
+    if (S.tab === 'gastos') renderCuenta();
+    if ($('sheet') && !$('sheet').classList.contains('hidden')) openSheet(true);
   }
 
   // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
@@ -1567,7 +1596,8 @@
     }).join('') + '</div>';
     S.extraShown = list;
     html += '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto' : ' gastos') + ' · total <b>' +
-      GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b></p>';
+      GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b>' +
+      (list.length ? ' · ✔ ' + list.filter(function (x) { return x.validated; }).length + ' de ' + list.length + ' validados' : '') + '</p>';
     html += '<div class="shop-view">' +
       '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha ' +
       (desc ? '↓' : '↑') + '</button>' +
@@ -3878,9 +3908,9 @@
     if (tab === 'gastos') {
       // Misma lista que se ve en Gastos Extra (mes, filtro Para quién y orden actuales).
       var xl = S.extraShown || [];
-      var xh = ['Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
+      var xh = ['Validado', 'Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
       var xr = xl.map(function (x) {
-        return { id: x.id, cells: sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
+        return { id: x.id, cells: '<td class="val-cell">' + validatedBoxHtml(x) + '</td>' + sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
           sheetCell(forWhoText(x)) + sheetCell(GF.formatCents(x.amount_cents), 'num') + sheetCell(payerName(x.member_id)) +
           sheetCell(movSplitText(x)) };
       });
@@ -4739,7 +4769,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '99';
+  var APP_VERSION = '100';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -4883,6 +4913,7 @@
 
   // ---------- eventos (delegación) ----------
   function onClick(ev) {
+    if (ev.target.closest && ev.target.closest('.val-chk')) return;
     var el = ev.target.closest ? ev.target.closest('[data-tab],[data-action]') : null;
     if (!el) return;
     // Los botones con data-action (p. ej. las tarjetas de bienvenida) se tratan abajo aunque lleven data-tab.
@@ -5211,6 +5242,10 @@
   }
 
   function onChange(ev) {
+    if (ev.target.getAttribute && ev.target.getAttribute('data-validate')) {
+      saveValidated(ev.target.getAttribute('data-validate'), ev.target.checked);
+      return;
+    }
     if (ev.target.getAttribute && ev.target.getAttribute('data-imp') !== null && S.importBank && S.importBank.rows) {
       var ir = S.importBank.rows[parseInt(ev.target.getAttribute('data-imp'), 10)];
       if (ir) ir.checked = ev.target.checked;
