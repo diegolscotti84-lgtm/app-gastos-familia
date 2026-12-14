@@ -823,3 +823,7 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 114: filtro de cuentas de Gastos Extra siempre en una sola línea */
 .for-filter.acc-filter { flex-wrap: nowrap; gap: 4px; }
 .for-filter.acc-filter .btn.mini { flex: 1 1 0; min-width: 0; padding: 2px 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Versión 115: gastos personales privados (candado) y ojito en gastos fijos personales */
+.priv-tag { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px; background: var(--tile); color: var(--muted); white-space: nowrap; }
+.eye-btn { white-space: nowrap; }
