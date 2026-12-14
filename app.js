@@ -715,6 +715,37 @@
     return uid ? memberName(uid) : COMMON_ACCOUNT;
   }
 
+  // Cuenta de un gasto extra (account_movements.member_id): vacío = cuenta común (Santander);
+  // un miembro = lo pagó con su tarjeta ING personal.
+  var PERSONAL_SPLIT_MODE = 'reparto'; // 'reparto' (según cada gasto), 'mitad' o 'totales'
+
+  function accountLabel(uid) {
+    return uid ? 'Tarjeta ING de ' + memberName(uid) : 'Cuenta común (Santander)';
+  }
+
+  function accountShort(uid) {
+    return uid ? 'ING ' + memberName(uid) : 'Cuenta común';
+  }
+
+  function accountOptions(selected) {
+    return '<option value=""' + (!selected ? ' selected' : '') + '>' + esc(accountLabel(null)) + '</option>' +
+      S.members.map(function (m) {
+        return '<option value="' + esc(m.user_id) + '"' + (selected === m.user_id ? ' selected' : '') + '>' + esc(accountLabel(m.user_id)) + '</option>';
+      }).join('');
+  }
+
+  // Etiqueta de color con la cuenta: común, o la tarjeta personal de cada uno (un color por persona).
+  function accountTagHtml(uid) {
+    var idx = -1;
+    S.members.forEach(function (m, i) { if (m.user_id === uid) idx = i; });
+    return '<span class="acc-tag ' + (!uid ? 'comun' : 'p' + (idx < 0 ? 0 : idx % 2)) + '">' + esc(accountShort(uid)) + '</span>';
+  }
+
+  // Balance: si los gastos de las tarjetas personales cuentan o no (se guarda en este dispositivo).
+  function balIncludePersonal() {
+    try { return localStorage.getItem('gf_bal_personal') === '1'; } catch (e) { return false; }
+  }
+
   function payerOptions(selected) {
     var html = '<option value=""' + (!selected ? ' selected' : '') + '>' + esc(COMMON_ACCOUNT) + '</option>';
     S.members.forEach(function (m) {
@@ -1113,8 +1144,20 @@
     if (!el || !S.household) return;
     var month = viewMonth();
     var rows = [];
+    var incl = balIncludePersonal();
+    var personal = [];
     S.movements.forEach(function (x) {
       if (movementMonth(x) !== month) return;
+      // Gastos pagados con una tarjeta personal: solo cuentan con el interruptor encendido.
+      if (x.kind === 'salida' && x.member_id) {
+        personal.push(x);
+        if (!incl) return;
+        rows.push({
+          id: x.id, date: x.movement_date, text: x.description || 'Gasto',
+          sub: accountLabel(x.member_id) + ' · ' + (x.category || ''), type: 'personal', cents: -x.amount_cents
+        });
+        return;
+      }
       rows.push({
         id: x.id,
         date: x.movement_date,
@@ -1136,28 +1179,40 @@
     rows.forEach(function (r) { if (r.warn) warnBy[r.warn] = (warnBy[r.warn] || 0) - r.cents; });
     rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (b.cents - a.cents); });
     S.balanceShown = { month: month, rows: rows };
-    var tin = 0, tfijo = 0, textra = 0;
-    rows.forEach(function (r) { if (r.type === 'in') tin += r.cents; else if (r.type === 'fijo') tfijo -= r.cents; else textra -= r.cents; });
+    var tin = 0, tfijo = 0, textra = 0, tpers = 0;
+    rows.forEach(function (r) {
+      if (r.type === 'in') tin += r.cents; else if (r.type === 'fijo') tfijo -= r.cents;
+      else if (r.type === 'personal') tpers -= r.cents; else textra -= r.cents;
+    });
     var opening = openingBalance(month);
-    var saldo = opening + tin - tfijo - textra;
+    var saldoComun = opening + tin - tfijo - textra;
+    var saldo = saldoComun - tpers;
     // Gastos fijos del mes que aún no están pagados: lo que falta por salir.
     var pend = 0;
     houseEntries(month).forEach(function (en) { if (!housePaymentOf(en.item.id, month)) pend += en.amount; });
 
     var html = '<div class="card">' + monthNavHtml(month) +
       '<h2>Balance · ' + esc(monthLabel(month)) + '</h2>' +
+      '<label class="bal-switch"><input type="checkbox" data-bal-personal' + (incl ? ' checked' : '') + '>' +
+      '<span>Incluir tarjetas personales (ING)</span></label>' +
+      '<p class="muted bal-mode">' + (incl ? 'Cuenta común más los gastos extra pagados con las tarjetas ING de cada uno.' : 'Solo la cuenta común (Santander).') + '</p>' +
       '<div class="bal-grid">' +
       (opening ? '<div class="bal-tile"><div class="bal-l">Saldo inicial</div><div class="bal-v">' + GF.formatCents(opening) + '</div></div>' : '') +
       '<div class="bal-tile in"><div class="bal-l">Entradas</div><div class="bal-v">' + GF.formatCents(tin) + '</div></div>' +
       '<div class="bal-tile out"><div class="bal-l">Gastos fijos</div><div class="bal-v">−' + GF.formatCents(tfijo) + '</div></div>' +
-      '<div class="bal-tile out"><div class="bal-l">Gastos extra</div><div class="bal-v">−' + GF.formatCents(textra) + '</div></div>' +
-      '<div class="bal-tile total' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">Saldo</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
+      '<div class="bal-tile out"><div class="bal-l">Gastos extra' + (incl ? ' (cuenta común)' : '') + '</div><div class="bal-v">−' + GF.formatCents(textra) + '</div></div>' +
+      (incl ? '<div class="bal-tile pers"><div class="bal-l">Tarjetas personales</div><div class="bal-v">−' + GF.formatCents(tpers) + '</div></div>' +
+        '<div class="bal-tile"><div class="bal-l">Saldo Santander</div><div class="bal-v">' + GF.formatCents(saldoComun) + '</div></div>' : '') +
+      '<div class="bal-tile total' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">' + (incl ? 'Saldo con tarjetas' : 'Saldo') + '</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
       '</div>' +
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
+      (!incl && personal.length ? '<p class="muted">Hay ' + personal.length + (personal.length === 1 ? ' gasto' : ' gastos') + ' con tarjetas personales este mes (' +
+        GF.formatCents(personal.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '). Enciende el interruptor para verlos.</p>' : '') +
       Object.keys(warnBy).map(function (n) {
         return '<p class="warn-txt">⚠ Gastos de ' + esc(n) + ' pagados con la cuenta común: <b>' + GF.formatCents(warnBy[n]) + '</b>. Míralos en Detalle.</p>';
       }).join('') +
       '</div>';
+    if (incl) html += personalCardHtml(personal, month);
     html += cuentaCardHtml(month);
     html += '<button type="button" class="btn block' + (S.balanceDetail ? '' : ' primary') + '" data-action="balance-detail">' +
       (S.balanceDetail ? '▾ Ocultar detalle' : '▸ Detalle') + '</button>';
@@ -1188,6 +1243,30 @@
       '<label class="bal-neg"><input name="oneg" type="checkbox"' + (opening < 0 ? ' checked' : '') + '>Negativo</label>' +
       '<button type="submit" class="btn primary">Guardar</button></div></form>';
     el.innerHTML = html;
+  }
+
+  // Tarjetas personales del mes: cuánto ha puesto cada uno y quién debe a quién según el reparto de cada gasto.
+  function personalCardHtml(list, month) {
+    var a = meId(), p = partnerRow();
+    var html = '<div class="card"><h2>Tarjetas personales · ' + esc(monthLabel(month)) + '</h2>';
+    if (!p) return html + '<p class="empty">Falta la otra persona del hogar.</p></div>';
+    var b = p.user_id;
+    var r = GF.personalSplit(list, a, b, PERSONAL_SPLIT_MODE);
+    if (!r.count) return html + '<p class="empty">No hay gastos con tarjetas personales este mes.</p></div>';
+    [a, b].forEach(function (id) {
+      var put = r.paid[id] + r.tbd[id];
+      html += '<p>' + accountTagHtml(id) + ' ' + esc(memberName(id)) + ' ha puesto <b>' + GF.formatCents(put) + '</b> con su tarjeta' +
+        (PERSONAL_SPLIT_MODE !== 'totales' ? ' · le toca <b>' + GF.formatCents(r.share[id]) + '</b>' : '') + '</p>';
+    });
+    if (PERSONAL_SPLIT_MODE !== 'totales') {
+      html += r.amount
+        ? '<p class="bal-owe">' + esc(memberName(r.debtorId)) + ' debe a ' + esc(memberName(r.creditorId)) + ' <b>' + GF.formatCents(r.amount) + '</b></p>'
+        : '<p class="bal-owe">Estáis en paz con las tarjetas personales.</p>';
+      var tbd = r.tbd[a] + r.tbd[b];
+      if (tbd) html += '<p class="warn-txt">⚠ ' + GF.formatCents(tbd) + ' con reparto "a determinar" no entran en la cuenta. Ponles reparto en Gastos Extra.</p>';
+      html += '<p class="muted">Cada gasto se reparte según su reparto (50/50, 70/30, 100 %…).</p>';
+    }
+    return html + '</div>';
   }
 
   // Saldo con el que empieza el mes en la cuenta común (households.opening_balances, SQL 32).
@@ -1259,7 +1338,7 @@
     var sub = x.kind === 'ingreso'
       ? 'Ingreso de ' + esc(memberName(x.member_id)) +
         (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
-      : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + 'Pagado por ' + esc(payerName(x.member_id)) + ' · ' + esc(x.category) + ' · ' +
+      : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + accountTagHtml(x.member_id) + ' · ' + esc(x.category) + ' · ' +
         movSplitText(x);
     var h = '<div class="item' + (x.kind === 'salida' && x.validated ? ' validated' : '') + '">' +
       (x.kind === 'salida' ? validatedBoxHtml(x) : '') +
@@ -1313,6 +1392,7 @@
     total.salida += houseCommon;
     S.movements.forEach(function (x) {
       if (movementMonth(x) !== month) return;
+      if (x.kind === 'salida' && x.member_id) return; // tarjeta personal: no sale de la cuenta común
       total[x.kind] += x.amount_cents;
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
@@ -1462,7 +1542,8 @@
     if (im.step === 'pick') {
       return '<form id="import-form" class="card form compact">' +
         '<h2>Importar extracto bancario (PDF)</h2>' +
-        '<p class="muted">Descarga en la web o app del Santander los movimientos de la cuenta común en PDF y elígelo aquí. Solo se importan los cargos (gastos), como gastos extra pagados por la cuenta común, con categoría y reparto "A determinar". Antes de guardar verás la lista para revisarla.</p>' +
+        '<p class="muted">Descarga en la web o app del banco los movimientos en PDF y elígelo aquí. Solo se importan los cargos (gastos), como gastos extra de la cuenta que elijas, con categoría y reparto "A determinar". Antes de guardar verás la lista para revisarla.</p>' +
+        '<label>¿De qué cuenta es el extracto?<select name="iacc">' + accountOptions(im.acc || null) + '</select></label>' +
         '<label>Desde<input name="ifrom" type="date" required value="' + esc(im.from || cycleStart(month)) + '"></label>' +
         '<label>Hasta<input name="ito" type="date" required value="' + esc(im.to || cycleEnd(month)) + '"></label>' +
         '<label>PDF del banco<input name="ifile" type="file" accept="application/pdf,.pdf" required></label>' +
@@ -1473,6 +1554,7 @@
     var rows = im.rows || [];
     var sel = rows.filter(function (r) { return r.checked; }).length;
     var html = '<div class="card import-box"><h2>Revisa antes de importar</h2>' +
+      '<p>Cuenta: ' + accountTagHtml(im.acc || null) + '</p>' +
       '<p class="muted">Del ' + fmtDate(im.from) + ' al ' + fmtDate(im.to) + ': ' + rows.length + ' cargos encontrados' +
       (im.skipped ? ' (' + im.skipped + ' fuera de fechas o ingresos, no se importan)' : '') +
       '. Los marcados en naranja ya parecen estar en la app y vienen sin marcar.</p>';
@@ -1498,9 +1580,10 @@
   function readImportPdf(form) {
     var file = form.elements.ifile.files && form.elements.ifile.files[0];
     var from = form.elements.ifrom.value, to = form.elements.ito.value;
+    var acc = form.elements.iacc ? form.elements.iacc.value || null : null;
     if (!file) { toast('Elige el PDF del banco', true); return; }
     if (!from || !to || from > to) { toast('Revisa las fechas', true); return; }
-    S.importBank = { step: 'loading', from: from, to: to };
+    S.importBank = { step: 'loading', from: from, to: to, acc: acc };
     renderTab();
     pdfLines(file).then(function (lines) {
       var all = parseBankLines(lines);
@@ -1513,10 +1596,10 @@
         rows.push(r);
       });
       rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
-      S.importBank = { step: 'review', from: from, to: to, rows: rows, skipped: skipped, found: all.length, sample: lines.slice(0, 40) };
+      S.importBank = { step: 'review', from: from, to: to, acc: acc, rows: rows, skipped: skipped, found: all.length, sample: lines.slice(0, 40) };
       renderTab();
     }).catch(function (e) {
-      S.importBank = { step: 'pick', from: from, to: to };
+      S.importBank = { step: 'pick', from: from, to: to, acc: acc };
       renderTab();
       toast('No se pudo leer el PDF: ' + errMsg(e), true);
     });
@@ -1530,7 +1613,7 @@
     var payload = rows.map(function (r) {
       var p = {
         household_id: S.householdId, kind: 'salida', amount_cents: r.amount, movement_date: r.date,
-        member_id: null, description: r.concept, category: 'A determinar',
+        member_id: im.acc || null, description: r.concept, category: 'A determinar',
         split_pct: 50, split_member: null, created_by: meId()
       };
       if (tbdOk) p.split_tbd = true;
@@ -1540,7 +1623,7 @@
     sb.from('account_movements').insert(payload).then(function (r) {
       if (r.error) throw r.error;
       S.importBank = null;
-      toast(rows.length + ' gastos importados como "A determinar"');
+      toast(rows.length + ' gastos importados en ' + accountShort(im.acc || null) + ' como "A determinar"');
       return loadAll();
     }).then(function () {
       renderAll();
@@ -1621,6 +1704,11 @@
     if (desc) list.reverse();
     var fk = S.extraFor || '';
     if (fk) list = list.filter(function (x) { return (x.for_who || []).indexOf(fk) >= 0; });
+    var acc = S.extraAcc || '';
+    // Totales por cuenta (con el filtro Para quién, antes del filtro de cuenta).
+    var byAcc = { '': 0 };
+    list.forEach(function (x) { var k = x.member_id || ''; byAcc[k] = (byAcc[k] || 0) + x.amount_cents; });
+    if (acc) list = list.filter(function (x) { return (acc === 'comun' ? '' : acc) === (x.member_id || ''); });
     var q = (S.extraSearch || '').trim();
     if (q) list = list.filter(function (x) { return extraMatches(x, q); });
     var forOpts = extraForOpts();
@@ -1628,6 +1716,11 @@
     html += '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto' : ' gastos') + ' · total <b>' +
       GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b>' +
       (list.length ? ' · ✔ ' + list.filter(function (x) { return x.validated; }).length + ' de ' + list.length + ' validados' : '') + '</p>';
+    if (!acc && Object.keys(byAcc).length > 1) {
+      html += '<p class="acc-totals">' + Object.keys(byAcc).map(function (k) {
+        return accountTagHtml(k || null) + ' <b>' + GF.formatCents(byAcc[k]) + '</b>';
+      }).join(' · ') + '</p>';
+    }
     html += '<div class="shop-view">' +
       '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha ' +
       (desc ? '↓' : '↑') + '</button>' +
@@ -1635,6 +1728,7 @@
     if (!list.length) {
       var fo = forOpts.filter(function (o) { return o[0] === fk; })[0];
       html += '<p class="empty">' + (q ? 'Ningún gasto extra coincide con «' + esc(q) + '» este mes.' :
+        acc ? 'No hay gastos extra con ' + esc(acc === 'comun' ? accountLabel(null) : accountLabel(acc)) + ' este mes.' :
         fk && fo ? 'No hay gastos extra para ' + esc(fo[1]) + ' este mes.' : 'No hay gastos extra este mes.') + '</p>';
     }
     if (view === 'categoria') {
@@ -1680,6 +1774,12 @@
     var forOpts = extraForOpts();
     var q = S.extraSearch || '';
     var searchOpen = S.extraSearchOpen || !!q;
+    var ak = S.extraAcc || '';
+    html += '<div class="for-filter acc-filter">' + [['', 'Todas las cuentas'], ['comun', accountShort(null)]].concat(S.members.map(function (m) {
+      return [m.user_id, accountShort(m.user_id)];
+    })).map(function (o) {
+      return '<button type="button" class="btn mini' + (ak === o[0] ? ' primary' : '') + '" data-action="extra-acc" data-acc="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
+    }).join('') + '</div>';
     html += '<div class="for-filter">' + forOpts.map(function (o) {
       return '<button type="button" class="btn mini' + (fk === o[0] ? ' primary' : '') + '" data-action="extra-for" data-for="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
     }).join('') +
@@ -1924,8 +2024,8 @@
         return '<option value="' + mm + '"' + (k === 0 ? ' selected' : '') + '>' + esc(monthLabel(mm)) + '</option>';
       }).join('') + '</select></label>' +
       '<p class="muted">La nómina que entra a final de mes cuenta para el mes siguiente.</p>') +
-      '<label>' + (isSalida ? 'Quién lo pagó' : 'Quién ingresa') + '<select name="mmember">' +
-      (isSalida ? memberOptions(x ? x.member_id : me, 'Cuenta común') : memberOptions(x ? x.member_id : me, null)) + '</select></label>' +
+      (isSalida ? '<label>Cuenta con la que se pagó<select name="mmember">' + accountOptions(x ? x.member_id : null) + '</select></label>'
+        : '<label>Quién ingresa<select name="mmember">' + memberOptions(x ? x.member_id : me, null) + '</select></label>') +
       (isSalida ? '<label>Categoría<select name="mcategory">' + cats.map(function (c) {
         return '<option value="' + esc(c) + '"' + (x && x.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
       }).join('') + '</select></label>' +
@@ -4114,10 +4214,10 @@
     if (tab === 'gastos') {
       // Misma lista que se ve en Gastos Extra (mes, filtro Para quién y orden actuales).
       var xl = S.extraShown || [];
-      var xh = ['Validado', 'Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Pagó', 'Reparto'];
+      var xh = ['Validado', 'Bloque', 'Categoría', 'Fecha', 'Descripción', 'Hijo', 'Importe', 'Cuenta', 'Reparto'];
       var xr = xl.map(function (x) {
         return { id: x.id, cells: '<td class="val-cell">' + validatedBoxHtml(x) + '</td>' + sheetCell('Gasto extra') + sheetCell(x.category) + sheetCell(fmtDate(x.movement_date)) + sheetCell(x.description) +
-          sheetCell(forWhoText(x)) + sheetCell(GF.formatCents(x.amount_cents), 'num') + sheetCell(payerName(x.member_id)) +
+          sheetCell(forWhoText(x)) + sheetCell(GF.formatCents(x.amount_cents), 'num') + sheetCell(accountLabel(x.member_id)) +
           sheetCell(movSplitText(x)) };
       });
       return { title: 'Gastos extra · ' + monthLabel(viewMonth()), head: xh, rows: xr };
@@ -4132,7 +4232,7 @@
       bs.rows.forEach(function (r) {
         run += r.cents;
         var cells = sheetCell(fmtDate(r.date)) + sheetCell(r.text) +
-          sheetCell(r.type === 'in' ? 'Entrada' : r.type === 'fijo' ? 'Gasto fijo' : 'Gasto extra') + sheetCell(r.sub) +
+          sheetCell(r.type === 'in' ? 'Entrada' : r.type === 'fijo' ? 'Gasto fijo' : r.type === 'personal' ? 'Tarjeta personal' : 'Gasto extra') + sheetCell(r.sub) +
           sheetCell(GF.formatCents(r.cents), 'num') + sheetCell(GF.formatCents(run), 'num');
         br.push(r.id ? { id: r.id, cells: cells } : cells);
       });
@@ -4975,7 +5075,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '107';
+  var APP_VERSION = '108';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5298,6 +5398,10 @@
         S.extraFor = el.getAttribute('data-for') || '';
         renderTab();
         break;
+      case 'extra-acc':
+        S.extraAcc = el.getAttribute('data-acc') || '';
+        renderTab();
+        break;
       case 'extra-search-toggle':
         if (S.extraSearchOpen || S.extraSearch) { S.extraSearchOpen = false; S.extraSearch = ''; renderTab(); }
         else { S.extraSearchOpen = true; renderTab(); var si = $('extra-search'); if (si) si.focus(); }
@@ -5490,6 +5594,17 @@
   }
 
   function onChange(ev) {
+    if (ev.target.getAttribute && ev.target.hasAttribute('data-bal-personal')) {
+      try { localStorage.setItem('gf_bal_personal', ev.target.checked ? '1' : '0'); } catch (e) { /* ignorar */ }
+      renderBalance();
+      return;
+    }
+    // Gasto extra: al elegir una forma de pago, la cuenta pasa a la suya (común o tarjeta personal).
+    if (ev.target.name === 'mmethod' && ev.target.form && ev.target.form.elements.mmember) {
+      var mpm = payMethodByName(ev.target.value);
+      if (mpm && mpm.id) ev.target.form.elements.mmember.value = mpm.owner || '';
+      return;
+    }
     if (ev.target.getAttribute && ev.target.getAttribute('data-validate')) {
       saveValidated(ev.target.getAttribute('data-validate'), ev.target.checked);
       return;

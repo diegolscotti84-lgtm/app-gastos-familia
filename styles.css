@@ -769,3 +769,20 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Lápiz pequeño para editar una línea del supermercado (v106) */
 .icon-btn.mini-pencil { width: 24px; height: 26px; }
 .icon-btn.mini-pencil svg { width: 14px; height: 14px; }
+
+/* Versión 108: cuentas personales (tarjetas ING) en Gastos Extra y Balance */
+.acc-tag { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+.acc-tag.comun { background: #e3edfb; color: #1f4f99; }
+.acc-tag.p0 { background: #fde7d4; color: #9a4a0c; }
+.acc-tag.p1 { background: #f3e1f7; color: #7a2b8f; }
+[data-theme="dark"] .acc-tag.comun { background: #24406b; color: #cfe0ff; }
+[data-theme="dark"] .acc-tag.p0 { background: #5a3416; color: #ffd9b8; }
+[data-theme="dark"] .acc-tag.p1 { background: #4e2759; color: #f2d0fb; }
+.acc-totals { margin: 2px 0 6px; font-size: 12px; }
+.bal-switch { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-weight: 600; cursor: pointer; }
+.bal-switch input { width: 20px; height: 20px; margin: 0; }
+.bal-mode { margin: 0 0 4px; font-size: 12px; }
+.bal-tile.pers .bal-v { color: #9a4a0c; }
+[data-theme="dark"] .bal-tile.pers .bal-v { color: #ffb47a; }
+.bal-table tr.personal .bal-a { color: #9a4a0c; }
+.bal-owe { font-size: 1.05rem; }

@@ -72,6 +72,39 @@ var GF = (function () {
     return result;
   }
 
+  // Gastos pagados con las tarjetas personales (account_movements.member_id = quien pagó con su tarjeta).
+  // mode: 'reparto' = cada gasto según su reparto (los "a determinar" no entran en la cuenta),
+  //       'mitad'   = todo a medias, 'totales' = solo lo pagado por cada uno, sin calcular deuda.
+  // Devuelve lo pagado, lo que le toca a cada uno y quién debe cuánto a quién.
+  function personalSplit(movements, idA, idB, mode) {
+    var paid = {}, share = {}, tbd = {};
+    [idA, idB].forEach(function (id) { paid[id] = 0; share[id] = 0; tbd[id] = 0; });
+    var count = 0;
+    movements.forEach(function (e) {
+      if (paid[e.member_id] === undefined) return;
+      count++;
+      var amt = e.amount_cents;
+      if (mode !== 'mitad' && e.split_tbd) { tbd[e.member_id] += amt; return; }
+      paid[e.member_id] += amt;
+      var mem = e.split_member;
+      if (mode === 'mitad' || e.split_pct === 50 || share[mem] === undefined) {
+        var half = Math.round(amt / 2);
+        share[e.member_id] += half;
+        share[e.member_id === idA ? idB : idA] += amt - half;
+      } else {
+        var s = splitAmount(amt, e.split_pct);
+        share[mem] += s.bearer;
+        share[mem === idA ? idB : idA] += s.rest;
+      }
+    });
+    var result = { paid: paid, share: share, tbd: tbd, count: count, debtorId: null, creditorId: null, amount: 0 };
+    if (mode === 'totales') return result;
+    var balA = paid[idA] - share[idA];
+    if (balA > 0) { result.debtorId = idB; result.creditorId = idA; result.amount = balA; }
+    else if (balA < 0) { result.debtorId = idA; result.creditorId = idB; result.amount = -balA; }
+    return result;
+  }
+
   // month: 'AAAA-MM' o '' (todos). child: '' (todos), 'general' o id de hijo.
   function matchesFilter(e, month, child) {
     if (month && e.expense_date.slice(0, 7) !== month) return false;
@@ -134,6 +167,7 @@ var GF = (function () {
     formatCents: formatCents,
     splitAmount: splitAmount,
     computeBalance: computeBalance,
+    personalSplit: personalSplit,
     matchesFilter: matchesFilter,
     monthsFrom: monthsFrom
   };
