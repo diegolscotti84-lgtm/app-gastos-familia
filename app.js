@@ -124,6 +124,7 @@
     setBusy(form, false);
     if (/for_who/.test(errMsg(e))) { toast('Para guardar "Para quién" falta ejecutar el SQL 33 en Supabase', true); return; }
     if (/split_tbd/.test(errMsg(e))) { toast('Para usar "A determinar" falta ejecutar el SQL 31 en Supabase', true); return; }
+    if (/house_items_group_name_check/.test(errMsg(e))) { toast('Para usar los gastos personales falta ejecutar el SQL 37 en Supabase', true); return; }
     toast(errMsg(e), true);
   }
 
@@ -191,9 +192,9 @@
       var it = S.houseItems.filter(function (i) { return i.id === hp.item_id; })[0];
       if (!it) return;
       out.push({
-        _house: true, _group: it.group_name === 'ninos' ? 'ninos' : 'casa',
+        _house: true, _group: houseGroupKey(it), _groupLabel: houseGroupLabel(it),
         id: 'hp-' + hp.id, description: it.name,
-        category: it.group_name === 'ninos' ? 'Niños' : 'Casa',
+        category: houseGroupLabel(it),
         expense_date: hp.paid_on, amount_cents: hp.amount_cents,
         paid_by: hp.paid_by, payment_method: hp.payment_method, receipt_path: hp.receipt_path || null,
         split_pct: it.split_pct, split_member: it.split_member, child_id: null
@@ -417,7 +418,7 @@
   function expenseItemHtml(e) {
     if (e._house) {
       return '<div class="item list-row grp-row"><div class="item-main">' +
-        '<div class="item-title"><span class="grp-tag grp-tag-' + e._group + '">' + (e._group === 'ninos' ? 'Niños' : 'Casa') + '</span>' +
+        '<div class="item-title"><span class="grp-tag grp-tag-' + e._group + '">' + esc(e._groupLabel) + '</span>' +
         esc(e.description) + '</div>' +
         '<div class="item-sub">' + fmtDate(e.expense_date) + ' · Pagó: ' +
         (e.paid_by ? esc(memberName(e.paid_by)) : 'Cuenta común') + (e.payment_method ? ' · ' + esc(e.payment_method) : '') + '</div>' +
@@ -2903,6 +2904,22 @@
     return owner ? memberName(owner) : null;
   }
 
+  // Grupo de un gasto fijo: 'casa', 'ninos' o 'personal' (100 % de split_member, SQL 37).
+  function houseGroupKey(it) {
+    if (it.group_name === 'personal') return 'personal';
+    return it.group_name === 'ninos' ? 'ninos' : 'casa';
+  }
+  // Nombre que se ve: Casa, Niños o "Personal <nombre actual>".
+  function houseGroupLabel(it) {
+    if (it.group_name === 'personal') return 'Personal ' + memberName(it.split_member);
+    return it.group_name === 'ninos' ? 'Niños' : 'Casa';
+  }
+  // Desde enero de 2027 los gastos personales no salen de la cuenta común.
+  var PERSONAL_NO_COMMON_FROM = '2027-01';
+  function personalNoCommon(it, month) {
+    return !!it && it.group_name === 'personal' && month >= PERSONAL_NO_COMMON_FROM;
+  }
+
   function splitLabel(item) {
     if (item.split_tbd) return 'Reparto a determinar';
     if (item.split_pct === 50) return '50 / 50';
@@ -3522,11 +3539,21 @@
     // El bloque "Casa y niños" (resumen, fotos de ticket y Nuevo Gasto) está ahora en Gastos Extra.
     var html = '<div class="card">' + monthNavHtml(month) + '</div>';
 
-    [['casa', 'Casa'], ['ninos', 'Niños']].forEach(function (g) {
-      var list = entries.filter(function (en) { return en.item.group_name === g[0]; });
-      var na = notApplies.filter(function (it) { return it.group_name === g[0]; });
+    // Grupos: Casa, Niños y uno "Personal <nombre>" por cada miembro (yo primero).
+    var groups = [['casa', 'Casa', null], ['ninos', 'Niños', null]];
+    S.members.slice().sort(function (x, y) { return (x.user_id === meId() ? 0 : 1) - (y.user_id === meId() ? 0 : 1); })
+      .forEach(function (m) { groups.push(['personal', 'Personal ' + m.display_name, m.user_id]); });
+    var inGroup = function (it, g) {
+      if (it.group_name === 'personal') return g[0] === 'personal' && it.split_member === g[2];
+      return houseGroupKey(it) === g[0];
+    };
+    groups.forEach(function (g) {
+      var list = entries.filter(function (en) { return inGroup(en.item, g); });
+      var na = notApplies.filter(function (it) { return inGroup(it, g); });
+      // Los grupos personales solo salen si tienen algún gasto.
+      if (g[0] === 'personal' && !list.length && !na.length) return;
       // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
-      html += '<h3 class="grp-h grp-' + g[0] + '">' + g[1] + (g[0] === 'casa'
+      html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + (g[0] === 'casa'
         ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' : '') + '</h3>';
       if (g[0] === 'casa' && S.infoCasa) {
         html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
@@ -3547,7 +3574,8 @@
           (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(payerName(pay.paid_by)) +
             (pay.payment_method ? ' con ' + esc(pay.payment_method) : '') + '</div>' : '') +
           (commonPaidPersonal(it, pay) ? '<div class="item-sub warn-txt">⚠ Pagado con la cuenta común, pero es un gasto de ' +
-            esc(commonPaidPersonal(it, pay)) + '</div>' : '') +
+            esc(commonPaidPersonal(it, pay)) + (personalNoCommon(it, month) ? '. Desde enero los gastos personales no salen de la cuenta común' : '') +
+            '</div>' : '') +
           '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
         html += '<div class="item-actions">' +
           (pay
@@ -3566,7 +3594,8 @@
             '<label>Importe (€)<input name="hamount" inputmode="decimal" required value="' +
             GF.centsToInput(en.amount) + '"></label>' +
             '<label>Fecha<input name="hdate" type="date" required value="' + todayIso() + '"></label>' +
-            '<label>Quién pagó<select name="hpaidby">' + payerOptions(null) + '</select></label>' +
+            '<label>Quién pagó<select name="hpaidby">' + payerOptions(personalNoCommon(it, month) ? it.split_member : null) + '</select></label>' +
+            (personalNoCommon(it, month) ? '<p class="muted">Gasto personal: desde enero no sale de la cuenta común.</p>' : '') +
             '<label>Cómo<select name="hmethod">' + methodOptions(null) + '</select></label>' +
             '<label>Foto del ticket (opcional)<input name="hreceipt" type="file" accept="image/*"></label>' +
             '<button type="submit" class="btn primary block">Guardar pago</button>' +
@@ -3620,7 +3649,12 @@
       '<input type="hidden" name="hid" value="' + (it ? esc(it.id) : '') + '">' +
       '<label>Nombre<input name="hname" maxlength="80" required value="' + esc(it ? it.name : '') + '"></label>' +
       '<label>Grupo<select name="hgroup"><option value="casa"' + (!it || it.group_name === 'casa' ? ' selected' : '') +
-      '>Casa</option><option value="ninos"' + (it && it.group_name === 'ninos' ? ' selected' : '') + '>Niños</option></select></label>' +
+      '>Casa</option><option value="ninos"' + (it && it.group_name === 'ninos' ? ' selected' : '') + '>Niños</option>' +
+      S.members.map(function (m) {
+        var sel = it && it.group_name === 'personal' && it.split_member === m.user_id;
+        return '<option value="personal|' + esc(m.user_id) + '"' + (sel ? ' selected' : '') + '>Personal ' + esc(m.display_name) + '</option>';
+      }).join('') + '</select></label>' +
+      '<p class="muted">Personal = es de esa persona al 100 % (el reparto se pone solo).</p>' +
       '<label>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
       (it ? GF.centsToInput(it.amount_cents) : '') + '"></label>' +
       '<label>Reparto<select name="hsplit">' + splitOptionsHtml(true, curSplit) + '</select></label>' +
@@ -3646,7 +3680,13 @@
     var name = form.elements.hname.value.trim();
     if (!name) { toast('Pon un nombre', true); return; }
     var freq = form.elements.hfreq.value;
+    var group = form.elements.hgroup.value;
     var sp = splitPayload(form.elements.hsplit.value);
+    // Personal <nombre>: siempre 100 % de esa persona.
+    if (group.indexOf('personal|') === 0) {
+      sp = { split_pct: 100, split_member: group.split('|')[1], split_tbd: false };
+      group = 'personal';
+    }
     var split = sp.split_pct;
     var member = sp.split_member;
     var start = form.elements.hstart.value || null;
@@ -3672,7 +3712,7 @@
     if (freq !== 'fraccionado' && !start) start = null;
     var payload = {
       name: name,
-      group_name: form.elements.hgroup.value,
+      group_name: group,
       amount_cents: amount,
       split_pct: split,
       split_member: member,
@@ -3731,8 +3771,12 @@
     var date = form.elements.hdate.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
     var method = form.elements.hmethod.value;
-    setBusy(form, true);
     var itemId = form.elements.hitem.value;
+    var pItem = S.houseItems.filter(function (x) { return x.id === itemId; })[0];
+    if (!form.elements.hpaidby.value && personalNoCommon(pItem, form.elements.hmonth.value) &&
+        !window.confirm('Es un gasto personal de ' + memberName(pItem.split_member) +
+          ' y desde enero no debería salir de la cuenta común. ¿Guardarlo igualmente como pagado con la cuenta común?')) return;
+    setBusy(form, true);
     sb.from('house_payments').insert({
       household_id: S.householdId,
       item_id: itemId,
@@ -3893,14 +3937,14 @@
       var head = ['Concepto', 'Grupo', 'Importe mes', 'Reparto', 'Estado', 'Pagado por', 'Cómo', 'Fecha pago'];
       var rows = houseEntries(month).map(function (en) {
         var pay = housePaymentOf(en.item.id, month);
-        return sheetCell(en.item.name) + sheetCell(en.item.group_name === 'ninos' ? 'Niños' : 'Casa') +
+        return sheetCell(en.item.name) + sheetCell(houseGroupLabel(en.item)) +
           sheetCell(GF.formatCents(pay ? pay.amount_cents : en.amount), 'num') + sheetCell(splitLabel(en.item)) +
           sheetCell(pay ? 'Pagado' : 'Pendiente', pay ? 'st-paid' : 'st-pend') +
           sheetCell(pay ? (pay.paid_by ? memberName(pay.paid_by) : 'Cuenta común') : '') +
           sheetCell(pay ? pay.payment_method : '') + sheetCell(pay ? fmtDate(pay.paid_on) : '');
       });
       notAppliesItems(month, houseEntries(month)).forEach(function (it) {
-        rows.push(sheetCell(it.name) + sheetCell(it.group_name === 'ninos' ? 'Niños' : 'Casa') +
+        rows.push(sheetCell(it.name) + sheetCell(houseGroupLabel(it)) +
           sheetCell('No aplica') + sheetCell(splitLabel(it)) + sheetCell('No aplica') + sheetCell('') + sheetCell('') + sheetCell(''));
       });
       return { title: 'Casa y niños · ' + monthLabel(month), head: head, rows: rows };
@@ -4769,7 +4813,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '100';
+  var APP_VERSION = '101';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

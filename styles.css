@@ -420,6 +420,9 @@ body.top-hidden #view-main { padding-top: 0; }
 .grp-tag-casa, .grp-tag-ninos { display: inline-block; font-size: 11px; font-weight: 700; color: #fff; border-radius: 6px; padding: 0 6px; margin-right: 4px; }
 .grp-tag-casa { background: var(--accent); }
 .grp-tag-ninos { background: var(--kids); }
+.grp-personal { --grp-color: #8a4fbf; }
+.grp-tag-personal { display: inline-block; font-size: 11px; font-weight: 700; color: #fff; border-radius: 6px; padding: 0 6px; margin-right: 4px; background: #8a4fbf; }
+.grp-row.grp-personal { --grp-color: #8a4fbf; }
 
 /* Botones flotantes: actualizar (circular) y ver como tabla */
 .fab-row { position: fixed; right: 10px; bottom: 70px; z-index: 40; display: flex; align-items: center; gap: 8px; }
