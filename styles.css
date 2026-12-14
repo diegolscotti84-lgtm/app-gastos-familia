@@ -836,3 +836,18 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .income-box > h2 { color: var(--paid-line); }
 .income-box .card { box-shadow: none; }
 .shop-pend { margin: 4px 0 8px; }
+/* Móvil en horizontal: la semana entera cabe a lo ancho, con letra y casillas más pequeñas */
+@media (orientation: landscape) and (max-height: 500px) {
+  .wk-scroll { margin: 4px 0 8px; }
+  .wk { min-width: 0; border-spacing: 2px; }
+  .wk th, .wk td { font-size: 11px; padding: 2px 4px; }
+  .wk thead th { padding: 3px 2px; }
+  .wk-day .wk-date { font-size: 13px; }
+  .wk th.wk-lab { width: 108px; }
+  .wk-cell { height: 28px; }
+  .wk-time { font-size: 10.5px; letter-spacing: -0.3px; }
+  .wk-note, .wk-ev { font-size: 10px; }
+  .wk-fest { font-size: 9.5px; }
+  .wk-eye { height: 15px; }
+  .wk-eye svg { width: 13px; height: 13px; }
+}
