@@ -2993,7 +2993,7 @@
     var open = !!S.todoOpen;
     var html = '<div id="todo-block" class="todo-block' + (open ? ' is-open' : '') + '">' +
       '<button type="button" class="todo-head" data-action="todo-fold" aria-expanded="' + open + '">' +
-      '<span>✔ To-Do de la semana</span><span class="todo-head-r">' +
+      '<span>✔ To-Do (Tareas pendientes)</span><span class="todo-head-r">' +
       (pend.length ? pend.length + (pend.length === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente') +
       ' <span class="todo-arrow">' + (open ? '▾' : '▸') + '</span></span></button>';
     if (!open) return html + '</div>';
@@ -3517,8 +3517,11 @@
       html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button>' +
         '<button type="button" class="btn" data-action="agenda-copy-week">Copiar esta semana a la siguiente</button></div>';
       if (nPend) {
-        html += '<div class="card wk-pend-card"><p><b>' + nPend + (nPend === 1 ? ' casilla pendiente' : ' casillas pendientes') +
-          ' sin confirmar</b> en esta semana (en amarillo). Toca una casilla para cambiarla, o la línea para su horario habitual, y valida cuando esté bien.</p>' +
+        // La explicación va plegada en la "i" de la esquina; se despliega al tocarla.
+        html += '<div class="card wk-pend-card">' +
+          '<button type="button" class="info-btn wk-pend-i" data-action="toggle-info-week" aria-expanded="' + !!S.infoWeek + '" aria-label="Información" title="Información">i</button>' +
+          (S.infoWeek ? '<p class="wk-pend-txt"><b>' + nPend + (nPend === 1 ? ' casilla pendiente' : ' casillas pendientes') +
+          ' sin confirmar</b> en esta semana (en amarillo). Toca una casilla para cambiarla, o la línea para su horario habitual, y valida cuando esté bien.</p>' : '') +
           '<button type="button" class="btn primary block" data-action="agenda-validate-week">Validar toda la semana</button></div>';
       }
       html += agendaEditorHtml();
@@ -5805,7 +5808,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '121';
+  var APP_VERSION = '122';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6127,6 +6130,10 @@
       case 'toggle-shop': toggleShop(id); break;
       case 'toggle-kids-info':
         $('kids-info').classList.toggle('hidden');
+        break;
+      case 'toggle-info-week':
+        S.infoWeek = !S.infoWeek;
+        renderAgenda();
         break;
       case 'toggle-info-casa':
         S.infoCasa = !S.infoCasa;

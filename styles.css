@@ -852,13 +852,13 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
   .wk-eye svg { width: 13px; height: 13px; }
 }
 
-/* Versión 121: To-Do de la semana al final de la agenda semanal (bloque propio, color violeta para distinguirlo) */
-:root { --todo: #7a4fd0; --todo-bg: #f3eefd; }
-[data-theme="dark"] { --todo: #a585f0; --todo-bg: #261f3d; }
+/* Versión 121-122: To-Do (Tareas pendientes) al final de la agenda semanal, en azules (azul Francia) */
+:root { --todo: #0055a4; --todo-2: #318ce7; --todo-bg: #e8f1fc; }
+[data-theme="dark"] { --todo: #3a86d6; --todo-2: #5aa6f0; --todo-bg: #14243d; }
 .todo-jump { border-color: var(--todo); color: var(--todo); font-weight: 700; }
 .todo-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px; background: var(--todo); color: #fff; font-size: 11px; line-height: 18px; }
 .todo-block { margin: 18px 0 8px; border: 2px solid var(--todo); border-radius: 14px; background: var(--todo-bg); overflow: hidden; scroll-margin-top: 60px; }
-.todo-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border: 0; background: var(--todo); color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; text-align: left; }
+.todo-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border: 0; background: linear-gradient(90deg, var(--todo), var(--todo-2)); color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; text-align: left; }
 .todo-head-r { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .todo-arrow { margin-left: 4px; }
 .todo-body { padding: 10px 10px 12px; }
@@ -868,10 +868,15 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .todo-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
 .todo-check { flex: 0 0 auto; width: 30px; height: 30px; min-height: 0; padding: 0; border: 2px solid var(--todo); border-radius: 8px; background: var(--card); color: #fff; font-size: 17px; font-weight: 700; line-height: 1; cursor: pointer; }
 .todo-row.is-done .todo-check { background: var(--paid-line); border-color: var(--paid-line); }
-.todo-name { flex: 1 1 auto; min-width: 0; min-height: 34px; display: flex; flex-direction: column; justify-content: center; padding: 4px 10px; border-radius: 10px; background: var(--card); border-left: 5px solid var(--todo); }
+.todo-name { flex: 1 1 auto; min-width: 0; min-height: 34px; display: flex; flex-direction: column; justify-content: center; padding: 4px 10px; border-radius: 10px; background: var(--card); border-left: 5px solid var(--todo-2); }
 .todo-name .item-title { font-size: 13.6px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.25; }
 .todo-name .item-sub { font-size: 11px; margin-top: 1px; }
 .todo-row.is-done .todo-name { background: var(--na-bg); border-left-color: var(--paid-line); opacity: .8; }
 .todo-row.is-done .item-title { font-weight: 400; text-decoration: line-through; color: var(--muted); }
-.todo-hist-head { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; padding: 8px 10px; border: 1px dashed var(--todo); border-radius: 10px; background: transparent; color: var(--todo); font-size: 14px; font-weight: 700; cursor: pointer; }
+.todo-hist-head { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; padding: 8px 10px; border: 1px dashed var(--todo-2); border-radius: 10px; background: transparent; color: var(--todo); font-size: 14px; font-weight: 700; cursor: pointer; }
 .todo-block .empty { margin: 4px 0 8px; }
+
+/* Versión 122: validar semana con la explicación plegada en una "i" pequeña en la esquina */
+.wk-pend-card { position: relative; padding-top: 14px; }
+.wk-pend-card .wk-pend-i { position: absolute; top: 5px; right: 6px; width: 18px; height: 18px; margin: 0; font-size: 11px; }
+.wk-pend-card .wk-pend-txt { margin: 0 18px 10px 0; font-size: 13.5px; }
