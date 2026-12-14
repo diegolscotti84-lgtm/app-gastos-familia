@@ -1124,8 +1124,12 @@
     S.housePayments.forEach(function (hp) {
       if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
-      rows.push({ date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents });
+      var who = commonPaidPersonal(it, hp);
+      rows.push({ date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents, warn: who });
     });
+    // Gastos personales (100 % de una persona) que salieron de la cuenta común, por persona.
+    var warnBy = {};
+    rows.forEach(function (r) { if (r.warn) warnBy[r.warn] = (warnBy[r.warn] || 0) - r.cents; });
     rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (b.cents - a.cents); });
     S.balanceShown = { month: month, rows: rows };
     var tin = 0, tfijo = 0, textra = 0;
@@ -1146,6 +1150,9 @@
       '<div class="bal-tile total' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">Saldo</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
       '</div>' +
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
+      Object.keys(warnBy).map(function (n) {
+        return '<p class="warn-txt">⚠ Gastos de ' + esc(n) + ' pagados con la cuenta común: <b>' + GF.formatCents(warnBy[n]) + '</b>. Míralos en Detalle.</p>';
+      }).join('') +
       '</div>';
     html += cuentaCardHtml(month);
     html += '<button type="button" class="btn block' + (S.balanceDetail ? '' : ' primary') + '" data-action="balance-detail">' +
@@ -1158,7 +1165,8 @@
           run += r.cents;
           pts.push(run);
           return '<tr class="' + r.type + '"><td>' + esc(r.date.slice(8, 10) + '/' + r.date.slice(5, 7)) + '</td>' +
-            '<td><div class="bal-c">' + esc(r.text) + '</div><div class="bal-s">' + esc(r.sub) + '</div></td>' +
+            '<td><div class="bal-c">' + esc(r.text) + '</div><div class="bal-s">' + esc(r.sub) + '</div>' +
+            (r.warn ? '<div class="bal-s warn-txt">⚠ Gasto de ' + esc(r.warn) + ' pagado con la cuenta común</div>' : '') + '</td>' +
             '<td class="num bal-a">' + (r.cents >= 0 ? '+' : '−') + GF.formatCents(Math.abs(r.cents)) + '</td>' +
             '<td class="num bal-r' + (run < 0 ? ' neg' : '') + '">' + GF.formatCents(run) + '</td></tr>';
         }).join('');
@@ -2849,6 +2857,22 @@
     return null;
   }
 
+  // Dueño de un gasto fijo que es 100 % de una sola persona (o null si se reparte).
+  function soleOwnerOf(item) {
+    if (!item || item.split_tbd || !item.split_member) return null;
+    if (item.split_pct === 100) return item.split_member;
+    if (item.split_pct === 0) return otherId(item.split_member);
+    return null;
+  }
+
+  // Aviso: el pago salió de la cuenta común (sin "quién pagó") pero el gasto es de una sola persona.
+  // Devuelve el nombre de esa persona, o null si no hay nada que avisar.
+  function commonPaidPersonal(item, pay) {
+    if (!pay || pay.paid_by) return null;
+    var owner = soleOwnerOf(item);
+    return owner ? memberName(owner) : null;
+  }
+
   function splitLabel(item) {
     if (item.split_tbd) return 'Reparto a determinar';
     if (item.split_pct === 50) return '50 / 50';
@@ -3492,6 +3516,8 @@
           (it.pay_when ? ' · ' + esc(payWhenLabel(it).toLowerCase()) : '') + '</div>' +
           (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(payerName(pay.paid_by)) +
             (pay.payment_method ? ' con ' + esc(pay.payment_method) : '') + '</div>' : '') +
+          (commonPaidPersonal(it, pay) ? '<div class="item-sub warn-txt">⚠ Pagado con la cuenta común, pero es un gasto de ' +
+            esc(commonPaidPersonal(it, pay)) + '</div>' : '') +
           '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
         html += '<div class="item-actions">' +
           (pay
@@ -4713,7 +4739,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '98';
+  var APP_VERSION = '99';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
