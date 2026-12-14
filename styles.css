@@ -761,3 +761,7 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .form .forwho label.chk { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.2; text-align: center; }
 .form .forwho label.chk input { width: 16px; height: 16px; }
 .form .forwho label.chk span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Lápiz pequeño para editar una línea del supermercado (v106) */
+.icon-btn.mini-pencil { width: 24px; height: 26px; }
+.icon-btn.mini-pencil svg { width: 14px; height: 14px; }

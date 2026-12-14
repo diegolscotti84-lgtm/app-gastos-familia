@@ -45,6 +45,7 @@
     houseEditId: null,
     houseDraft: null, // datos de un gasto extra copiado a Gastos fijos ("Copiar a Gastos fijos")
     ticketItemId: null,
+    ticketEditId: null,
     ticketRead: null,
     welcomeShown: false,
     geminiModels: null,
@@ -3200,14 +3201,58 @@
         '<button type="submit" class="btn primary block">Guardar gasto</button>' +
         '</form>';
     }
+    var pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
     list.forEach(function (x) {
-      html += '<div class="item"><div class="item-main"><div class="item-sub">' + fmtDate(x.movement_date) + ' · ' +
+      // Editor de la línea: se abre en el mismo sitio, con Guardar y Cancelar.
+      if (S.ticketEditId === x.id) {
+        html += '<form id="ticket-edit-form" class="card form compact" data-id="' + esc(x.id) + '">' +
+          '<label>Nombre<input name="tedesc" maxlength="80" required value="' + esc(x.description || it.name) + '"></label>' +
+          '<label>Importe (€)<input name="teamount" inputmode="decimal" required value="' + GF.centsToInput(x.amount_cents) + '"></label>' +
+          '<label>Fecha<input name="tedate" type="date" required value="' + esc(x.movement_date) + '"></label>' +
+          '<label>Quién pagó<select name="tepaidby">' + payerOptions(x.member_id) + '</select></label>' +
+          '<label>Cómo<select name="temethod">' + methodOptions(x.payment_method) + '</select></label>' +
+          '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
+          '<button type="button" class="btn" data-action="cancel-ticket-edit">Cancelar</button></div></form>';
+        return;
+      }
+      var showDesc = x.description && x.description !== it.name;
+      html += '<div class="item"><div class="item-main">' +
+        (showDesc ? '<div class="item-title">' + esc(x.description) + '</div>' : '') +
+        '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' +
         esc(payerName(x.member_id)) + (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
         '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
+        '<button type="button" class="icon-btn mini-pencil" data-action="edit-ticket-line" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
         (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
         '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button></div>';
     });
     return html;
+  }
+
+  // Guarda los cambios de una línea de supermercado ya creada.
+  function saveTicketEdit(form) {
+    var id = form.getAttribute('data-id');
+    var desc = form.elements.tedesc.value.trim();
+    if (!desc) { toast('Pon un nombre', true); return; }
+    var cents = GF.parseEuros(form.elements.teamount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.tedate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    setBusy(form, true);
+    sb.from('account_movements').update({
+      description: desc,
+      amount_cents: cents,
+      movement_date: date,
+      member_id: form.elements.tepaidby.value || null,
+      payment_method: form.elements.temethod.value || null
+    }).eq('id', id).select('id').single().then(function (r) {
+      if (r.error) throw r.error;
+      S.ticketEditId = null;
+      toast('Cambios guardados');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab(S.tab);
+    }).catch(function (e) { failForm(form, e); });
   }
 
   function saveTicket(form) {
@@ -4923,7 +4968,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '105';
+  var APP_VERSION = '106';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5191,6 +5236,14 @@
         S.ticketItemId = S.ticketItemId === id ? null : id;
         renderCasa();
         break;
+      case 'edit-ticket-line':
+        S.ticketEditId = S.ticketEditId === id ? null : id;
+        renderTab();
+        break;
+      case 'cancel-ticket-edit':
+        S.ticketEditId = null;
+        renderTab();
+        break;
       case 'new-house':
         S.houseEditId = 'new';
         S.houseDraft = null;
@@ -5401,6 +5454,7 @@
       case 'house-pay-form': saveHousePayment(f); break;
       case 'house-item-form': saveHouseItem(f); break;
       case 'ticket-form': saveTicket(f); break;
+      case 'ticket-edit-form': saveTicketEdit(f); break;
       case 'ticket-confirm-form': saveTicketRead(f); break;
       case 'gemini-form': saveGeminiKey(f); break;
       case 'extra-buy-form': saveExtraBuy(f); break;
