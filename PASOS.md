@@ -63,6 +63,7 @@ Lo usas para el inicio de sesión con Google y para la Agenda.
 3. **APIs y servicios**, luego **Pantalla de consentimiento de OAuth**.
 4. En **Permisos (scopes)**, deben estar `.../auth/calendar.readonly` y `.../auth/calendar.events` (este último hace falta para el botón "Enviar a Google Calendar" de la agenda semanal). Después, en la app, pulsa **Reconectar** en Agenda > Google Calendar.
 5. En **Usuarios de prueba**, añade los dos correos que van a entrar (el tuyo y el de la segunda cuenta).
+6. **Importante para que el calendario no se desconecte:** pasa la app de *Prueba* a *En producción* (ver apartado 8). En modo prueba Google retira el permiso cada 7 días.
 
 ## 4. Ajustes dentro de la app (en el móvil)
 
@@ -114,3 +115,33 @@ Si no ves un cambio reciente, pulsa **↻ Actualizar** arriba en la app. No cier
    - "Falta el secreto GEMINI_API_KEY": revisa el paso 3.
    - Error 401 / "Invalid JWT": en **Edge Functions**, abre `leer-ticket`, pestaña **Details**, desactiva **Verify JWT with legacy secret** (o "Enforce JWT verification") y guarda. Es seguro: la función comprueba ella misma que hay sesión y que eres del hogar.
    - Para ver el detalle: **Edge Functions**, `leer-ticket`, pestaña **Logs**.
+
+## 8. Google Calendar siempre conectado (que no pida permisos cada vez)
+
+**Por qué se desconectaba.** Google da un permiso de solo 1 hora. La app lo guardaba en el móvil y, al caducar, pedía conectar otra vez. Ahora, al conectar, Google da también un permiso largo que se guarda en el servidor (función `google-calendar`) y la app pide sola un permiso nuevo cada hora, sin pantallas.
+
+### Paso 1. Ejecutar el SQL
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/42_google_calendar_conexion.sql` y pulsa **Run**. Debe decir "Success".
+
+### Paso 2. Crear la función `google-calendar`
+1. Supabase, menú izquierdo: **Edge Functions**, **Deploy a new function**, **Via Editor**.
+2. Nombre de la función: exactamente `google-calendar`.
+3. Borra el ejemplo y pega todo `supabase/functions/google-calendar/index.ts` (en GitHub, botón Copy raw file). Pulsa **Deploy function**.
+4. En la pestaña **Details** de la función, desactiva **Verify JWT with legacy secret** (o "Enforce JWT verification") y guarda, igual que hiciste con `leer-ticket`. Es seguro: la función comprueba ella misma la sesión.
+
+### Paso 3. Guardar los datos de Google como secretos
+En **Edge Functions**, **Secrets** (https://supabase.com/dashboard/project/bxcaajvklzbjohgslbhm/functions/secrets) añade:
+- `GOOGLE_CLIENT_ID`: el **Client ID** de Google. Lo ves en Supabase, **Authentication**, **Sign In / Providers**, **Google**.
+- `GOOGLE_CLIENT_SECRET`: el **Client Secret** del mismo sitio. Si no se puede ver, en Google Cloud ve a **APIs y servicios** (o **Google Auth Platform**), **Clientes** (o **Credenciales**), abre el cliente web de la app, pulsa **Añadir secreto** y copia el nuevo (el antiguo sigue funcionando).
+
+Tienen que ser del mismo cliente que usa Supabase para entrar con Google.
+
+### Paso 4. Pasar la app de Google a producción
+1. https://console.cloud.google.com, proyecto de la app, **Google Auth Platform** (antes "Pantalla de consentimiento de OAuth"), **Público** (Audience).
+2. En **Estado de publicación** pone *Prueba*: pulsa **Publicar app** y confirma. Debe quedar *En producción*.
+3. No hace falta mandar la app a verificar. Al conectar, Google avisará de que la app no está verificada: **Configuración avanzada** y luego **Ir a ... (no seguro)**. Es tu propia app.
+
+Sin este paso funciona, pero Google retira el permiso largo a los 7 días y habría que reconectar una vez por semana.
+
+### Paso 5. Reconectar una última vez (en cada móvil)
+**Agenda**, **Google Calendar**, **Reconectar**, y acepta los permisos. Desde ahí no debería volver a pedirlos. Solo habría que reconectar si quitas el acceso en tu cuenta de Google o cambias la contraseña de Google.

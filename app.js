@@ -2523,10 +2523,16 @@
   // Lectura de la agenda y creación de eventos (botón "Enviar a Google Calendar").
   var GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events';
 
-  // El token de Google dura ~1 hora. Se guarda en este navegador con su caducidad.
-  function gcalSave(token) {
+  // Google da un permiso de ~1 hora (access token). Se guarda en este navegador con su caducidad.
+  // Además, al conectar, Google da un permiso largo (refresh token) que se guarda en el servidor
+  // (función "google-calendar" de Supabase). Con él se pide un permiso nuevo cada hora sin molestar.
+  var GCAL_LINK_KEY = 'gf_gcal_link';       // '1' = hay conexión larga guardada en el servidor
+  var GCAL_PENDING_KEY = 'gf_gcal_pending'; // hora en que se pulsó "Conectar" (para leer la respuesta de Google)
+
+  function gcalSave(token, secs) {
+    var life = (secs || 3600) - 300; // 5 minutos de margen
     try {
-      localStorage.setItem(GCAL_KEY, JSON.stringify({ token: token, exp: Date.now() + 50 * 60 * 1000 }));
+      localStorage.setItem(GCAL_KEY, JSON.stringify({ token: token, exp: Date.now() + life * 1000 }));
     } catch (e) { /* almacenamiento no disponible */ }
   }
 
@@ -2543,12 +2549,75 @@
     } catch (e) { return null; }
   }
 
+  function gcalLinked() {
+    try { return localStorage.getItem(GCAL_LINK_KEY) === '1'; } catch (e) { return false; }
+  }
+  function gcalSetLinked(on) {
+    try {
+      if (on) localStorage.setItem(GCAL_LINK_KEY, '1'); else localStorage.removeItem(GCAL_LINK_KEY);
+    } catch (e) { /* ignorar */ }
+  }
+
+  // Conectado = hay permiso de 1 hora válido o se puede pedir uno nuevo al servidor.
+  function gcalConnected() { return !!gcalToken() || gcalLinked(); }
+
+  // Pide al servidor un permiso nuevo de 1 hora. Devuelve el token o null.
+  var gcalRefreshing = null;
+  function gcalRefresh() {
+    if (!gcalLinked()) return Promise.resolve(null);
+    if (gcalRefreshing) return gcalRefreshing;
+    gcalRefreshing = sb.functions.invoke('google-calendar', { body: {} }).then(function (r) {
+      if (!r.error && r.data && r.data.access_token) {
+        gcalSave(r.data.access_token, r.data.expires_in);
+        return r.data.access_token;
+      }
+      var ctx = r.error && r.error.context;
+      if (ctx && ctx.json) {
+        return ctx.json().then(function (j) {
+          if (j && j.error === 'reconectar') gcalSetLinked(false);
+          return null;
+        }, function () { return null; });
+      }
+      return null;
+    }).catch(function () { return null; }).then(function (t) {
+      gcalRefreshing = null;
+      return t;
+    });
+    return gcalRefreshing;
+  }
+
+  function gcalEnsureToken() {
+    var t = gcalToken();
+    return t ? Promise.resolve(t) : gcalRefresh();
+  }
+
+  // Al volver de Google tras pulsar "Conectar": guarda el permiso de 1 hora y manda el largo al servidor.
+  // Solo se hace justo después de conectar: la sesión guardada conserva tokens viejos de Google.
+  // Si ya se conectó antes de existir la función del servidor, se aprovecha el permiso largo que haya en la sesión.
+  function gcalAfterLogin(session) {
+    if (!session) return;
+    var pending = 0;
+    try { pending = parseInt(localStorage.getItem(GCAL_PENDING_KEY) || '0', 10); } catch (e) { /* ignorar */ }
+    var fresh = pending && Date.now() - pending < 15 * 60 * 1000 && session.provider_token;
+    if (fresh) {
+      try { localStorage.removeItem(GCAL_PENDING_KEY); } catch (e) { /* ignorar */ }
+      gcalSave(session.provider_token, 3600);
+    }
+    if (!session.provider_refresh_token || (!fresh && gcalLinked())) return;
+    sb.functions.invoke('google-calendar', { body: { refresh_token: session.provider_refresh_token } }).then(function (r) {
+      gcalSetLinked(!r.error && r.data && r.data.ok);
+      if (gcalLinked() && S.tab === 'agenda') renderAgenda();
+    }).catch(function () { /* sin función en el servidor: se conecta solo por 1 hora */ });
+  }
+
   function connectCalendar() {
+    try { localStorage.setItem(GCAL_PENDING_KEY, String(Date.now())); } catch (e) { /* ignorar */ }
     sb.auth.signInWithOAuth({
       provider: 'google',
       options: {
         scopes: GCAL_SCOPE,
         redirectTo: window.location.href.split('#')[0],
+        // offline + consent: Google entrega el permiso largo (refresh token).
         queryParams: { access_type: 'offline', prompt: 'consent' }
       }
     }).then(function (r) {
@@ -2556,21 +2625,35 @@
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
-  function gcalGet(url, token) {
-    return fetch(url, { headers: { Authorization: 'Bearer ' + token } }).then(function (res) {
-      if (res.status === 401 || res.status === 403) {
-        gcalClear();
-        var err = new Error('Vuelve a conectar el calendario');
-        throw err;
-      }
+  // fetch a Google con el permiso; si Google dice que caducó (401), pide otro y reintenta una vez.
+  function gcalAuthFetch(url, opts, retried) {
+    return gcalEnsureToken().then(function (token) {
+      if (!token) throw new Error('Vuelve a conectar el calendario');
+      opts = opts || {};
+      var headers = Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + token });
+      return fetch(url, Object.assign({}, opts, { headers: headers })).then(function (res) {
+        if (res.status === 401 && !retried) {
+          gcalClear();
+          return gcalAuthFetch(url, opts, true);
+        }
+        if (res.status === 401) gcalClear();
+        return res;
+      });
+    });
+  }
+
+  function gcalGet(url) {
+    return gcalAuthFetch(url).then(function (res) {
+      if (res.status === 401) throw new Error('Vuelve a conectar el calendario');
+      if (res.status === 403) throw new Error('Falta un permiso de Google: pulsa Reconectar');
       if (!res.ok) throw new Error('Google Calendar respondió con error ' + res.status);
       return res.json();
     });
   }
 
   // Lee de Google los eventos entre dos fechas, de todos los calendarios visibles.
-  function gcalFetchRange(min, max, token) {
-    return gcalGet('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', token)
+  function gcalFetchRange(min, max) {
+    return gcalGet('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader')
       .then(function (list) {
         var cals = (list.items || []).filter(function (c) { return c.selected !== false; });
         return Promise.all(cals.map(function (c) {
@@ -2578,7 +2661,7 @@
             '/events?singleEvents=true&orderBy=startTime&maxResults=250' +
             '&timeMin=' + encodeURIComponent(min.toISOString()) +
             '&timeMax=' + encodeURIComponent(max.toISOString());
-          return gcalGet(url, token).then(function (ev) {
+          return gcalGet(url).then(function (ev) {
             return (ev.items || []).map(function (it) {
               return {
                 id: it.id,
@@ -2603,12 +2686,11 @@
   }
 
   function loadAgenda() {
-    var token = gcalToken();
-    if (!token) { S.agenda = null; S.agendaError = ''; renderAgenda(); return; }
+    if (!gcalConnected()) { S.agenda = null; S.agendaError = ''; renderAgenda(); return; }
     S.agendaError = '';
     var now = new Date();
     var max = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    gcalFetchRange(now, max, token)
+    gcalFetchRange(now, max)
       .then(function (all) {
         S.agenda = all;
         renderAgenda();
@@ -2633,14 +2715,13 @@
   }
 
   function loadGcalMonth(ym) {
-    var token = gcalToken();
-    if (!token) return;
+    if (!gcalConnected()) return;
     S.gcalMonths[ym] = 'loading';
     var p = ym.split('-');
     // Se pide una semana de margen por cada lado para rellenar la cuadrícula.
     var min = new Date(+p[0], +p[1] - 1, 1 - 7);
     var max = new Date(+p[0], +p[1], 1 + 7);
-    gcalFetchRange(min, max, token)
+    gcalFetchRange(min, max)
       .then(function (all) { S.gcalMonths[ym] = all; })
       .catch(function (e) { S.gcalMonths[ym] = { error: errMsg(e) }; })
       .then(function () { if (S.tab === 'agenda' && agendaView() === 'google' && gcalMode() === 'mes') renderAgenda(); });
@@ -2802,9 +2883,8 @@
   }
 
   function renderGoogleAgenda() {
-    var token = gcalToken();
     var html = '';
-    if (!token) {
+    if (!gcalConnected()) {
       html += '<div class="card"><p class="big">Conecta tu Google Calendar</p>' +
         '<p class="muted">Solo se lee tu calendario, no se modifica nada. Así verás las citas de los niños en esta app.</p>' +
         '<button type="button" class="btn primary block" data-action="connect-calendar">Conectar calendario</button></div>';
@@ -3154,7 +3234,7 @@
           '" value="' + esc(mails[m.user_id] || '') + '">';
       }
     });
-    html += gcalToken()
+    html += gcalConnected()
       ? '<button type="button" class="btn block" data-action="gcal-send">Enviar a Google Calendar</button>'
       : '<button type="button" class="btn block" data-action="connect-calendar">Conectar Google Calendar para enviar</button>';
     return html + '</div>';
@@ -3165,8 +3245,7 @@
   }
 
   function sendCellToGcal(form) {
-    var token = gcalToken();
-    if (!token) { connectCalendar(); return; }
+    if (!gcalConnected()) { connectCalendar(); return; }
     var parts = form.getAttribute('data-row').split('|');
     var date = form.getAttribute('data-date');
     var b = blockByKey(parts[0]);
@@ -3209,9 +3288,9 @@
     if (attendees.length) ev.attendees = attendees;
     var btn = form.querySelector('[data-action=gcal-send]');
     if (btn) btn.disabled = true;
-    fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all', {
+    gcalAuthFetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(ev)
     }).then(function (res) {
       if (res.status === 401 || res.status === 403) {
@@ -5595,7 +5674,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '119';
+  var APP_VERSION = '120';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6287,7 +6366,7 @@
     registerSW();
     sb.auth.getSession().then(function (r) {
       S.session = r.data.session;
-      if (S.session && S.session.provider_token) gcalSave(S.session.provider_token);
+      gcalAfterLogin(S.session);
       return route();
     }).catch(function (e) {
       toast(errMsg(e), true);
