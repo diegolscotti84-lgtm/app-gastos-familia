@@ -1897,7 +1897,7 @@
     var q = S.extraSearch || '';
     var searchOpen = S.extraSearchOpen || !!q;
     var ak = S.extraAcc || '';
-    html += '<div class="for-filter acc-filter">' + [['', 'Todas las cuentas'], ['comun', accountShort(null)]].concat(S.members.map(function (m) {
+    html += '<div class="for-filter acc-filter">' + [['', 'Todas'], ['comun', 'Común']].concat(S.members.map(function (m) {
       return [m.user_id, accountShort(m.user_id)];
     })).map(function (o) {
       return '<button type="button" class="btn mini' + (ak === o[0] ? ' primary' : '') + '" data-action="extra-acc" data-acc="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
