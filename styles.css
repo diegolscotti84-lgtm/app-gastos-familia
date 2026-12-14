@@ -827,3 +827,8 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 115: gastos personales privados (candado) y ojito en gastos fijos personales */
 .priv-tag { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px; background: var(--tile); color: var(--muted); white-space: nowrap; }
 .eye-btn { white-space: nowrap; }
+
+/* Versión 116: Balance, gasto de cada uno por reparto */
+.share-table { font-size: 12px; }
+.share-table th, .share-table td { padding: 5px 4px; }
+.share-table .share-tot td { font-weight: 800; border-top: 2px solid var(--line); }

@@ -754,7 +754,11 @@
   var PRIVATE_TAG = '<span class="priv-tag" title="Solo lo ves tú">🔒 Solo tú</span>';
 
   // Balance: si los gastos de las tarjetas personales cuentan o no (se guarda en este dispositivo).
+  // De momento las tarjetas personales no cuentan en ningún balance (interruptor y bloque ocultos).
+  var SHOW_PERSONAL_CARDS = false;
+
   function balIncludePersonal() {
+    if (!SHOW_PERSONAL_CARDS) return false;
     try { return localStorage.getItem('gf_bal_personal') === '1'; } catch (e) { return false; }
   }
 
@@ -1205,9 +1209,9 @@
 
     var html = '<div class="card">' + monthNavHtml(month) +
       '<h2>Balance · ' + esc(monthLabel(month)) + '</h2>' +
-      '<label class="bal-switch"><input type="checkbox" data-bal-personal' + (incl ? ' checked' : '') + '>' +
+      (SHOW_PERSONAL_CARDS ? '<label class="bal-switch"><input type="checkbox" data-bal-personal' + (incl ? ' checked' : '') + '>' +
       '<span>Incluir tarjetas personales (ING)</span></label>' +
-      '<p class="muted bal-mode">' + (incl ? 'Cuenta común más los gastos extra pagados con las tarjetas ING de cada uno.' : 'Solo la cuenta común (Santander).') + '</p>' +
+      '<p class="muted bal-mode">' + (incl ? 'Cuenta común más los gastos extra pagados con las tarjetas ING de cada uno.' : 'Solo la cuenta común (Santander).') + '</p>' : '') +
       '<div class="bal-grid">' +
       (opening ? '<div class="bal-tile"><div class="bal-l">Saldo inicial</div><div class="bal-v">' + GF.formatCents(opening) + '</div></div>' : '') +
       '<div class="bal-tile in"><div class="bal-l">Entradas</div><div class="bal-v">' + GF.formatCents(tin) + '</div></div>' +
@@ -1218,7 +1222,7 @@
       '<div class="bal-tile total' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">' + (incl ? 'Saldo con tarjetas' : 'Saldo') + '</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
       '</div>' +
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
-      (!incl && personal.length ? '<p class="muted">Hay ' + personal.length + (personal.length === 1 ? ' gasto' : ' gastos') + ' con tarjetas personales este mes (' +
+      (SHOW_PERSONAL_CARDS && !incl && personal.length ? '<p class="muted">Hay ' + personal.length + (personal.length === 1 ? ' gasto' : ' gastos') + ' con tarjetas personales este mes (' +
         GF.formatCents(personal.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '). Enciende el interruptor para verlos.</p>' : '') +
       Object.keys(warnBy).map(function (n) {
         return '<button type="button" class="warn-link" data-action="show-common-personal" data-who="' + esc(n) + '">' +
@@ -1227,6 +1231,7 @@
       }).join('') +
       '</div>';
     if (incl) html += personalCardHtml(personal, month);
+    html += spendByShareHtml(month);
     html += cuentaCardHtml(month);
     html += '<button type="button" class="btn block' + (S.balanceDetail ? '' : ' primary') + '" data-action="balance-detail">' +
       (S.balanceDetail ? '▾ Ocultar detalle' : '▸ Detalle') + '</button>';
@@ -1257,6 +1262,66 @@
       '<label class="bal-neg"><input name="oneg" type="checkbox"' + (opening < 0 ? ' checked' : '') + '>Negativo</label>' +
       '<button type="submit" class="btn primary">Guardar</button></div></form>';
     el.innerHTML = html;
+  }
+
+  // Gasto del mes de cada persona por reparto: gastos fijos del mes (lo pagado o, si falta, lo previsto)
+  // y gastos extra de la cuenta común. Lo pagado con tarjetas personales ING no cuenta.
+  function spendByShareHtml(month) {
+    var a = S.members[0], b = S.members[1];
+    if (!a || !b) return '';
+    a = a.user_id; b = b.user_id;
+    var groups = {}, order = [];
+    function add(key, label, sortKey, amount, pctA) {
+      if (!groups[key]) { groups[key] = { label: label, sort: sortKey, a: 0, b: 0, total: 0, n: 0 }; order.push(key); }
+      var g = groups[key];
+      g.total += amount; g.n++;
+      if (pctA === null) return;
+      var pa = Math.round(amount * pctA / 100);
+      g.a += pa; g.b += amount - pa;
+    }
+    function addPct(amount, pctA) {
+      if (pctA === null) { add('tbd', 'A determinar', 9, amount, null); return; }
+      if (pctA === 50) add('50', 'Casa 50 / 50', 1, amount, 50);
+      else if (pctA === 100) add('pa', 'Personal ' + memberName(a), 4, amount, 100);
+      else if (pctA === 0) add('pb', 'Personal ' + memberName(b), 5, amount, 0);
+      else add('r' + pctA, pctA + ' % ' + memberName(a) + ' / ' + (100 - pctA) + ' % ' + memberName(b), 2 + (pctA > 50 ? 0 : 0.5), amount, pctA);
+    }
+    houseEntries(month).forEach(function (en) {
+      var it = en.item;
+      if (it.tickets) return; // el súper se cuenta por sus tickets (gastos extra)
+      var pay = housePaymentOf(it.id, month);
+      var amount = pay ? pay.amount_cents : en.amount;
+      if (!amount) return;
+      if (it.split_tbd) { addPct(amount, null); return; }
+      var pct = pickFor(it.id, month, a);
+      addPct(amount, pct === null ? defaultPctFor(it, a) : pct);
+    });
+    S.movements.forEach(function (x) {
+      if (x.kind !== 'salida' || x.member_id || movementMonth(x) !== month) return;
+      if (x.split_tbd) { addPct(x.amount_cents, null); return; }
+      var pctA = x.split_pct === 50 ? 50 : (x.split_member === a ? x.split_pct : x.split_member === b ? 100 - x.split_pct : 50);
+      addPct(x.amount_cents, pctA);
+    });
+    var html = '<div class="card"><h2>Gasto de cada uno · ' + esc(monthLabel(month)) + '</h2>' +
+      '<p class="muted">Gastos fijos del mes (lo pagado o, si aún falta, lo previsto) y gastos extra de la cuenta común, repartidos según su reparto. Lo pagado con las tarjetas ING personales no cuenta.</p>';
+    if (!order.length) return html + '<p class="empty">No hay gastos este mes.</p></div>';
+    order.sort(function (x, y) { return groups[x].sort - groups[y].sort; });
+    var ta = 0, tb = 0, tt = 0, tbd = 0;
+    var trs = order.map(function (k) {
+      var g = groups[k];
+      tt += g.total;
+      if (k === 'tbd') tbd = g.total; else { ta += g.a; tb += g.b; }
+      return '<tr><td>' + esc(g.label) + ' <span class="muted">(' + g.n + ')</span></td>' +
+        '<td class="num">' + (k === 'tbd' ? '—' : GF.formatCents(g.a)) + '</td>' +
+        '<td class="num">' + (k === 'tbd' ? '—' : GF.formatCents(g.b)) + '</td>' +
+        '<td class="num">' + GF.formatCents(g.total) + '</td></tr>';
+    }).join('');
+    html += '<table class="table share-table"><thead><tr><th>Reparto</th><th class="num">' + esc(memberName(a)) + '</th><th class="num">' +
+      esc(memberName(b)) + '</th><th class="num">Total</th></tr></thead><tbody>' + trs +
+      '<tr class="share-tot"><td>Total</td><td class="num">' + GF.formatCents(ta) + '</td><td class="num">' + GF.formatCents(tb) +
+      '</td><td class="num">' + GF.formatCents(tt) + '</td></tr></tbody></table>';
+    if (tbd) html += '<p class="warn-txt">⚠ ' + GF.formatCents(tbd) + ' con reparto "a determinar" no se asignan a nadie. Ponles reparto para que cuenten.</p>';
+    return html + '</div>';
   }
 
   // Tarjetas personales del mes: cuánto ha puesto cada uno y quién debe a quién según el reparto de cada gasto.
@@ -5443,7 +5508,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '115';
+  var APP_VERSION = '116';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
