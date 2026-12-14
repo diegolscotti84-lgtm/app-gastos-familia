@@ -2282,19 +2282,15 @@
     });
   }
 
-  function loadAgenda() {
-    var token = gcalToken();
-    if (!token) { S.agenda = null; S.agendaError = ''; renderAgenda(); return; }
-    S.agendaError = '';
-    var now = new Date();
-    var max = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    gcalGet('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', token)
+  // Lee de Google los eventos entre dos fechas, de todos los calendarios visibles.
+  function gcalFetchRange(min, max, token) {
+    return gcalGet('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', token)
       .then(function (list) {
         var cals = (list.items || []).filter(function (c) { return c.selected !== false; });
         return Promise.all(cals.map(function (c) {
           var url = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(c.id) +
-            '/events?singleEvents=true&orderBy=startTime&maxResults=50' +
-            '&timeMin=' + encodeURIComponent(now.toISOString()) +
+            '/events?singleEvents=true&orderBy=startTime&maxResults=250' +
+            '&timeMin=' + encodeURIComponent(min.toISOString()) +
             '&timeMax=' + encodeURIComponent(max.toISOString());
           return gcalGet(url, token).then(function (ev) {
             return (ev.items || []).map(function (it) {
@@ -2303,8 +2299,10 @@
                 title: it.summary || '(sin título)',
                 location: it.location || '',
                 calendar: c.summary || '',
+                color: c.backgroundColor || '',
                 allDay: !!(it.start && it.start.date && !it.start.dateTime),
-                start: it.start && (it.start.dateTime || it.start.date)
+                start: it.start && (it.start.dateTime || it.start.date),
+                end: it.end && (it.end.dateTime || it.end.date)
               };
             });
           });
@@ -2314,6 +2312,18 @@
         var all = [];
         groups.forEach(function (g) { all = all.concat(g); });
         all.sort(function (x, y) { return new Date(x.start) - new Date(y.start); });
+        return all;
+      });
+  }
+
+  function loadAgenda() {
+    var token = gcalToken();
+    if (!token) { S.agenda = null; S.agendaError = ''; renderAgenda(); return; }
+    S.agendaError = '';
+    var now = new Date();
+    var max = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    gcalFetchRange(now, max, token)
+      .then(function (all) {
         S.agenda = all;
         renderAgenda();
       })
@@ -2322,6 +2332,181 @@
         S.agendaError = errMsg(e);
         renderAgenda();
       });
+  }
+
+  // Vista de mes: eventos de cada mes ya leídos ('2026-12' -> lista).
+  S.gcalMonths = {};
+  function gcalMode() {
+    if (S.gcalMode) return S.gcalMode;
+    try { return localStorage.getItem('gf_gcal_mode') || 'lista'; } catch (e) { return 'lista'; }
+  }
+  function gcalMonth() { return S.gcalMonth || currentMonth(); }
+  function shiftMonth(ym, n) {
+    var p = ym.split('-'), d = new Date(+p[0], +p[1] - 1 + n, 1);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1);
+  }
+
+  function loadGcalMonth(ym) {
+    var token = gcalToken();
+    if (!token) return;
+    S.gcalMonths[ym] = 'loading';
+    var p = ym.split('-');
+    // Se pide una semana de margen por cada lado para rellenar la cuadrícula.
+    var min = new Date(+p[0], +p[1] - 1, 1 - 7);
+    var max = new Date(+p[0], +p[1], 1 + 7);
+    gcalFetchRange(min, max, token)
+      .then(function (all) { S.gcalMonths[ym] = all; })
+      .catch(function (e) { S.gcalMonths[ym] = { error: errMsg(e) }; })
+      .then(function () { if (S.tab === 'agenda' && agendaView() === 'google' && gcalMode() === 'mes') renderAgenda(); });
+  }
+
+  // Días (AAAA-MM-DD) que ocupa un evento; los de varios días se marcan en todos.
+  function eventDays(ev) {
+    var first = agendaDay(ev), last = first;
+    if (ev.end) {
+      if (ev.allDay) last = addDays(ev.end.slice(0, 10), -1);
+      else {
+        var e = new Date(new Date(ev.end).getTime() - 1);
+        last = isoOf(e);
+      }
+    }
+    if (last < first) last = first;
+    var out = [], d = first, n = 0;
+    while (d <= last && n < 62) { out.push(d); d = addDays(d, 1); n++; }
+    return out;
+  }
+
+  // Eventos pintados en pantalla, para poder copiarlos a la agenda semanal.
+  S.gcalIdx = {};
+  function gcalEventHtml(ev, day) {
+    var hour = '';
+    if (!ev.allDay) {
+      var d = new Date(ev.start);
+      hour = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    var key = ev.calendar + '|' + ev.id;
+    S.gcalIdx[key] = ev;
+    var canCopy = !isKids() && !S.agendaMissing;
+    var open = canCopy && S.gcalCopy && S.gcalCopy.key === key && S.gcalCopy.day === day;
+    return '<div class="item"><div class="item-main">' +
+      '<div class="item-title">' + (hour ? esc(hour) + ' · ' : '') + esc(ev.title) + '</div>' +
+      '<div class="item-sub">' + esc(ev.calendar) + (ev.location ? ' · ' + esc(ev.location) : '') + '</div>' +
+      '</div>' + (canCopy && !open ? '<button type="button" class="btn mini" data-action="gcal-copy" data-key="' + esc(key) +
+        '" data-date="' + esc(day) + '">A mi semana</button>' : '') + '</div>' +
+      (open ? gcalCopyFormHtml(ev, day) : '');
+  }
+
+  // Formulario para copiar un evento de Google a una casilla de la agenda semanal.
+  function gcalCopyFormHtml(ev, day) {
+    var days = eventDays(ev);
+    var opts = '';
+    agendaBlocks().forEach(function (b) {
+      for (var line = 1; line <= b.lines; line++) {
+        var row = agendaRow(b.key, line);
+        var name = b.key === 'extras' ? (row && row.label ? row.label : 'Padres · línea ' + line)
+          : b.name + (row && row.label ? ' (' + row.label + ')' : (b.lines > 1 ? ' · línea ' + line : ''));
+        var now = cellText(b, row, day).text;
+        opts += '<option value="' + esc(b.key + '|' + line) + '">' + esc(name + (now ? ' · ahora: ' + now : '')) + '</option>';
+      }
+    });
+    opts += '<option value="event">Viajes y salidas (días enteros)</option>';
+    var t = '';
+    if (!ev.allDay) {
+      var a = new Date(ev.start), z = ev.end ? new Date(ev.end) : null;
+      t = fmtHM(a.getHours(), a.getMinutes());
+      if (z && isoOf(z) === isoOf(a)) t += ' a ' + fmtHM(z.getHours(), z.getMinutes());
+    }
+    var note = ev.title.slice(0, 30);
+    var text = t ? t + ' (' + note + ')' : note;
+    return '<form id="gcal-copy-form" class="card form compact">' +
+      '<h2>Copiar a la agenda semanal</h2>' +
+      '<label>Día<input name="gday" type="date" required value="' + esc(day) + '"></label>' +
+      '<label>¿En qué línea?<select name="grow">' + opts + '</select></label>' +
+      '<p class="muted">Si esa casilla ya tiene algo ese día, se sustituye por esto.</p>' +
+      dayPickerHtml('g', 'Lo que se verá en la casilla', text) +
+      '<label>Hasta (solo para Viajes y salidas)<input name="gend" type="date" value="' + esc(days[days.length - 1]) + '"></label>' +
+      '<div class="item-actions"><button type="submit" class="btn primary">Copiar</button>' +
+      '<button type="button" class="btn" data-action="gcal-copy-cancel">Cancelar</button></div></form>';
+  }
+
+  function saveGcalCopy(form) {
+    var day = form.elements.gday.value;
+    var target = form.elements.grow.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { toast('Fecha no válida', true); return; }
+    var done = function () { S.gcalCopy = null; };
+    if (target === 'event') {
+      var end = form.elements.gend.value || day;
+      if (end < day) end = day;
+      setBusy(form, true);
+      sb.from('agenda_events').insert({
+        household_id: S.householdId, kind: 'salida', who: 'Todos',
+        title: form.elements.gnote.value.trim(), start_date: day, end_date: end, created_by: meId()
+      }).then(function (r) {
+        if (r.error) throw r.error;
+        done();
+        return afterAgendaSave('Copiado a tu agenda semanal');
+      }).catch(function (e) { failForm(form, e); });
+      return;
+    }
+    var text = readDayPicker(form, 'g');
+    if (!text) { toast('Escribe una hora o una nota', true); return; }
+    done();
+    saveAgendaCell(target, day, text, form, 'Copiado a tu agenda semanal');
+  }
+
+  function gcalMonthHtml() {
+    var ym = gcalMonth();
+    var data = S.gcalMonths[ym];
+    var html = '<div class="month-nav"><button type="button" class="btn" data-action="gcal-month-prev">‹ Anterior</button>' +
+      '<b>' + esc(monthLabel(ym).charAt(0).toUpperCase() + monthLabel(ym).slice(1)) + '</b>' +
+      '<button type="button" class="btn" data-action="gcal-month-next">Siguiente ›</button></div>';
+    if (ym !== currentMonth()) {
+      html += '<div class="item-actions"><button type="button" class="btn" data-action="gcal-month-today">Hoy</button></div>';
+    }
+    if (data === undefined) { loadGcalMonth(ym); data = 'loading'; }
+    if (data && data.error) html += '<div class="card"><p>' + esc(data.error) + '</p></div>';
+    var events = Array.isArray(data) ? data : [];
+    var byDay = {};
+    events.forEach(function (ev) {
+      eventDays(ev).forEach(function (d) { (byDay[d] = byDay[d] || []).push(ev); });
+    });
+    var today = todayIso();
+    var first = ym + '-01';
+    var start = mondayOf(first);
+    var lastOfMonth = addDays(shiftMonth(ym, 1) + '-01', -1);
+    var end = addDays(mondayOf(lastOfMonth), 6);
+    var sel = S.gcalDay && S.gcalDay.slice(0, 7) === ym ? S.gcalDay : (today.slice(0, 7) === ym ? today : null);
+    html += '<div class="mcal' + (data === 'loading' ? ' loading' : '') + '">';
+    ['L', 'M', 'X', 'J', 'V', 'S', 'D'].forEach(function (w) { html += '<div class="mcal-wd">' + w + '</div>'; });
+    for (var d = start; d <= end; d = addDays(d, 1)) {
+      var list = byDay[d] || [];
+      var cls = 'mcal-day';
+      if (d.slice(0, 7) !== ym) cls += ' out';
+      if (d === today) cls += ' today';
+      if (d === sel) cls += ' sel';
+      if (list.length) cls += ' has';
+      var chips = '';
+      list.slice(0, 3).forEach(function (ev) {
+        chips += '<span class="mcal-chip"' + (ev.color ? ' style="border-left-color:' + esc(ev.color) + '"' : '') + '>' + esc(ev.title) + '</span>';
+      });
+      if (list.length > 3) chips += '<span class="mcal-more">+' + (list.length - 3) + ' más</span>';
+      html += '<button type="button" class="' + cls + '" data-action="gcal-day" data-date="' + d + '"' +
+        ' aria-label="' + esc(fmtDate(d)) + (list.length ? ', ' + list.length + (list.length === 1 ? ' evento' : ' eventos') : '') + '">' +
+        '<span class="mcal-num">' + parseInt(d.slice(8, 10), 10) + '</span>' +
+        (list.length ? '<span class="mcal-dots">' + (list.length > 1 ? '<i></i><i></i>' : '<i></i>') + '</span>' : '') +
+        '<span class="mcal-chips">' + chips + '</span></button>';
+    }
+    html += '</div>';
+    if (data === 'loading') html += '<p class="muted">Cargando eventos…</p>';
+    else if (sel) {
+      var dayEvents = byDay[sel] || [];
+      html += '<h3>' + fmtDate(sel) + '</h3>';
+      if (!dayEvents.length) html += '<p class="empty">No hay eventos este día.</p>';
+      dayEvents.forEach(function (ev) { html += gcalEventHtml(ev, sel); });
+    } else if (Array.isArray(data)) {
+      html += '<p class="muted">Pulsa un día para ver sus eventos.</p>';
+    }
+    return html;
   }
 
   function agendaDay(ev) {
@@ -2342,6 +2527,14 @@
     }
     html += '<div class="item-actions"><button type="button" class="btn primary" data-action="refresh-agenda">Actualizar</button>' +
       '<button type="button" class="btn" data-action="connect-calendar">Reconectar</button></div>';
+    var mode = gcalMode();
+    html += '<div class="shop-view">' +
+      '<button type="button" class="btn' + (mode === 'lista' ? ' primary' : '') + '" data-action="gcal-mode" data-view="lista">Lista</button>' +
+      '<button type="button" class="btn' + (mode === 'mes' ? ' primary' : '') + '" data-action="gcal-mode" data-view="mes">Mes</button></div>';
+    if (mode === 'mes') {
+      $('agenda-content').innerHTML = agendaSwitchHtml() + html + gcalMonthHtml();
+      return;
+    }
     if (S.agendaError) {
       html += '<div class="card"><p>' + esc(S.agendaError) + '</p></div>';
     }
@@ -2361,15 +2554,7 @@
         html += '<h3>' + fmtDate(day) + '</h3>';
         lastDay = day;
       }
-      var hour = '';
-      if (!ev.allDay) {
-        var d = new Date(ev.start);
-        hour = pad(d.getHours()) + ':' + pad(d.getMinutes());
-      }
-      html += '<div class="item"><div class="item-main">' +
-        '<div class="item-title">' + (hour ? esc(hour) + ' · ' : '') + esc(ev.title) + '</div>' +
-        '<div class="item-sub">' + esc(ev.calendar) + (ev.location ? ' · ' + esc(ev.location) : '') + '</div>' +
-        '</div></div>';
+      html += gcalEventHtml(ev, day);
     });
     $('agenda-content').innerHTML = agendaSwitchHtml() + html;
   }
@@ -2887,7 +3072,7 @@
     }).catch(function (e) { failForm(form, e); });
   }
 
-  function saveAgendaCell(rowKey, date, text, form) {
+  function saveAgendaCell(rowKey, date, text, form, msg) {
     var parts = rowKey.split('|');
     if (form) setBusy(form, true);
     ensureAgendaRow(parts[0], parseInt(parts[1], 10)).then(function (row) {
@@ -2904,7 +3089,7 @@
       });
     }).then(function (r) {
       if (r.error) throw r.error;
-      return afterAgendaSave('Guardado solo para ese día');
+      return afterAgendaSave(msg || 'Guardado solo para ese día');
     }).catch(function (e) { if (form) failForm(form, e); else toast(errMsg(e), true); });
   }
 
@@ -5075,7 +5260,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '108';
+  var APP_VERSION = '109';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5532,7 +5717,27 @@
         $('welcome').classList.add('hidden');
         logout();
         break;
-      case 'refresh-agenda': S.agenda = null; S.agendaError = ''; renderAgenda(); break;
+      case 'refresh-agenda': S.agenda = null; S.agendaError = ''; S.gcalMonths = {}; renderAgenda(); break;
+      case 'gcal-copy':
+        S.gcalCopy = { key: el.getAttribute('data-key'), day: el.getAttribute('data-date') };
+        renderAgenda();
+        scrollToForm('gcal-copy-form');
+        break;
+      case 'gcal-copy-cancel': S.gcalCopy = null; renderAgenda(); break;
+      case 'gcal-mode':
+        S.gcalMode = el.getAttribute('data-view');
+        try { localStorage.setItem('gf_gcal_mode', S.gcalMode); } catch (e) { /* ignorar */ }
+        renderAgenda();
+        break;
+      case 'gcal-month-prev': S.gcalMonth = shiftMonth(gcalMonth(), -1); S.gcalDay = null; renderAgenda(); break;
+      case 'gcal-month-next': S.gcalMonth = shiftMonth(gcalMonth(), 1); S.gcalDay = null; renderAgenda(); break;
+      case 'gcal-month-today': S.gcalMonth = null; S.gcalDay = null; renderAgenda(); break;
+      case 'gcal-day':
+        var gd = el.getAttribute('data-date');
+        if (gd.slice(0, 7) !== gcalMonth()) S.gcalMonth = gd.slice(0, 7);
+        S.gcalDay = gd;
+        renderAgenda();
+        break;
       case 'delete-debt-payment': deleteDebtPayment(id); break;
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;
@@ -5586,6 +5791,7 @@
       case 'agenda-row-form': saveAgendaRow(f); break;
       case 'agenda-cell-form': saveAgendaCell(f.getAttribute('data-row'), f.getAttribute('data-date'), readDayPicker(f, 'c'), f); break;
       case 'agenda-event-form': saveAgendaEvent(f); break;
+      case 'gcal-copy-form': saveGcalCopy(f); break;
       case 'kids-form': enterKids(f); break;
       case 'cycle-form': saveCycle(f); break;
       case 'kids-exit-form': exitKids(f); break;

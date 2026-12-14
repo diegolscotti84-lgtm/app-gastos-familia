@@ -786,3 +786,27 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 [data-theme="dark"] .bal-tile.pers .bal-v { color: #ffb47a; }
 .bal-table tr.personal .bal-a { color: #9a4a0c; }
 .bal-owe { font-size: 1.05rem; }
+/* Agenda Google: vista de mes (cuadrícula como Google Calendar) */
+.mcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 6px 0 10px; }
+.mcal.loading { opacity: 0.5; }
+.mcal-wd { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 2px 0; }
+.mcal-day { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 4px 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; overflow: hidden; }
+.mcal-day.out { opacity: 0.4; }
+.mcal-day.has { background: var(--tile); }
+.mcal-num { font-size: 14px; font-weight: 600; line-height: 22px; min-width: 24px; height: 24px; border-radius: 12px; text-align: center; }
+.mcal-day.today .mcal-num { background: var(--accent); color: #fff; }
+.mcal-day.sel { border: 2px solid var(--accent); }
+.mcal-dots { display: flex; gap: 3px; }
+.mcal-dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+.mcal-chips { display: none; }
+/* En tablet y ordenador se ven los títulos dentro de cada día */
+@media (min-width: 700px) {
+  .mcal { gap: 4px; }
+  .mcal-day { align-items: stretch; min-height: 92px; padding: 4px; }
+  .mcal-num { align-self: flex-start; }
+  .mcal-dots { display: none; }
+  .mcal-chips { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .mcal-chip { display: block; font-size: 11.5px; line-height: 1.3; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--card); border-left: 3px solid var(--accent); border-radius: 3px; padding: 1px 4px; }
+  .mcal-more { font-size: 11px; color: var(--muted); text-align: left; padding-left: 4px; }
+}
+@media (min-width: 1000px) { .mcal-day { min-height: 96px; } .mcal-chip { font-size: 12.5px; } }
