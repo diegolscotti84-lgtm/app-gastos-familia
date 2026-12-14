@@ -43,6 +43,7 @@
     shopEditId: null,
     houseSchedule: [],
     houseEditId: null,
+    houseDraft: null, // datos de un gasto extra copiado a Gastos fijos ("Copiar a Gastos fijos")
     ticketItemId: null,
     ticketRead: null,
     welcomeShown: false,
@@ -1913,8 +1914,30 @@
       '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
       '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
+      (x && isSalida ? '<button type="button" class="btn block" data-action="copy-to-house" data-id="' + esc(x.id) + '">⧉ Copiar a Gastos fijos</button>' : '') +
       '<button type="button" class="btn block" data-action="cancel-movement">Cancelar</button>' +
       '</form>';
+  }
+
+  // "Copiar a Gastos fijos": prepara un borrador con los datos del gasto extra (no lo cambia ni lo borra).
+  // Grupo: 100 % de una persona = Personal de esa persona; solo para hijos = Niños; si no, Casa.
+  function houseDraftFromMovement(x) {
+    var group = 'casa';
+    var split = splitSelOf(x);
+    var owner = !x.split_tbd && x.split_member ? (x.split_pct === 100 ? x.split_member : x.split_pct === 0 ? otherId(x.split_member) : null) : null;
+    var fw = x.for_who || [];
+    if (owner) group = 'personal|' + owner;
+    else if (fw.length && fw.indexOf('casa') < 0) group = 'ninos';
+    var day = parseInt(String(x.movement_date || '').slice(8, 10), 10);
+    return {
+      name: x.description || '',
+      amount_cents: x.amount_cents,
+      group: group,
+      split: split,
+      pay_when: day ? String(day) : '',
+      // Empieza el mes siguiente para no contar dos veces el mes del extra (se puede cambiar).
+      start_month: shiftMonth(movementMonth(x), 1)
+    };
   }
 
   function saveMovement(form) {
@@ -3687,9 +3710,11 @@
   function houseFormHtml(id) {
     var it = null;
     if (id !== 'new') S.houseItems.forEach(function (x) { if (x.id === id) it = x; });
+    var d = !it && id === 'new' ? S.houseDraft : null;
     var me = meId();
     var p = partnerRow();
-    var curSplit = it ? splitSelOf(it) : '50|';
+    var curSplit = it ? splitSelOf(it) : d ? d.split : '50|';
+    var dGroup = d ? d.group : 'casa';
     var lines = '';
     if (it && it.frequency === 'fraccionado') {
       S.houseSchedule.forEach(function (sc) {
@@ -3698,26 +3723,27 @@
     }
     return '<form id="house-item-form" class="card form">' +
       '<h2>' + (it ? 'Editar gasto' : 'Nuevo gasto') + '</h2>' +
+      (d ? '<p class="muted">Copiado de un gasto extra. Revisa los datos y pulsa Guardar; el gasto extra no se cambia.</p>' : '') +
       '<input type="hidden" name="hid" value="' + (it ? esc(it.id) : '') + '">' +
-      '<label>Nombre<input name="hname" maxlength="80" required value="' + esc(it ? it.name : '') + '"></label>' +
-      '<label>Grupo<select name="hgroup"><option value="casa"' + (!it || it.group_name === 'casa' ? ' selected' : '') +
-      '>Casa</option><option value="ninos"' + (it && it.group_name === 'ninos' ? ' selected' : '') + '>Niños</option>' +
+      '<label>Nombre<input name="hname" maxlength="80" required value="' + esc(it ? it.name : d ? d.name : '') + '"></label>' +
+      '<label>Grupo<select name="hgroup"><option value="casa"' + ((it ? it.group_name === 'casa' : dGroup === 'casa') ? ' selected' : '') +
+      '>Casa</option><option value="ninos"' + ((it ? it.group_name === 'ninos' : dGroup === 'ninos') ? ' selected' : '') + '>Niños</option>' +
       S.members.map(function (m) {
-        var sel = it && it.group_name === 'personal' && it.split_member === m.user_id;
+        var sel = it ? it.group_name === 'personal' && it.split_member === m.user_id : dGroup === 'personal|' + m.user_id;
         return '<option value="personal|' + esc(m.user_id) + '"' + (sel ? ' selected' : '') + '>Personal ' + esc(m.display_name) + '</option>';
       }).join('') + '</select></label>' +
       '<p class="muted">Personal = es de esa persona al 100 % (el reparto se pone solo).</p>' +
       '<label>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
-      (it ? GF.centsToInput(it.amount_cents) : '') + '"></label>' +
+      (it ? GF.centsToInput(it.amount_cents) : d ? GF.centsToInput(d.amount_cents) : '') + '"></label>' +
       '<label>Reparto<select name="hsplit">' + splitOptionsHtml(true, curSplit) + '</select></label>' +
       '<label>Frecuencia<select name="hfreq">' +
       ['mensual', 'bimestral', 'fraccionado'].map(function (f) {
         var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses', fraccionado: 'Pagos en meses concretos' }[f];
         return '<option value="' + f + '"' + (it && it.frequency === f ? ' selected' : '') + '>' + t + '</option>';
       }).join('') + '</select></label>' +
-      '<label>Cuándo se suele pagar (aprox.)<select name="hwhen">' + payWhenOptions(it ? it.pay_when : '') + '</select></label>' +
+      '<label>Cuándo se suele pagar (aprox.)<select name="hwhen">' + payWhenOptions(it ? it.pay_when : d ? d.pay_when : '') + '</select></label>' +
       '<label>Primer mes (AAAA-MM, vacío si aún no se sabe)<input name="hstart" type="month" value="' +
-      esc(it && it.start_month ? it.start_month : '') + '"></label>' +
+      esc(it && it.start_month ? it.start_month : d ? d.start_month : '') + '"></label>' +
       '<label>Último mes (opcional)<input name="hend" type="month" value="' +
       esc(it && it.end_month ? it.end_month : '') + '"></label>' +
       '<label>Pagos en meses concretos: una línea por pago, "AAAA-MM importe" (ej: 2027-01 94,00)' +
@@ -3797,6 +3823,7 @@
       });
     }).then(function () {
       S.houseEditId = null;
+      S.houseDraft = null;
       toast('Gasto guardado');
       return loadAll();
     }).then(function () {
@@ -4865,7 +4892,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '102';
+  var APP_VERSION = '103';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5074,6 +5101,17 @@
         var md = document.querySelector('#movement-form [name=mdesc]');
         if (md) md.focus();
         break;
+      case 'copy-to-house': {
+        var mv = S.movements.filter(function (m) { return m.id === id; })[0];
+        if (!mv) break;
+        S.houseDraft = houseDraftFromMovement(mv);
+        S.houseEditId = 'new';
+        S.movementEditId = null;
+        if (S.sheetEditId) { S.sheetEditId = null; $('sheet').classList.add('hidden'); }
+        if (S.tab !== 'casa') setTab('casa'); else renderCasa();
+        scrollToForm('house-item-form');
+        break;
+      }
       case 'edit-movement':
         S.movementKind = null;
         S.movementEditId = S.movementEditId === id ? null : id;
@@ -5124,15 +5162,18 @@
         break;
       case 'new-house':
         S.houseEditId = 'new';
+        S.houseDraft = null;
         if (S.tab !== 'casa') setTab('casa'); else renderCasa();
         scrollToForm('house-item-form');
         break;
       case 'edit-house':
         S.houseEditId = id;
+        S.houseDraft = null;
         renderCasa();
         break;
       case 'cancel-house':
         S.houseEditId = null;
+        S.houseDraft = null;
         renderCasa();
         break;
       case 'delete-house': deleteHouseItem(id); break;
