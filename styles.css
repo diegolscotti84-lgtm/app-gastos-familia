@@ -851,3 +851,27 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
   .wk-eye { height: 15px; }
   .wk-eye svg { width: 13px; height: 13px; }
 }
+
+/* Versión 121: To-Do de la semana al final de la agenda semanal (bloque propio, color violeta para distinguirlo) */
+:root { --todo: #7a4fd0; --todo-bg: #f3eefd; }
+[data-theme="dark"] { --todo: #a585f0; --todo-bg: #261f3d; }
+.todo-jump { border-color: var(--todo); color: var(--todo); font-weight: 700; }
+.todo-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px; background: var(--todo); color: #fff; font-size: 11px; line-height: 18px; }
+.todo-block { margin: 18px 0 8px; border: 2px solid var(--todo); border-radius: 14px; background: var(--todo-bg); overflow: hidden; scroll-margin-top: 60px; }
+.todo-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border: 0; background: var(--todo); color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; text-align: left; }
+.todo-head-r { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.todo-arrow { margin-left: 4px; }
+.todo-body { padding: 10px 10px 12px; }
+.todo-add, .todo-edit { display: flex; gap: 6px; margin-bottom: 10px; }
+.todo-add input, .todo-edit input { flex: 1 1 auto; min-width: 0; margin: 0; }
+.todo-add .btn, .todo-edit .btn { flex: 0 0 auto; }
+.todo-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.todo-check { flex: 0 0 auto; width: 30px; height: 30px; min-height: 0; padding: 0; border: 2px solid var(--todo); border-radius: 8px; background: var(--card); color: #fff; font-size: 17px; font-weight: 700; line-height: 1; cursor: pointer; }
+.todo-row.is-done .todo-check { background: var(--paid-line); border-color: var(--paid-line); }
+.todo-name { flex: 1 1 auto; min-width: 0; min-height: 34px; display: flex; flex-direction: column; justify-content: center; padding: 4px 10px; border-radius: 10px; background: var(--card); border-left: 5px solid var(--todo); }
+.todo-name .item-title { font-size: 13.6px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.25; }
+.todo-name .item-sub { font-size: 11px; margin-top: 1px; }
+.todo-row.is-done .todo-name { background: var(--na-bg); border-left-color: var(--paid-line); opacity: .8; }
+.todo-row.is-done .item-title { font-weight: 400; text-decoration: line-through; color: var(--muted); }
+.todo-hist-head { width: 100%; display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; padding: 8px 10px; border: 1px dashed var(--todo); border-radius: 10px; background: transparent; color: var(--todo); font-size: 14px; font-weight: 700; cursor: pointer; }
+.todo-block .empty { margin: 4px 0 8px; }

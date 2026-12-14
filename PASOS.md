@@ -145,3 +145,8 @@ Sin este paso funciona, pero Google retira el permiso largo a los 7 días y habr
 
 ### Paso 5. Reconectar una última vez (en cada móvil)
 **Agenda**, **Google Calendar**, **Reconectar**, y acepta los permisos. Desde ahí no debería volver a pedirlos. Solo habría que reconectar si quitas el acceso en tu cuenta de Google o cambias la contraseña de Google.
+
+## 9. To-Do de la semana en la Agenda
+
+Para que funcione la lista To-Do (botón **To-Do** en la Agenda), ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/43_todo_semanal.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.

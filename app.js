@@ -129,6 +129,7 @@
     setBusy(form, false);
     if (/for_who/.test(errMsg(e))) { toast('Para guardar "Para quién" falta ejecutar el SQL 33 en Supabase', true); return; }
     if (/split_tbd/.test(errMsg(e))) { toast('Para usar "A determinar" falta ejecutar el SQL 31 en Supabase', true); return; }
+    if (/todo_items/.test(errMsg(e))) { toast('Para usar el To-Do falta ejecutar el SQL 43 en Supabase', true); return; }
     if (/house_items_group_name_check/.test(errMsg(e))) { toast('Para usar los gastos personales falta ejecutar el SQL 37 en Supabase', true); return; }
     toast(errMsg(e), true);
   }
@@ -279,8 +280,12 @@
           sb.from('agenda_events').select('*').eq('household_id', S.householdId).order('start_date', { ascending: true }),
           sb.from('budget_cycles').select('*').eq('household_id', S.householdId),
           sb.from('agenda_weeks').select('*').eq('household_id', S.householdId),
-          sb.from('payment_methods').select('*').eq('household_id', S.householdId).order('position', { ascending: true })
+          sb.from('payment_methods').select('*').eq('household_id', S.householdId).order('position', { ascending: true }),
+          sb.from('todo_items').select('*').eq('household_id', S.householdId).order('created_at', { ascending: true })
         ]).then(function (r) {
+          // Lista To-Do de la agenda (archivo 43).
+          S.todoMissing = !!r[8].error;
+          S.todoItems = r[8].error ? [] : (r[8].data || []);
           // Formas de pago (archivo 29).
           S.payMethodsMissing = !!r[7].error;
           S.payMethods = r[7].error ? null : (r[7].data || []);
@@ -2948,7 +2953,132 @@
     var v = agendaView();
     return '<div class="shop-view">' +
       '<button type="button" class="btn' + (v === 'semana' ? ' primary' : '') + '" data-action="agenda-view" data-view="semana">Semana</button>' +
-      '<button type="button" class="btn' + (v === 'google' ? ' primary' : '') + '" data-action="agenda-view" data-view="google">Google Calendar</button></div>';
+      '<button type="button" class="btn' + (v === 'google' ? ' primary' : '') + '" data-action="agenda-view" data-view="google">Google Calendar</button>' +
+      '<button type="button" class="btn todo-jump" data-action="agenda-todo">To-Do' + todoBadge() + '</button></div>';
+  }
+
+  // ---------- To-Do de la semana (bloque al final de la agenda semanal, SQL 43) ----------
+  // Funciona como la lista de la compra: añadir, marcar hecho con el check, editar con el lápiz y borrar con la papelera.
+  // Lo hecho pasa al desplegable Histórico; desmarcarlo allí lo devuelve a pendientes.
+  var TODO_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+  var TODO_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+
+  function todoPending() { return (S.todoItems || []).filter(function (x) { return !x.done; }); }
+  function todoBadge() {
+    var n = todoPending().length;
+    return n ? ' <span class="todo-count">' + n + '</span>' : '';
+  }
+
+  function todoRowHtml(x) {
+    if (S.todoEditId === x.id) {
+      return '<form id="todo-edit-form" class="todo-edit" data-id="' + esc(x.id) + '">' +
+        '<input name="tname" maxlength="120" required value="' + esc(x.name) + '" aria-label="Tarea">' +
+        '<button type="submit" class="btn primary">Guardar</button>' +
+        '<button type="button" class="btn" data-action="todo-cancel-edit">Cancelar</button></form>';
+    }
+    return '<div class="todo-row' + (x.done ? ' is-done' : '') + '">' +
+      '<button type="button" class="todo-check" data-action="todo-toggle" data-id="' + esc(x.id) + '" role="checkbox" aria-checked="' + (x.done ? 'true' : 'false') + '" ' +
+      'aria-label="' + (x.done ? 'Marcar como pendiente' : 'Marcar como hecha') + '" title="' + (x.done ? 'Volver a pendiente' : 'Hecha') + '">' + (x.done ? '✓' : '') + '</button>' +
+      '<div class="todo-name" data-todo-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
+      (x.done && x.done_on ? '<div class="item-sub">Hecha el ' + fmtDate(x.done_on) + '</div>' : '') + '</div>' +
+      '<button type="button" class="icon-btn" data-action="todo-edit" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + TODO_PENCIL + '</button>' +
+      '<button type="button" class="icon-btn" data-action="todo-delete" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + TODO_TRASH + '</button>' +
+      '</div>';
+  }
+
+  function todoBlockHtml() {
+    var pend = todoPending();
+    var done = (S.todoItems || []).filter(function (x) { return x.done; })
+      .sort(function (a, b) { return String(b.done_on || '').localeCompare(String(a.done_on || '')) || String(b.created_at).localeCompare(String(a.created_at)); });
+    var open = !!S.todoOpen;
+    var html = '<div id="todo-block" class="todo-block' + (open ? ' is-open' : '') + '">' +
+      '<button type="button" class="todo-head" data-action="todo-fold" aria-expanded="' + open + '">' +
+      '<span>✔ To-Do de la semana</span><span class="todo-head-r">' +
+      (pend.length ? pend.length + (pend.length === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente') +
+      ' <span class="todo-arrow">' + (open ? '▾' : '▸') + '</span></span></button>';
+    if (!open) return html + '</div>';
+    html += '<div class="todo-body">';
+    if (S.todoMissing) {
+      return html + '<p>Para usar el To-Do falta ejecutar en Supabase el archivo <b>supabase/43_todo_semanal.sql</b>.</p></div></div>';
+    }
+    html += '<form id="todo-add-form" class="todo-add">' +
+      '<input name="tname" maxlength="120" placeholder="Añadir tarea (ej: llevar a Santi a patinar)" aria-label="Nueva tarea" autocomplete="off">' +
+      '<button type="submit" class="btn primary">Añadir</button></form>';
+    if (!pend.length) html += '<p class="empty">No hay nada pendiente. 🎉</p>';
+    pend.forEach(function (x) { html += todoRowHtml(x); });
+    var hOpen = !!S.todoHistOpen;
+    html += '<button type="button" class="todo-hist-head" data-action="todo-hist" aria-expanded="' + hOpen + '">' +
+      '<span>Histórico (' + done.length + (done.length === 1 ? ' hecha' : ' hechas') + ')</span>' +
+      '<span class="todo-arrow">' + (hOpen ? '▾' : '▸') + '</span></button>';
+    if (hOpen) {
+      if (!done.length) html += '<p class="empty">Todavía no hay tareas hechas.</p>';
+      done.forEach(function (x) { html += todoRowHtml(x); });
+    }
+    return html + '</div></div>';
+  }
+
+  // Solo se vuelve a leer la tabla del To-Do y se repinta la agenda (sin perder la posición).
+  function refreshTodos() {
+    return sb.from('todo_items').select('*').eq('household_id', S.householdId).order('created_at', { ascending: true })
+      .then(function (r) {
+        if (r.error) throw r.error;
+        S.todoMissing = false;
+        S.todoItems = r.data || [];
+        renderAgenda();
+      });
+  }
+
+  function openTodo() {
+    S.agendaView = 'semana';
+    try { localStorage.setItem('gf_agenda_view', 'semana'); } catch (e) { /* ignorar */ }
+    S.todoOpen = true;
+    renderAgenda();
+    var b = $('todo-block');
+    if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function addTodo(form) {
+    var name = form.elements.tname.value.trim();
+    if (!name) { toast('Escribe qué hay que hacer', true); return; }
+    setBusy(form, true);
+    sb.from('todo_items').insert({ household_id: S.householdId, name: name, created_by: meId() }).then(function (r) {
+      if (r.error) throw r.error;
+      return refreshTodos();
+    }).then(function () {
+      var inp = document.querySelector('#todo-add-form input');
+      if (inp) inp.focus();
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function saveTodoEdit(form) {
+    var name = form.elements.tname.value.trim();
+    if (!name) { toast('Escribe la tarea', true); return; }
+    setBusy(form, true);
+    sb.from('todo_items').update({ name: name }).eq('id', form.getAttribute('data-id')).then(function (r) {
+      if (r.error) throw r.error;
+      S.todoEditId = null;
+      return refreshTodos();
+    }).catch(function (e) { failForm(form, e); });
+  }
+
+  function toggleTodo(id) {
+    var item = null;
+    (S.todoItems || []).forEach(function (x) { if (x.id === id) item = x; });
+    if (!item) return;
+    sb.from('todo_items').update({ done: !item.done, done_on: item.done ? null : todayIso() }).eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      if (!item.done) toast('Hecha: pasa al histórico');
+      return refreshTodos();
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  function deleteTodo(id) {
+    if (!window.confirm('¿Borrar esta tarea?')) return;
+    sb.from('todo_items').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      if (S.todoEditId === id) S.todoEditId = null;
+      return refreshTodos();
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   // Bloques de filas: 3 líneas por hijo y 2 de Extras (Diego, Florencia).
@@ -3404,6 +3534,7 @@
         });
       }
     }
+    html += todoBlockHtml();
     $('agenda-content').innerHTML = html;
   }
 
@@ -5674,7 +5805,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '120';
+  var APP_VERSION = '121';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6091,6 +6222,13 @@
         try { localStorage.setItem('gf_agenda_view', S.agendaView); } catch (e) { /* ignorar */ }
         renderAgenda();
         break;
+      case 'agenda-todo': openTodo(); break;
+      case 'todo-fold': S.todoOpen = !S.todoOpen; renderAgenda(); break;
+      case 'todo-hist': S.todoHistOpen = !S.todoHistOpen; renderAgenda(); break;
+      case 'todo-toggle': toggleTodo(id); break;
+      case 'todo-edit': S.todoEditId = id; renderAgenda(); var te = document.querySelector('#todo-edit-form input'); if (te) te.focus(); break;
+      case 'todo-cancel-edit': S.todoEditId = null; renderAgenda(); break;
+      case 'todo-delete': deleteTodo(id); break;
       case 'week-prev': S.weekStart = addDays(weekStart(), -7); S.agendaEdit = null; renderAgenda(); break;
       case 'week-next': S.weekStart = addDays(weekStart(), 7); S.agendaEdit = null; renderAgenda(); break;
       case 'week-today': S.weekStart = null; S.agendaEdit = null; renderAgenda(); break;
@@ -6219,6 +6357,8 @@
       case 'gemini-form': saveGeminiKey(f); break;
       case 'extra-buy-form': saveExtraBuy(f); break;
       case 'shop-edit-form': saveShopEdit(f); break;
+      case 'todo-add-form': addTodo(f); break;
+      case 'todo-edit-form': saveTodoEdit(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
@@ -6358,6 +6498,8 @@
     document.addEventListener('change', onChange);
     document.addEventListener('input', onExtraSearch);
     document.addEventListener('dblclick', function (ev) {
+      var trow = ev.target.closest ? ev.target.closest('[data-todo-row]') : null;
+      if (trow) { S.todoEditId = trow.getAttribute('data-todo-row'); renderAgenda(); return; }
       var row = ev.target.closest ? ev.target.closest('[data-shop-row]') : null;
       if (!row) return;
       S.shopEditId = row.getAttribute('data-shop-row');
