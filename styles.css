@@ -832,3 +832,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .share-table { font-size: 12px; }
 .share-table th, .share-table td { padding: 5px 4px; }
 .share-table .share-tot td { font-weight: 800; border-top: 2px solid var(--line); }
+.income-box { border: 2px solid var(--paid-line); margin-top: 14px; }
+.income-box > h2 { color: var(--paid-line); }
+.income-box .card { box-shadow: none; }

@@ -1489,14 +1489,16 @@
     });
     if (houseCommon) html += '<p class="muted">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa desde la cuenta común.</p>';
     html += '<p>Saldo del mes: <b>' + GF.formatCents(total.ingreso - total.salida) + '</b> (ingresos ' +
-      GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + ')</p>' +
-      '<div class="item-actions">' +
-      '<button type="button" class="btn primary" data-action="new-movement" data-kind="ingreso">+ Ingreso</button>' +
-      '</div></div>';
+      GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + ')</p></div>';
+    // Recuadro aparte para la gestión de ingresos, para que no se mezcle con lo de arriba.
+    var ins = S.movements.filter(function (x) { return x.kind === 'ingreso' && movementMonth(x) === month; });
+    html += '<section class="card income-box"><h2>Ingresos · ' + esc(monthLabel(month)) + '</h2>' +
+      '<p>Total ingresado: <b>' + GF.formatCents(total.ingreso) + '</b>' + (ins.length ? ' (' + ins.length + (ins.length === 1 ? ' ingreso' : ' ingresos') + ')' : '') + '</p>' +
+      '<button type="button" class="btn primary block" data-action="new-movement" data-kind="ingreso">+ Ingreso</button>';
     if (S.movementKind === 'ingreso') html += movementFormHtml('ingreso');
-    S.movements.filter(function (x) { return x.kind === 'ingreso' && movementMonth(x) === month; })
-      .forEach(function (x) { html += movementRowHtml(x); });
-    return html;
+    if (!ins.length) html += '<p class="empty">No hay ingresos este mes.</p>';
+    ins.forEach(function (x) { html += movementRowHtml(x); });
+    return html + '</section>';
   }
 
   // ---------- Importar gastos extra desde el PDF de movimientos del banco (Santander, ING) ----------
