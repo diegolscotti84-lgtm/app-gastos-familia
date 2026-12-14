@@ -3634,6 +3634,13 @@
     });
     // El bloque "Casa y niños" (resumen, fotos de ticket y Nuevo Gasto) está ahora en Gastos Extra.
     var html = '<div class="card">' + monthNavHtml(month) + '</div>';
+    // El editor de un gasto fijo se abre justo debajo de ese gasto; solo el "Nuevo" va abajo del todo.
+    var editShown = false;
+    var inlineEdit = function (id) {
+      if (S.houseEditId !== id) return '';
+      editShown = true;
+      return houseFormHtml(id);
+    };
 
     // Grupos: Casa, Niños y uno "Personal <nombre>" por cada miembro (yo primero).
     var groups = [['casa', 'Casa', null], ['ninos', 'Niños', null]];
@@ -3681,8 +3688,10 @@
                 : ('receipt_path' in pay ? '<button type="button" class="btn" data-action="add-receipt" data-id="' + esc(pay.id) + '">+ Ticket</button>' : ''))
             : '<button type="button" class="btn primary" data-action="pay-house" data-id="' + esc(it.id) + '">' +
               (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button>') +
-          '<button type="button" class="btn" data-action="edit-house" data-id="' + esc(it.id) + '">Editar</button>' +
+          '<button type="button" class="btn" data-action="edit-house" data-id="' + esc(it.id) + '">' +
+            (S.houseEditId === it.id ? 'Cerrar' : 'Editar') + '</button>' +
           '</div>';
+        html += inlineEdit(it.id);
         if (!pay && S.housePayItem === it.id) {
           html += '<form id="house-pay-form" class="card form compact">' +
             '<input type="hidden" name="hitem" value="' + esc(it.id) + '">' +
@@ -3716,11 +3725,12 @@
         html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(it.name) +
           '</div><div class="item-sub">' + GF.formatCents(it.amount_cents) + ' · ' + splitLabel(it) +
           '</div></div><button type="button" class="btn primary" data-action="edit-house" data-id="' + esc(it.id) +
-          '">Configurar</button></div>';
+          '">' + (S.houseEditId === it.id ? 'Cerrar' : 'Configurar') + '</button></div>';
+        html += inlineEdit(it.id);
       });
     }
 
-    if (S.houseEditId) html += houseFormHtml(S.houseEditId);
+    if (S.houseEditId && !editShown) html += houseFormHtml(S.houseEditId);
     else html += '<button type="button" class="btn primary block" data-action="new-house">+ Nuevo Gasto fijo</button>';
     // "Lo que transfiero este mes" (antes en Gastos): mismo mes que se está viendo aquí.
     html += transferBlockHtml(month);
@@ -4913,7 +4923,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '104';
+  var APP_VERSION = '105';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5188,9 +5198,14 @@
         scrollToForm('house-item-form');
         break;
       case 'edit-house':
-        S.houseEditId = id;
+        // Se despliega debajo del gasto pulsado; pulsar otra vez lo cierra.
+        S.houseEditId = S.houseEditId === id ? null : id;
         S.houseDraft = null;
+        if (S.houseEditId) S.housePayItem = null;
         renderCasa();
+        // Que se vea el principio del editor, pegado al gasto (sin saltar al final de la página).
+        var hf = S.houseEditId && $('house-item-form');
+        if (hf && hf.scrollIntoView) hf.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         break;
       case 'cancel-house':
         S.houseEditId = null;
