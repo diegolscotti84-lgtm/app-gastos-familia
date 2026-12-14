@@ -46,6 +46,7 @@
     houseDraft: null, // datos de un gasto extra copiado a Gastos fijos ("Copiar a Gastos fijos")
     ticketItemId: null,
     ticketEditId: null,
+    ticketListOpen: {}, // listado de compras del supermercado desplegado (por gasto)
     ticketRead: null,
     welcomeShown: false,
     geminiModels: null,
@@ -3179,8 +3180,13 @@
     var myTarget = Math.round(target * partPct({ split_pct: it.split_pct, split_member: it.split_member }, a) / 100);
     var partnerTarget = target - myTarget;
     var left = target - spent;
-    var html = '<div class="item ' + (left > 0 ? 'house-pending' : 'house-paid') + '"><div class="item-main">' +
-      '<div class="item-title">' + esc(it.name) + '</div>' +
+    // Al tocar el bloque se despliega o se pliega el listado de compras añadidas.
+    var editingHere = list.some(function (x) { return x.id === S.ticketEditId; });
+    var open = !!S.ticketListOpen[it.id] || editingHere;
+    var html = '<div class="item tk-head ' + (left > 0 ? 'house-pending' : 'house-paid') + '" data-action="toggle-ticket-list" data-id="' +
+      esc(it.id) + '" role="button" aria-expanded="' + (open ? 'true' : 'false') + '"><div class="item-main">' +
+      '<div class="item-title tk-title"><span>' + esc(it.name) + '</span><span class="tk-arrow">' +
+      (list.length ? list.length + (list.length === 1 ? ' compra ' : ' compras ') : '') + (open ? '▾' : '▸') + '</span></div>' +
       '<div class="item-sub">Presupuesto ' + GF.formatCents(target) + ' · gastado <b>' + GF.formatCents(spent) + '</b> · ' +
       (left >= 0 ? 'quedan <b>' + GF.formatCents(left) + '</b>' : '<b>te pasaste ' + GF.formatCents(-left) + '</b>') + '</div>' +
       '<div class="item-sub">' + esc(memberName(a)) + ': gastado ' + GF.formatCents(mine) + ' de ' +
@@ -3202,6 +3208,7 @@
         '</form>';
     }
     var pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+    if (!open) return html;
     list.forEach(function (x) {
       // Editor de la línea: se abre en el mismo sitio, con Guardar y Cancelar.
       if (S.ticketEditId === x.id) {
@@ -4968,7 +4975,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '106';
+  var APP_VERSION = '107';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5235,6 +5242,11 @@
       case 'add-ticket':
         S.ticketItemId = S.ticketItemId === id ? null : id;
         renderCasa();
+        break;
+      case 'toggle-ticket-list':
+        S.ticketListOpen[id] = !S.ticketListOpen[id];
+        if (!S.ticketListOpen[id]) S.ticketEditId = null;
+        renderTab();
         break;
       case 'edit-ticket-line':
         S.ticketEditId = S.ticketEditId === id ? null : id;

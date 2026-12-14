@@ -542,6 +542,10 @@ details.fold > summary::after { content: '▸'; color: var(--muted); }
 details.fold[open] > summary::after { content: '▾'; }
 details.fold .form { margin-top: 8px; }
 .item-main[data-action] { cursor: pointer; }
+/* Supermercado: tocar el bloque pliega o despliega las compras */
+.tk-head { cursor: pointer; }
+.tk-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tk-arrow { color: var(--muted); font-weight: 400; font-size: .85rem; white-space: nowrap; }
 .steps { padding-left: 20px; margin: 6px 0; } .steps li { margin: 3px 0; }
 /* Ticket leído: casilla de supermercado a la izquierda, categoría y reparto pequeños a la derecha */
 .tc-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }
