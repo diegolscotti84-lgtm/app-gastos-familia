@@ -1544,9 +1544,10 @@
       var concept = body;
       money.forEach(function (x) { concept = concept.replace(x.txt, ' '); });
       concept = concept.replace(/\|/g, ' ').replace(/\bEUR\b|€/g, '').replace(/\s+/g, ' ').trim();
-      if (isIng) { var ci = concept.search(ingStart); if (ci > 0) concept = concept.slice(ci).replace(/^Bizum (?=Bizum)/i, ''); }
+      var cat = '';
+      if (isIng) { var ci = concept.search(ingStart); if (ci > 0) { cat = concept.slice(0, ci); concept = concept.slice(ci).replace(/^Bizum (?=Bizum)/i, ''); } }
       if (/^(saldo|fecha|total)/i.test(concept) && !mv.cents) return;
-      out.push({ date: sg.date, concept: concept.slice(0, 120) || 'Movimiento', cents: mv.cents });
+      out.push({ date: sg.date, concept: concept.slice(0, 120) || 'Movimiento', cents: mv.cents, cat: cat });
     });
     return out;
   }
@@ -1555,10 +1556,89 @@
     return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   }
 
+  // ---------- Nombre amigable para los movimientos importados ----------
+  // "Pago en ASADOR DE POLLOS ELY ARGANDA ES" -> "Asador de pollos". Primero mira los nombres que tú
+  // has corregido (se recuerdan en este móvil), luego la lista de comercios conocidos y, si no, limpia el texto.
+  var IMP_NAMES_KEY = 'gf_imp_names';
+  var KNOWN_SHOPS = [
+    [/MERCADONA/, 'Supermercado Mercadona'], [/\bLIDL\b/, 'Supermercado Lidl'], [/\bALDI\b/, 'Supermercado Aldi'],
+    [/AHORRAMAS/, 'Supermercado Ahorramás'], [/CARREFOUR/, 'Supermercado Carrefour'], [/ALCAMPO/, 'Supermercado Alcampo'],
+    [/\bDIA\b(?! DEL)|DIA RETAIL/, 'Supermercado Dia'], [/EROSKI/, 'Supermercado Eroski'], [/HIPERCOR|SUPERCOR/, 'Supermercado Hipercor'],
+    [/\bCONSUM\b/, 'Supermercado Consum'], [/SIMPLY/, 'Supermercado Simply'], [/COVIRAN/, 'Supermercado Covirán'],
+    [/PRIME VIDEO/, 'Amazon Prime Video'], [/AMAZON|AMZN/, 'Amazon'], [/ALIEXPRESS/, 'AliExpress'], [/GOOGLE PLAY/, 'Google Play'],
+    [/NETFLIX/, 'Netflix'], [/SPOTIFY/, 'Spotify'], [/DISNEY/, 'Disney+'], [/APPLE\.COM|ITUNES/, 'Apple'],
+    [/DECATHLON/, 'Decathlon'], [/MEDIA ?MARKT/, 'MediaMarkt'], [/KIABI/, 'Kiabi'], [/PULL ?(AND|&) ?BEAR/, 'Pull&Bear'],
+    [/\bZARA\b/, 'Zara'], [/PRIMARK/, 'Primark'], [/\bIKEA\b/, 'Ikea'], [/LEROY MERLIN/, 'Leroy Merlin'], [/CORTE INGLES/, 'El Corte Inglés'],
+    [/MCDONALD/, "McDonald's"], [/BURGER KING/, 'Burger King'], [/TELEPIZZA/, 'Telepizza'], [/DOMINO/, "Domino's Pizza"],
+    [/ASADOR DE POLLOS/, 'Asador de pollos'], [/PELUQUERI/, 'Peluquería'], [/FARMACIA/, 'Farmacia'],
+    [/REPSOL/, 'Gasolinera Repsol'], [/CEPSA|MOEVE/, 'Gasolinera Cepsa'], [/\bGALP\b/, 'Gasolinera Galp'], [/\bSHELL\b/, 'Gasolinera Shell'],
+    [/PLENOIL/, 'Gasolinera Plenoil'], [/BALLENOIL/, 'Gasolinera Ballenoil'], [/\bBP\b/, 'Gasolinera BP']
+  ];
+  var TOWNS_RE = /\b(ARGANDA|RIVAS|VACIAMADRID|MADRID|ROZAS|VIGO|POZO AMARGO|AEROPORT|LEZENNES|ESPAGNE|ALCALA|GETAFE|LEGANES|MOSTOLES|ALCORCON|FUENLABRADA|TORREJON|COSLADA|SAN FERNANDO|MAJADAHONDA|POZUELO|ALCOBENDAS|NUEVO BAZTAN|CAMPO REAL|MORATA|CHINCHON|VALDEMORO|PINTO|PARLA|TOLEDO|BARCELONA|VALENCIA|SEVILLA|ZARAGOZA)/g;
+  var SMALL_WORDS = { de: 1, del: 1, la: 1, las: 1, el: 1, los: 1, y: 1, en: 1, a: 1 };
+
+  function impNames() {
+    try { return JSON.parse(localStorage.getItem(IMP_NAMES_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function impKey(bank) { return normText(bank).replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function saveImpNames(rows) {
+    var names = impNames(), n = 0;
+    rows.forEach(function (r) {
+      if (!r.edited || !r.bank) return;
+      var k = impKey(r.bank);
+      if (k && r.concept) { names[k] = r.concept; n++; }
+    });
+    if (!n) return;
+    try { localStorage.setItem(IMP_NAMES_KEY, JSON.stringify(names)); } catch (e) { /* ignorar */ }
+  }
+
+  function titleCase(t) {
+    return t.toLowerCase().split(' ').map(function (w, i) {
+      if (!w || (i > 0 && SMALL_WORDS[w])) return w;
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    }).join(' ');
+  }
+
+  function friendlyName(bank, cat) {
+    var raw = String(bank || '').replace(/\s+/g, ' ').trim();
+    var own = impNames()[impKey(raw)];
+    if (own) return own;
+    var up = raw.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    var m = /^BIZUM (ENVIADO A|RECIBIDO DE)\s+(.*)$/i.exec(raw);
+    if (m) return 'Bizum ' + (/ENVIADO/i.test(m[1]) ? 'a ' : 'de ') + titleCase(m[2]);
+    m = /^TRANSFERENCIA (EMITIDA|RECIBIDA)?\s*(A|DE)?\s+(.*)$/i.exec(raw);
+    if (m) return 'Transferencia ' + (m[2] ? m[2].toLowerCase() + ' ' : '') + titleCase(m[3]);
+    if (!/^(PAGO EN|COMPRA EN|COMPRA DE)\b/.test(up)) return raw;
+    for (var i = 0; i < KNOWN_SHOPS.length; i++) if (KNOWN_SHOPS[i][0].test(up)) return KNOWN_SHOPS[i][1];
+    var name = raw.replace(/^(pago en|compra en|compra de)\s+/i, '');
+    // "SumUp **Peluqueria", "PPG*365RIDER": el comercio va detrás del asterisco; "WWW.TIENDA* 1234": delante.
+    var star = /^([^*]*?)\s*\*+\s*(.*)$/.exec(name);
+    if (star) name = /^(SUMUP|PPG|PAYPAL|SQ|ZTL|IZ|TPV)$/i.test(star[1].trim()) || !star[1].trim() ? star[2] : star[1];
+    name = name.replace(/^WWW\./i, '').replace(/\.(COM|ES|NET)\b/ig, '')
+      .replace(/ (ES|FR|PT|DE|IT|GB|IE|NL|LU|BE|US)$/, '')
+      .replace(/\b\d{4,}\b/g, ' ').replace(/\s+/g, ' ').trim();
+    // País pegado a la ciudad cuando el nombre del comercio llena su columna ("...SAN SEBASTIANES").
+    if (name.length >= 27) name = name.replace(/(ES|FR|PT|DE|IT|GB|IE|NL|LU|BE|US)$/, '');
+    // Quita la ciudad: corta en la última población conocida, si queda algo delante.
+    var cut = -1, t;
+    TOWNS_RE.lastIndex = 0;
+    var upName = name.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    while ((t = TOWNS_RE.exec(upName))) if (t.index > 0) cut = t.index;
+    if (cut > 0) name = name.slice(0, cut);
+    else if (name.length > 25) name = name.slice(0, 25);
+    name = name.replace(/\b(S\.?L\.?U?|S\.?A\.?)\.?\s*$/i, '').replace(/^ES\s+/i, '').replace(/[\s(,.-]+$/, '').trim();
+    if (!name) return raw;
+    name = titleCase(name);
+    var c = String(cat || '').toLowerCase();
+    if (/supermercado/.test(c) && !/^supermercado/i.test(name)) name = 'Supermercado ' + name;
+    else if (/gasolina|combustible/.test(c) && !/^gasolinera/i.test(name)) name = 'Gasolinera ' + name;
+    return name;
+  }
+
   // Marca duplicados: mismo día e importe que un gasto ya guardado (o un pago de gasto fijo) = posible duplicado.
   function importStatus(r) {
     var same = S.movements.filter(function (x) { return x.kind === 'salida' && x.movement_date === r.date && x.amount_cents === r.amount; });
-    if (same.some(function (x) { return normText(x.description) === normText(r.concept); })) return { dup: 'Ya importado', checked: false };
+    if (same.some(function (x) { var d = normText(x.description); return d === normText(r.concept) || d === normText(r.bank); })) return { dup: 'Ya importado', checked: false };
     if (same.length) return { dup: 'Posible duplicado: ' + same[0].description, checked: false };
     var hp = S.housePayments.filter(function (p) { return p.paid_on === r.date && p.amount_cents === r.amount; })[0];
     if (hp) {
@@ -1589,7 +1669,7 @@
       '<p>Cuenta: ' + accountTagHtml(im.acc || null) + '</p>' +
       '<p class="muted">Del ' + fmtDate(im.from) + ' al ' + fmtDate(im.to) + ': ' + rows.length + ' cargos encontrados' +
       (im.skipped ? ' (' + im.skipped + ' fuera de fechas o ingresos, no se importan)' : '') +
-      '. Los marcados en naranja ya parecen estar en la app y vienen sin marcar.</p>';
+      '. Los marcados en naranja ya parecen estar en la app y vienen sin marcar. Puedes cambiar el nombre de cada gasto: la próxima vez la app lo recordará.</p>';
     if (!rows.length) {
       var smp = im.sample || [];
       html += '<p class="empty">' + (!smp.length
@@ -1598,10 +1678,11 @@
       if (smp.length) html += '<details class="imp-raw"><summary>Texto leído del PDF</summary><pre>' + esc(smp.join('\n')) + '</pre></details>';
     }
     rows.forEach(function (r, i) {
-      html += '<label class="imp-row' + (r.dup ? ' dup' : '') + '"><input type="checkbox" data-imp="' + i + '"' + (r.checked ? ' checked' : '') + '>' +
-        '<span class="imp-main"><span class="imp-c">' + esc(r.concept) + '</span>' +
-        '<span class="imp-s">' + fmtDate(r.date) + (r.dup ? ' · ' + esc(r.dup) : '') + '</span></span>' +
-        '<span class="imp-a">−' + GF.formatCents(r.amount) + '</span></label>';
+      html += '<div class="imp-row' + (r.dup ? ' dup' : '') + '"><input type="checkbox" aria-label="Importar" data-imp="' + i + '"' + (r.checked ? ' checked' : '') + '>' +
+        '<span class="imp-main"><input class="imp-name" type="text" data-impname="' + i + '" value="' + esc(r.concept) + '" aria-label="Nombre del gasto">' +
+        '<span class="imp-s">' + fmtDate(r.date) + (r.dup ? ' · ' + esc(r.dup) : '') + '</span>' +
+        (r.bank && r.bank !== r.concept ? '<span class="imp-s imp-bank">' + esc(r.bank) + '</span>' : '') + '</span>' +
+        '<span class="imp-a">−' + GF.formatCents(r.amount) + '</span></div>';
     });
     html += '<div class="item-actions">' +
       (rows.length ? '<button type="button" class="btn primary" data-action="import-save"' + (sel ? '' : ' disabled') + '>Importar ' + sel + '</button>' : '') +
@@ -1622,7 +1703,7 @@
       var rows = [], skipped = 0;
       all.forEach(function (m) {
         if (m.cents >= 0 || m.date < from || m.date > to) { skipped++; return; }
-        var r = { date: m.date, concept: m.concept.slice(0, 120), amount: -m.cents };
+        var r = { date: m.date, bank: m.concept.slice(0, 120), concept: friendlyName(m.concept, m.cat), amount: -m.cents };
         var st = importStatus(r);
         r.dup = st.dup; r.checked = st.checked;
         rows.push(r);
@@ -1637,10 +1718,19 @@
     });
   }
 
+  // Cuenta del último extracto importado (para no tener que elegirla cada vez).
+  function lastImportAcc() {
+    var a = null;
+    try { a = localStorage.getItem('gf_imp_acc') || null; } catch (e) { a = null; }
+    return a && S.members.some(function (m) { return m.user_id === a; }) ? a : null;
+  }
+
   function saveImport() {
     var im = S.importBank;
     var rows = (im && im.rows || []).filter(function (r) { return r.checked; });
     if (!rows.length) return;
+    saveImpNames(im.rows);
+    try { localStorage.setItem('gf_imp_acc', im.acc || ''); } catch (e) { /* ignorar */ }
     var tbdOk = S.movements.some(function (x) { return 'split_tbd' in x; });
     var payload = rows.map(function (r) {
       var p = {
@@ -5313,7 +5403,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '111';
+  var APP_VERSION = '112';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5660,7 +5750,7 @@
         renderTab();
         break;
       case 'import-open':
-        S.importBank = S.importBank ? null : { step: 'pick' };
+        S.importBank = S.importBank ? null : { step: 'pick', acc: lastImportAcc() };
         renderTab();
         break;
       case 'import-cancel':
@@ -5876,6 +5966,13 @@
     }
     if (ev.target.getAttribute && ev.target.getAttribute('data-validate')) {
       saveValidated(ev.target.getAttribute('data-validate'), ev.target.checked);
+      return;
+    }
+    if (ev.target.getAttribute && ev.target.getAttribute('data-impname') !== null && S.importBank && S.importBank.rows) {
+      var nr = S.importBank.rows[parseInt(ev.target.getAttribute('data-impname'), 10)];
+      var nv = ev.target.value.replace(/\s+/g, ' ').trim();
+      if (nr && nv && nv !== nr.concept) { nr.concept = nv.slice(0, 120); nr.edited = true; }
+      else if (nr && !nv) ev.target.value = nr.concept;
       return;
     }
     if (ev.target.getAttribute && ev.target.getAttribute('data-imp') !== null && S.importBank && S.importBank.rows) {
