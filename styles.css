@@ -819,3 +819,7 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
   color: var(--ink); font: inherit; cursor: pointer; }
 .warn-link .warn-go { color: var(--pend-line); font-weight: 600; white-space: nowrap; }
 .warn-filter { border-left: 4px solid var(--pend-line); }
+
+/* Versión 114: filtro de cuentas de Gastos Extra siempre en una sola línea */
+.for-filter.acc-filter { flex-wrap: nowrap; gap: 4px; }
+.for-filter.acc-filter .btn.mini { flex: 1 1 0; min-width: 0; padding: 2px 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
