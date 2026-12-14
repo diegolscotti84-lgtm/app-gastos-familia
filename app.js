@@ -45,6 +45,7 @@
     houseSchedule: [],
     houseEditId: null,
     houseDraft: null, // datos de un gasto extra copiado a Gastos fijos ("Copiar a Gastos fijos")
+    movementCopyId: null, // gasto extra con el selector "Copiar a otro mes" abierto
     ticketItemId: null,
     ticketEditId: null,
     ticketListOpen: {}, // listado de compras del supermercado desplegado (por gasto)
@@ -2250,9 +2251,73 @@
       '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
       '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
-      (x && isSalida ? '<button type="button" class="btn block" data-action="copy-to-house" data-id="' + esc(x.id) + '">⧉ Copiar a Gastos fijos</button>' : '') +
+      (x && isSalida ? '<button type="button" class="btn block" data-action="copy-to-house" data-id="' + esc(x.id) + '">⧉ Copiar a Gastos fijos</button>' +
+        copyMonthHtml(x) : '') +
       '<button type="button" class="btn block" data-action="cancel-movement">Cancelar</button>' +
       '</form>';
+  }
+
+  // "Copiar a otro mes": elige el mes y crea una copia del gasto extra (el original no se toca).
+  function copyMonthHtml(x) {
+    if (S.movementCopyId !== x.id) {
+      return '<button type="button" class="btn block" data-action="copy-month-open" data-id="' + esc(x.id) + '">⧉ Copiar a otro mes</button>';
+    }
+    var from = movementMonth(x);
+    var opts = '';
+    for (var k = 1; k <= 12; k++) {
+      var mm = shiftMonth(from, k);
+      opts += '<option value="' + mm + '"' + (k === 1 ? ' selected' : '') + '>' + esc(monthLabel(mm)) + '</option>';
+    }
+    return '<div class="card compact copy-month">' +
+      '<label>Copiar a<select id="copy-month-to">' + opts + '</select></label>' +
+      '<p class="muted">Se crea un gasto extra nuevo en ese mes con los mismos datos (sin ticket ni validado) y se abre para que lo cambies. Este no se modifica.</p>' +
+      '<div class="item-actions"><button type="button" class="btn primary" data-action="copy-month-do" data-id="' + esc(x.id) + '">Copiar</button>' +
+      '<button type="button" class="btn" data-action="copy-month-cancel">Cancelar</button></div></div>';
+  }
+
+  // Fecha de la copia: el mismo día en el mes destino, dentro de su periodo de gastos.
+  function copyDateFor(x, month) {
+    var day = parseInt(String(x.movement_date).slice(8, 10), 10) || 1;
+    var last = new Date(parseInt(month.slice(0, 4), 10), parseInt(month.slice(5, 7), 10), 0).getDate();
+    var date = month + '-' + pad(Math.min(day, last));
+    var start = cycleStart(month), end = cycleEnd(month);
+    if (date < start) date = start;
+    if (date > end) date = end;
+    return date;
+  }
+
+  function copyMovementToMonth(id, month) {
+    var x = S.movements.filter(function (m) { return m.id === id; })[0];
+    if (!x || !/^\d{4}-\d{2}$/.test(month || '')) return;
+    var payload = {
+      household_id: S.householdId,
+      kind: 'salida',
+      amount_cents: x.amount_cents,
+      movement_date: copyDateFor(x, month),
+      member_id: x.member_id || null,
+      description: x.description,
+      category: x.category,
+      split_pct: x.split_pct,
+      split_member: x.split_member,
+      created_by: meId()
+    };
+    if ('split_tbd' in x) payload.split_tbd = !!x.split_tbd;
+    if ('payment_method' in x) payload.payment_method = x.payment_method || null;
+    if ('for_who' in x) payload.for_who = x.for_who || [];
+    sb.from('account_movements').insert(payload).select('id').single().then(function (r) {
+      if (r.error) throw r.error;
+      S.movementCopyId = null;
+      S.movementKind = null;
+      S.movementEditId = r.data.id;
+      S.viewMonth = month;
+      if (S.sheetEditId) { S.sheetEditId = null; $('sheet').classList.add('hidden'); }
+      toast('Copiado a ' + monthLabel(month) + '. Cámbialo y pulsa Guardar.');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('gastos');
+      scrollToForm('movement-form');
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   // "Copiar a Gastos fijos": prepara un borrador con los datos del gasto extra (no lo cambia ni lo borra).
@@ -5530,7 +5595,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '117';
+  var APP_VERSION = '118';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5750,7 +5815,21 @@
         scrollToForm('house-item-form');
         break;
       }
+      case 'copy-month-open':
+        S.movementCopyId = id;
+        if (S.sheetEditId) openSheet(true); else renderTab();
+        break;
+      case 'copy-month-cancel':
+        S.movementCopyId = null;
+        if (S.sheetEditId) openSheet(true); else renderTab();
+        break;
+      case 'copy-month-do': {
+        var sel = $('copy-month-to');
+        copyMovementToMonth(id, sel && sel.value);
+        break;
+      }
       case 'edit-movement':
+        S.movementCopyId = null;
         S.movementKind = null;
         S.movementEditId = S.movementEditId === id ? null : id;
         renderTab();
