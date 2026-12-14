@@ -1424,7 +1424,7 @@
     return html;
   }
 
-  // ---------- Importar gastos extra desde el PDF de movimientos del Santander ----------
+  // ---------- Importar gastos extra desde el PDF de movimientos del banco (Santander, ING) ----------
   var PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
   var PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
   function loadPdfJs() {
@@ -1443,29 +1443,49 @@
   }
 
   // Texto del PDF en líneas (agrupa los trozos por su altura en la página).
+  // Usa la posición tal como se ve en pantalla: algunos bancos (ING) generan la página girada,
+  // y sin esto cada columna (fechas, importes, saldos…) salía como una sola línea.
   function pdfLines(file) {
     return loadPdfJs().then(function (pdfjs) {
       return file.arrayBuffer().then(function (buf) { return pdfjs.getDocument({ data: buf }).promise; });
     }).then(function (pdf) {
+      var pdfjs = window.pdfjsLib;
       var pages = [];
       for (var n = 1; n <= pdf.numPages; n++) pages.push(n);
       return Promise.all(pages.map(function (n) {
-        return pdf.getPage(n).then(function (pg) { return pg.getTextContent(); }).then(function (tc) {
-          var rows = [];
-          tc.items.forEach(function (it) {
-            if (!it.str || !it.str.trim()) return;
-            var y = it.transform[5], x = it.transform[4];
-            var row = null;
-            for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].y - y) < 3) { row = rows[i]; break; }
-            if (!row) { row = { y: y, parts: [] }; rows.push(row); }
-            row.parts.push({ x: x, s: it.str.trim() });
-          });
-          rows.sort(function (a, b) { return b.y - a.y; });
-          return rows.map(function (r) {
-            return r.parts.sort(function (a, b) { return a.x - b.x; }).map(function (p) { return p.s; }).join(' ');
-          });
+        return pdf.getPage(n).then(function (pg) {
+          var vp = pg.getViewport({ scale: 1 });
+          return pg.getTextContent().then(function (tc) { return pageRows(pdfjs, vp, tc.items); });
         });
       })).then(function (all) { return [].concat.apply([], all); });
+    });
+  }
+
+  function pageRows(pdfjs, vp, items) {
+    var pts = [], turns = {};
+    items.forEach(function (it) {
+      if (!it.str || !it.str.trim()) return;
+      var t = pdfjs.Util.transform(vp.transform, it.transform);
+      // Dirección del texto en pantalla (0, 90, 180 o 270 grados).
+      var q = ((Math.round(Math.atan2(t[1], t[0]) / (Math.PI / 2)) % 4) + 4) % 4;
+      turns[q] = (turns[q] || 0) + it.str.length;
+      pts.push({ x: t[4], y: t[5], s: it.str.trim() });
+    });
+    // Si casi todo el texto va girado, se endereza para leerlo en filas.
+    var q = 0;
+    Object.keys(turns).forEach(function (k) { if (turns[k] > (turns[q] || 0)) q = +k; });
+    var a = q * Math.PI / 2, c = Math.round(Math.cos(a)), sn = Math.round(Math.sin(a));
+    var rows = [];
+    pts.forEach(function (p) {
+      var x = p.x * c + p.y * sn, y = -p.x * sn + p.y * c;
+      var row = null;
+      for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].y - y) < 3) { row = rows[i]; break; }
+      if (!row) { row = { y: y, parts: [] }; rows.push(row); }
+      row.parts.push({ x: x, s: p.s });
+    });
+    rows.sort(function (r1, r2) { return r1.y - r2.y; });
+    return rows.map(function (r) {
+      return r.parts.sort(function (p1, p2) { return p1.x - p2.x; }).map(function (p) { return p.s; }).join(' ');
     });
   }
 
@@ -1497,7 +1517,14 @@
       if (prev && mk.start - prev.lastEnd <= 4) { prev.lastEnd = mk.end; return; }
       segs.push({ start: mk.start, lastEnd: mk.end, date: mk.date });
     });
-    var amtRe = /(?:^|[^\d.,])([-−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(\s?-)?(?![\d])(\s?(?:€|EUR))?/g;
+    // Importes con coma decimal ("1.234,56", Santander) o con punto decimal ("1,234.56", ING): se usa el que más aparezca.
+    var commaRe = /(?:^|[^\d.,])([-−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(\s?-)?(?![\d])(\s?(?:€|EUR))?/g;
+    var dotRe = /(?:^|[^\d.,])([-−]\s?)?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(\s?-)?(?![\d.])(\s?(?:€|EUR))?/g;
+    var nComma = (text.match(commaRe) || []).length, nDot = (text.match(dotRe) || []).length;
+    var amtRe = nDot > nComma ? dotRe : commaRe;
+    // Extracto ING: las columnas categoría y subcategoría van antes del concepto; se quitan.
+    var isIng = /SUBCATEGOR[IÍ]A/i.test(text);
+    var ingStart = /\b(Pago en|Transferencia|Bizum|Comisi[oó]n|Recibo|Devoluci[oó]n|Reintegro|Traspaso|Abono|Movimiento|Ingreso|N[oó]mina|Retirada|Cargo|Liquidaci[oó]n|Cuota|Compra en)\b/i;
     var out = [];
     segs.forEach(function (sg, k) {
       var end = k + 1 < segs.length ? segs[k + 1].start : text.length;
@@ -1505,7 +1532,7 @@
       var amts = [], a;
       amtRe.lastIndex = 0;
       while ((a = amtRe.exec(body))) {
-        var cents = parseInt(a[2].replace(/\./g, ''), 10) * 100 + parseInt(a[3], 10);
+        var cents = parseInt(a[2].replace(/[.,]/g, ''), 10) * 100 + parseInt(a[3], 10);
         var neg = !!(a[1] || a[4]);
         amts.push({ cents: neg ? -cents : cents, txt: a[0], idx: a.index, euro: !!a[5] });
       }
@@ -1517,6 +1544,7 @@
       var concept = body;
       money.forEach(function (x) { concept = concept.replace(x.txt, ' '); });
       concept = concept.replace(/\|/g, ' ').replace(/\bEUR\b|€/g, '').replace(/\s+/g, ' ').trim();
+      if (isIng) { var ci = concept.search(ingStart); if (ci > 0) concept = concept.slice(ci).replace(/^Bizum (?=Bizum)/i, ''); }
       if (/^(saldo|fecha|total)/i.test(concept) && !mv.cents) return;
       out.push({ date: sg.date, concept: concept.slice(0, 120) || 'Movimiento', cents: mv.cents });
     });
@@ -5285,7 +5313,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '110';
+  var APP_VERSION = '111';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
