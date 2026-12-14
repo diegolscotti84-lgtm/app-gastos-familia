@@ -743,6 +743,16 @@
     return '<span class="acc-tag ' + (!uid ? 'comun' : 'p' + (idx < 0 ? 0 : idx % 2)) + '">' + esc(accountShort(uid)) + '</span>';
   }
 
+  // Gasto extra privado (SQL 40): pagado con la tarjeta personal de alguien y 100 % suyo.
+  // Solo lo ve quien lo pagó (la base de datos no se lo da a la otra persona).
+  function isPrivateMovement(x) {
+    if (!x || x.kind !== 'salida' || !x.member_id || x.split_tbd) return false;
+    return (x.split_pct === 100 && x.split_member === x.member_id) ||
+      (x.split_pct === 0 && !!x.split_member && x.split_member !== x.member_id);
+  }
+
+  var PRIVATE_TAG = '<span class="priv-tag" title="Solo lo ves tú">🔒 Solo tú</span>';
+
   // Balance: si los gastos de las tarjetas personales cuentan o no (se guarda en este dispositivo).
   function balIncludePersonal() {
     try { return localStorage.getItem('gf_bal_personal') === '1'; } catch (e) { return false; }
@@ -1342,7 +1352,7 @@
     var sub = x.kind === 'ingreso'
       ? 'Ingreso de ' + esc(memberName(x.member_id)) +
         (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
-      : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + accountTagHtml(x.member_id) + ' · ' + esc(x.category) + ' · ' +
+      : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + accountTagHtml(x.member_id) + (isPrivateMovement(x) ? ' ' + PRIVATE_TAG : '') + ' · ' + esc(x.category) + ' · ' +
         movSplitText(x);
     var h = '<div class="item' + (x.kind === 'salida' && x.validated ? ' validated' : '') + '">' +
       (x.kind === 'salida' ? validatedBoxHtml(x) : '') +
@@ -2097,6 +2107,22 @@
     return vals.sort(function (a, b) { return a - b; });
   }
 
+  // Ojito de un gasto fijo personal (house_items.hidden, SQL 40): oculto = solo lo ve su dueño.
+  function toggleHouseHidden(itemId) {
+    var it = S.houseItems.filter(function (h) { return h.id === itemId; })[0];
+    if (!it) return;
+    if (!('hidden' in it)) { toast('Falta ejecutar el SQL 40 en Supabase', true); return; }
+    var on = !it.hidden;
+    sb.from('house_items').update({ hidden: on }).eq('id', itemId).then(function (r) {
+      if (r.error) throw r.error;
+      toast(on ? 'Oculto: ' + partnerName() + ' ya no lo ve' : 'Visible para ' + partnerName());
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab(S.tab);
+    }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
   function savePayWhen(itemId, value) {
     sb.from('house_items').update({ pay_when: value || null }).eq('id', itemId).then(function (r) {
       if (r.error) throw r.error;
@@ -2153,6 +2179,7 @@
       }).join('') + '</select></label>' +
       forWhoChecks(x) +
       '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' +
+      '<p class="muted">Con tu tarjeta ING y 100 % tuyo, el gasto es privado: solo lo ves tú.</p>' +
       '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
       '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
@@ -2216,6 +2243,11 @@
       applySplit(payload, solo ? '100|' + solo : form.elements.msplit.value, S.movements);
       if (form.elements.mmethod) payload.payment_method = form.elements.mmethod.value || null;
       if (fw.length || S.movements.some(function (m) { return 'for_who' in m; })) payload.for_who = fw;
+      var probe = Object.assign({}, payload, { split_tbd: !!payload.split_tbd });
+      if (isPrivateMovement(probe) && payload.member_id !== meId()) {
+        toast('Un gasto con la tarjeta de ' + memberName(payload.member_id) + ' y 100 % suyo es privado: solo lo puede apuntar ' + memberName(payload.member_id) + '.', true);
+        return;
+      }
     }
     setBusy(form, true);
     var file = form.elements.mreceipt && form.elements.mreceipt.files && form.elements.mreceipt.files[0];
@@ -4150,7 +4182,7 @@
         }
         var pay = en.pay || housePaymentOf(it.id, month);
         html += '<div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
-          '<div class="item-title">' + esc(it.name) + '</div>' +
+          '<div class="item-title">' + esc(it.name) + (it.hidden ? ' ' + PRIVATE_TAG : '') + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
           (it.frequency === 'fraccionado' ? ' · fraccionado' : '') +
           (it.pay_when ? ' · ' + esc(payWhenLabel(it).toLowerCase()) : '') + '</div>' +
@@ -4170,6 +4202,11 @@
               (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button>') +
           '<button type="button" class="btn" data-action="edit-house" data-id="' + esc(it.id) + '">' +
             (S.houseEditId === it.id ? 'Cerrar' : 'Editar') + '</button>' +
+          (it.group_name === 'personal' && it.split_member === meId()
+            ? '<button type="button" class="btn eye-btn" data-action="toggle-house-hidden" data-id="' + esc(it.id) + '" title="' +
+              (it.hidden ? 'Oculto: solo lo ves tú. Pulsa para que lo vea ' + esc(partnerName()) : 'Lo ve ' + esc(partnerName()) + '. Pulsa para ocultarlo') + '">' +
+              (it.hidden ? '🙈 Oculto' : '👁 Visible') + '</button>'
+            : '') +
           '</div>';
         html += inlineEdit(it.id);
         if (!pay && S.housePayItem === it.id) {
@@ -4314,6 +4351,9 @@
     var when = form.elements.hwhen ? form.elements.hwhen.value : '';
     if (when || S.houseItems.some(function (x) { return 'pay_when' in x; })) payload.pay_when = when || null;
     var id = form.elements.hid.value;
+    // Un gasto oculto que deja de ser Personal (o cambia de dueño) vuelve a verse para los dos (SQL 40).
+    var prevIt = id ? S.houseItems.filter(function (x) { return x.id === id; })[0] : null;
+    if (prevIt && prevIt.hidden && (group !== 'personal' || member !== prevIt.split_member)) payload.hidden = false;
     setBusy(form, true);
     var req = id
       ? sb.from('house_items').update(payload).eq('id', id).select('id').single()
@@ -5403,7 +5443,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '114';
+  var APP_VERSION = '115';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5690,6 +5730,7 @@
         if (S.tab !== 'casa') setTab('casa'); else renderCasa();
         scrollToForm('house-item-form');
         break;
+      case 'toggle-house-hidden': toggleHouseHidden(id); break;
       case 'edit-house':
         // Se despliega debajo del gasto pulsado; pulsar otra vez lo cierra.
         S.houseEditId = S.houseEditId === id ? null : id;
