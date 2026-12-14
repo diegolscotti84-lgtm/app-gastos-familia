@@ -2950,20 +2950,29 @@
     html += '</tr></thead><tbody>';
     agendaBlocks().forEach(function (b) {
       if (b.key === 'extras') {
-        // Fila de viajes y salidas (rangos de días, sin horas).
-        html += '<tr class="wk-x wk-first"><th class="wk-lab">Viajes y salidas</th>';
+        // Una sola fila "Viajes y salidas": los viajes (rangos de días) y lo apuntado en la primera línea de Extras.
+        var xrow = agendaRow('extras', 1);
+        var xrk = 'extras|1';
+        var xHidden = false;
+        html += '<tr class="wk-x wk-first"><th class="wk-lab"' + (kids || xHidden ? '' : ' data-action="agenda-row" data-row="' + xrk + '"') + '>' +
+          '<span class="wk-lab-txt">Viajes y salidas</span>' + (kids || xHidden ? '' : '<span class="wk-lab-tools"><span class="wk-pen">✎</span></span>') + '</th>';
         days.forEach(function (d) {
           var evs = eventsOn(d).filter(function (e) { return e.kind !== 'festivo'; });
-          html += '<td class="wk-cell' + (d === today ? ' today' : '') + '">' +
-            '<div class="wk-in">' + evs.map(function (e) { return '<span class="wk-ev">' + esc(eventLabel(e)) + '</span>'; }).join('') + '</div></td>';
+          var xct = xHidden ? { text: '' } : cellText(b, xrow, d);
+          var xsel = S.agendaEdit && S.agendaEdit.type === 'cell' && S.agendaEdit.row === xrk && S.agendaEdit.date === d;
+          html += '<td class="wk-cell' + (d === today ? ' today' : '') + (xct.changed ? ' changed' : '') + (xct.pending ? ' pending' : '') + (xsel ? ' sel' : '') + '"' +
+            (kids || xHidden ? '' : ' data-action="agenda-cell" data-row="' + xrk + '" data-date="' + d + '"') + '>' +
+            '<div class="wk-in">' + evs.map(function (e) { return '<span class="wk-ev">' + esc(eventLabel(e)) + '</span>'; }).join('') +
+            (xct.text ? '<span class="wk-note">' + esc(xct.text) + '</span>' : '') + '</div></td>';
         });
         html += '</tr>';
       }
-      for (var line = 1; line <= b.lines; line++) {
+      for (var line = (b.key === 'extras' ? 2 : 1); line <= b.lines; line++) {
         var row = agendaRow(b.key, line);
         var rk = b.key + '|' + line;
         var lab = (line === 1 || (row && row.label)) ? b.name + (row && row.label ? ' (' + row.label + ')' : '') : '';
-        if (b.key === 'extras') lab = row && row.label ? row.label : (line === 1 ? 'Extras' : '');
+        // La última línea de Extras se llama "Hogar" (festivos y cosas que afectan a la casa).
+        if (b.key === 'extras') lab = row && row.label ? row.label : (line === b.lines ? 'Hogar' : '');
         var hiddenRow = agendaRowHidden(rk);
         if (hiddenRow) {
           // Línea oculta: una franja fina con su nombre y el ojo para volver a mostrarla.
@@ -4594,6 +4603,11 @@
     }).join('');
   }
 
+  // Lista de la compra: ocultar lo ya comprado (solo pendientes). Se guarda en este dispositivo.
+  function shopOnlyPending() {
+    try { return localStorage.getItem('gf_shop_pending') === '1'; } catch (e) { return false; }
+  }
+
   function shopView() {
     try { return localStorage.getItem('gf_shop_view') === 'alfabetico' ? 'alfabetico' : 'categorias'; } catch (e) { return 'categorias'; }
   }
@@ -4815,6 +4829,12 @@
     html += '<div class="shop-view">' +
       '<button type="button" class="btn' + (view === 'categorias' ? ' primary' : '') + '" data-action="shop-view" data-view="categorias">Por categorías</button>' +
       '<button type="button" class="btn' + (view === 'alfabetico' ? ' primary' : '') + '" data-action="shop-view" data-view="alfabetico">Alfabético</button></div>';
+    var onlyPend = shopOnlyPending();
+    var doneN = compra.filter(function (x) { return x.done; }).length;
+    html += '<label class="bal-switch shop-pend"><input type="checkbox" data-shop-pending' + (onlyPend ? ' checked' : '') + '>' +
+      '<span>Solo pendientes' + (onlyPend && doneN ? ' <span class="muted">(' + doneN + ' comprados ocultos)</span>' : '') + '</span></label>';
+    if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
+    if (onlyPend && !compra.length && doneN) html += '<p class="empty">Todo comprado. Quita "Solo pendientes" para ver lo comprado.</p>';
 
     var byPend = function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); };
     var byName = function (x, y) { return String(x.name).localeCompare(String(y.name), 'es'); };
@@ -5510,7 +5530,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '116';
+  var APP_VERSION = '117';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6061,6 +6081,11 @@
   }
 
   function onChange(ev) {
+    if (ev.target.getAttribute && ev.target.hasAttribute('data-shop-pending')) {
+      try { localStorage.setItem('gf_shop_pending', ev.target.checked ? '1' : '0'); } catch (e) { /* ignorar */ }
+      renderListas();
+      return;
+    }
     if (ev.target.getAttribute && ev.target.hasAttribute('data-bal-personal')) {
       try { localStorage.setItem('gf_bal_personal', ev.target.checked ? '1' : '0'); } catch (e) { /* ignorar */ }
       renderBalance();
