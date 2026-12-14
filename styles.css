@@ -810,3 +810,10 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
   .mcal-more { font-size: 11px; color: var(--muted); text-align: left; padding-left: 4px; }
 }
 @media (min-width: 1000px) { .mcal-day { min-height: 96px; } .mcal-chip { font-size: 12.5px; } }
+
+/* Aviso de Balance pulsable: lleva a los gastos personales pagados con la cuenta común. */
+.warn-link { display: block; width: 100%; text-align: left; margin: 8px 0; padding: 10px 12px; min-height: 48px;
+  background: var(--pend-bg); border: 1px solid var(--pend-line); border-left-width: 4px; border-radius: 10px;
+  color: var(--ink); font: inherit; cursor: pointer; }
+.warn-link .warn-go { color: var(--pend-line); font-weight: 600; white-space: nowrap; }
+.warn-filter { border-left: 4px solid var(--pend-line); }

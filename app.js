@@ -8,6 +8,7 @@
     session: null,
     user: null,
     householdId: null,
+    casaWarnFilter: null, // filtro de Gastos Fijos que abre el aviso de Balance
     household: null,
     members: [],
     children: [],
@@ -362,6 +363,7 @@
 
   function setTab(tab) {
     if (isKids() && KIDS_TABS.indexOf(tab) < 0) tab = 'agenda';
+    if (tab !== 'casa') S.casaWarnFilter = null;
     S.tab = tab;
     document.body.classList.toggle('on-agenda', tab === 'agenda');
     showTop();
@@ -1209,7 +1211,9 @@
       (!incl && personal.length ? '<p class="muted">Hay ' + personal.length + (personal.length === 1 ? ' gasto' : ' gastos') + ' con tarjetas personales este mes (' +
         GF.formatCents(personal.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '). Enciende el interruptor para verlos.</p>' : '') +
       Object.keys(warnBy).map(function (n) {
-        return '<p class="warn-txt">⚠ Gastos de ' + esc(n) + ' pagados con la cuenta común: <b>' + GF.formatCents(warnBy[n]) + '</b>. Míralos en Detalle.</p>';
+        return '<button type="button" class="warn-link" data-action="show-common-personal" data-who="' + esc(n) + '">' +
+          '⚠ Gastos de ' + esc(n) + ' pagados con la cuenta común: <b>' + GF.formatCents(warnBy[n]) + '</b>. ' +
+          '<span class="warn-go">Pulsa para verlos ›</span></button>';
       }).join('') +
       '</div>';
     if (incl) html += personalCardHtml(personal, month);
@@ -3286,6 +3290,18 @@
     var owner = soleOwnerOf(item);
     return owner ? memberName(owner) : null;
   }
+  // Pagos de gastos fijos del mes que salieron de la cuenta común siendo de una sola persona
+  // (la misma condición que el aviso de Balance). who = nombre de la persona, o null para todos.
+  function commonPersonalPays(month, who) {
+    var out = [];
+    S.housePayments.forEach(function (hp) {
+      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by) return;
+      var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
+      var n = commonPaidPersonal(it, hp);
+      if (it && n && (!who || n === who)) out.push({ item: it, pay: hp, amount: hp.amount_cents });
+    });
+    return out;
+  }
 
   // Grupo de un gasto fijo: 'casa', 'ninos' o 'personal' (100 % de split_member, SQL 37).
   function houseGroupKey(it) {
@@ -3956,21 +3972,30 @@
 
   function renderCasa() {
     var month = viewMonth();
-    var entries = houseEntries(month);
+    // Filtro que viene del aviso de Balance: solo gastos personales pagados con la cuenta común.
+    var wf = S.casaWarnFilter;
+    var entries = wf ? commonPersonalPays(month, wf.who) : houseEntries(month);
     // Pendientes arriba; los pagados bajan.
     entries.sort(function (x, y) {
       var px = (x.item.tickets || housePaymentOf(x.item.id, month)) ? 1 : 0;
       var py = housePaymentOf(y.item.id, month) ? 1 : 0;
       return px - py;
     });
-    var notApplies = notAppliesItems(month, entries);
+    var notApplies = wf ? [] : notAppliesItems(month, entries);
     var paid = 0, pending = 0;
     entries.forEach(function (en) {
-      var pay = housePaymentOf(en.item.id, month);
+      var pay = en.pay || housePaymentOf(en.item.id, month);
       if (pay) paid += pay.amount_cents; else pending += en.amount;
     });
     // El bloque "Casa y niños" (resumen, fotos de ticket y Nuevo Gasto) está ahora en Gastos Extra.
     var html = '<div class="card">' + monthNavHtml(month) + '</div>';
+    if (wf) {
+      html += '<div class="card warn-filter"><p class="warn-txt"><b>⚠ Solo gastos ' + (wf.who ? 'de ' + esc(wf.who) + ' ' : 'personales ') +
+        'pagados con la cuenta común</b> (' + entries.length + (entries.length === 1 ? ' gasto' : ' gastos') + ' · ' + GF.formatCents(paid) + ')</p>' +
+        '<p class="muted">Para corregir uno: "Deshacer pago" y vuelve a marcarlo pagado poniendo quién lo pagó.</p>' +
+        '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
+      if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
+    }
     // El editor de un gasto fijo se abre justo debajo de ese gasto; solo el "Nuevo" va abajo del todo.
     var editShown = false;
     var inlineEdit = function (id) {
@@ -3991,7 +4016,7 @@
       var list = entries.filter(function (en) { return inGroup(en.item, g); });
       var na = notApplies.filter(function (it) { return inGroup(it, g); });
       // Los grupos personales solo salen si tienen algún gasto.
-      if (g[0] === 'personal' && !list.length && !na.length) return;
+      if ((g[0] === 'personal' || wf) && !list.length && !na.length) return;
       // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
       html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + (g[0] === 'casa'
         ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' : '') + '</h3>';
@@ -4001,11 +4026,11 @@
       if (!list.length && !na.length) html += '<p class="empty">Nada este mes.</p>';
       list.forEach(function (en) {
         var it = en.item;
-        if (it.tickets) {
+        if (it.tickets && !wf) {
           html += ticketBlockHtml(it, month);
           return;
         }
-        var pay = housePaymentOf(it.id, month);
+        var pay = en.pay || housePaymentOf(it.id, month);
         html += '<div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
@@ -4055,7 +4080,7 @@
 
     // Los gastos extraordinarios (salidas de la cuenta común) están ahora solo en la pestaña Gastos.
 
-    var unset = houseUnset();
+    var unset = wf ? [] : houseUnset();
     if (unset.length) {
       html += '<h3>Sin fecha todavía</h3>';
       unset.forEach(function (it) {
@@ -5260,7 +5285,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '109';
+  var APP_VERSION = '110';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5615,6 +5640,16 @@
         renderTab();
         break;
       case 'import-save': saveImport(); break;
+      case 'show-common-personal':
+        S.casaWarnFilter = { who: el.getAttribute('data-who') || null };
+        S.houseEditId = null;
+        S.housePayItem = null;
+        setTab('casa');
+        break;
+      case 'clear-common-personal':
+        S.casaWarnFilter = null;
+        renderCasa();
+        break;
       case 'balance-detail':
         S.balanceDetail = !S.balanceDetail;
         renderBalance();
