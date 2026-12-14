@@ -1554,28 +1554,46 @@
     try { return localStorage.getItem('gf_extra_view') === 'categoria' ? 'categoria' : 'fecha'; } catch (e) { return 'fecha'; }
   }
 
-  // Para quién es un gasto extra: 'casa' y/o ids de hijos (account_movements.for_who, SQL 33).
+  // Para quién es un gasto extra: 'casa', ids de los adultos del hogar y/o ids de hijos
+  // (account_movements.for_who, SQL 33). Los nombres salen de Ajustes.
+  // Personas: primero yo, luego mi pareja (como en "Personal" de Gastos fijos).
+  function forWhoMembers() {
+    return S.members.slice().sort(function (a, b) {
+      return (a.user_id === meId() ? 0 : 1) - (b.user_id === meId() ? 0 : 1);
+    }).map(function (m) { return [m.user_id, m.display_name]; });
+  }
+
+  function forWhoOpts() {
+    return [['casa', 'Casa']].concat(forWhoMembers(), S.children.map(function (c) { return [c.id, c.name]; }));
+  }
+
   function forWhoText(x) {
     var w = x.for_who || [];
     if (!w.length) return '';
+    var opts = forWhoOpts();
     return w.map(function (k) {
-      if (k === 'casa') return 'Casa';
-      var c = S.children.filter(function (ch) { return ch.id === k; })[0];
-      return c ? c.name : '';
+      var o = opts.filter(function (o) { return o[0] === k; })[0];
+      return o ? o[1] : '';
     }).filter(Boolean).join(', ');
+  }
+
+  // Si el gasto es solo para un adulto, es "Personal" de esa persona: 100 % suyo (como en Gastos fijos).
+  function forWhoOnlyMember(fw) {
+    if (!fw || fw.length !== 1) return null;
+    return memberRow(fw[0]) ? fw[0] : null;
   }
 
   function forWhoChecks(x) {
     var w = (x && x.for_who) || [];
-    var opts = [['casa', 'Casa']].concat(S.children.map(function (c) { return [c.id, c.name]; }));
+    var opts = forWhoOpts();
     return '<fieldset class="forwho"><legend>Para quién</legend>' + opts.map(function (o) {
-      return '<label class="chk"><input type="checkbox" name="mfor" value="' + esc(o[0]) + '"' + (w.indexOf(o[0]) >= 0 ? ' checked' : '') + '> ' + esc(o[1]) + '</label>';
+      return '<label class="chk"><input type="checkbox" name="mfor" value="' + esc(o[0]) + '"' + (w.indexOf(o[0]) >= 0 ? ' checked' : '') + '><span>' + esc(o[1]) + '</span></label>';
     }).join('') + '</fieldset>';
   }
 
-  // Opciones del filtro "Para quién" de Gastos Extra: Todos, Casa o un hijo.
+  // Opciones del filtro "Para quién" de Gastos Extra: Todos, Casa, una persona o un hijo.
   function extraForOpts() {
-    return [['', 'Todos'], ['casa', 'Casa']].concat(S.children.map(function (c) { return [c.id, c.name]; }));
+    return [['', 'Todos']].concat(forWhoOpts());
   }
 
   // Buscador de Gastos Extra: busca en el concepto (y la categoría) o en el importe.
@@ -1926,7 +1944,8 @@
     var split = splitSelOf(x);
     var owner = !x.split_tbd && x.split_member ? (x.split_pct === 100 ? x.split_member : x.split_pct === 0 ? otherId(x.split_member) : null) : null;
     var fw = x.for_who || [];
-    if (owner) group = 'personal|' + owner;
+    if (!owner) owner = forWhoOnlyMember(fw);
+    if (owner) { group = 'personal|' + owner; split = '100|' + owner; }
     else if (fw.length && fw.indexOf('casa') < 0) group = 'ninos';
     var day = parseInt(String(x.movement_date || '').slice(8, 10), 10);
     return {
@@ -1967,9 +1986,11 @@
     }
     if (kind === 'salida') {
       payload.category = form.elements.mcategory.value;
-      applySplit(payload, form.elements.msplit.value, S.movements);
-      if (form.elements.mmethod) payload.payment_method = form.elements.mmethod.value || null;
       var fw = [].slice.call(form.querySelectorAll('[name=mfor]:checked')).map(function (c) { return c.value; });
+      var solo = forWhoOnlyMember(fw);
+      // Solo para una persona: siempre 100 % de esa persona, como "Personal" en Gastos fijos.
+      applySplit(payload, solo ? '100|' + solo : form.elements.msplit.value, S.movements);
+      if (form.elements.mmethod) payload.payment_method = form.elements.mmethod.value || null;
       if (fw.length || S.movements.some(function (m) { return 'for_who' in m; })) payload.for_who = fw;
     }
     setBusy(form, true);
@@ -4892,7 +4913,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '103';
+  var APP_VERSION = '104';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -5432,6 +5453,14 @@
       var pm = payMethodByName(ev.target.value);
       var payer = ev.target.form.elements[ev.target.name.replace(/method$/, 'paidby')];
       if (pm && payer && pm.id) payer.value = pm.owner || '';
+      return;
+    }
+    // "Para quién" solo una persona: el reparto pasa a 100 % de esa persona (Personal).
+    if (ev.target.name === 'mfor' && ev.target.form && ev.target.form.elements.msplit) {
+      var fwc = [].slice.call(ev.target.form.querySelectorAll('[name=mfor]:checked')).map(function (c) { return c.value; });
+      var only = forWhoOnlyMember(fwc);
+      var ms = ev.target.form.elements.msplit;
+      if (only && [].some.call(ms.options, function (o) { return o.value === '100|' + only; })) ms.value = '100|' + only;
       return;
     }
     if (ev.target.name === 'tcsuper') {

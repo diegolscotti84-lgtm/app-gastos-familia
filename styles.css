@@ -755,3 +755,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .extra-search { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; }
 .extra-search input { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 4px 10px; font-size: 16px; border-radius: 16px; }
 .extra-search .btn.mini { min-height: 32px; border-radius: 16px; }
+
+/* Versión 104: "Para quién" con Casa, las dos personas y los hijos en una sola línea (casilla encima del nombre) */
+.forwho { flex-wrap: nowrap; gap: 2px; padding: 6px 6px; }
+.form .forwho label.chk { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.2; text-align: center; }
+.form .forwho label.chk input { width: 16px; height: 16px; }
+.form .forwho label.chk span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
