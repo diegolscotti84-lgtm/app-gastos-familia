@@ -60,6 +60,7 @@
     houseOpen: {},
     movOpen: {},
     balInfo: {},
+    balOpen: {},
     debtForgiveness: [],
     transferPicks: [],
     ticketTargetId: null,
@@ -1239,7 +1240,7 @@
       '<div class="bal-tile out"><div class="bal-l">Gastos extra' + (incl ? ' (cuenta común)' : '') + '</div><div class="bal-v">−' + GF.formatCents(textra) + '</div></div>' +
       (incl ? '<div class="bal-tile pers"><div class="bal-l">Tarjetas personales</div><div class="bal-v">−' + GF.formatCents(tpers) + '</div></div>' +
         '<div class="bal-tile"><div class="bal-l">Saldo Santander</div><div class="bal-v">' + GF.formatCents(saldoComun) + '</div></div>' : '') +
-      '<div class="bal-tile total' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">' + (incl ? 'Saldo con tarjetas' : 'Saldo') + '</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
+      '<div class="bal-tile total wide' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">' + (incl ? 'Saldo con tarjetas' : 'Saldo actual cuenta común') + '</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
       '</div>' +
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
       (SHOW_PERSONAL_CARDS && !incl && personal.length ? '<p class="muted">Hay ' + personal.length + (personal.length === 1 ? ' gasto' : ' gastos') + ' con tarjetas personales este mes (' +
@@ -1305,7 +1306,7 @@
       else if (pctA === 100) add('pa', 'Personal ' + memberName(a), 4, amount, 100);
       else if (pctA === 0) add('pb', 'Personal ' + memberName(b), 5, amount, 0);
       // Corto para que quepa en una línea: el primer número es el % de la primera columna.
-      else add('r' + pctA, 'Reparto ' + pctA + ' / ' + (100 - pctA), 2 + (pctA > 50 ? 0 : 0.5), amount, pctA);
+      else add('r' + pctA, 'Niños ' + pctA + ' / ' + (100 - pctA), 2 + (pctA > 50 ? 0 : 0.5), amount, pctA);
     }
     houseEntries(month).forEach(function (en) {
       var it = en.item;
@@ -1326,9 +1327,10 @@
     var html = '<div class="card bal-card">' + balCardHead('Gasto de cada uno', month, 'share') +
       (S.balInfo.share ? '<div class="bal-info">' +
         '<p>Cuánto le toca pagar a cada uno este mes: los <b>gastos fijos</b> (lo pagado o, si aún falta, lo previsto) y los <b>gastos extra</b> de la cuenta común, repartidos según el reparto de cada gasto.</p>' +
-        '<p><b>50 / 50</b>: a medias. <b>Reparto 70 / 30</b>: ' + esc(memberName(a)) + ' paga el primer porcentaje y ' + esc(memberName(b)) + ' el segundo. ' +
+        '<p><b>50 / 50</b>: a medias. <b>Niños 70 / 30</b>: ' + esc(memberName(a)) + ' paga el primer porcentaje y ' + esc(memberName(b)) + ' el segundo. ' +
         '<b>Personal</b>: lo paga entero esa persona.</p>' +
         '<p>El número pequeño al lado de cada reparto es cuántos gastos hay. Lo pagado con las tarjetas ING personales no cuenta aquí.</p></div>' : '');
+    if (!S.balOpen.share) return html + '</div>';
     if (!order.length) return html + '<p class="empty">No hay gastos este mes.</p></div>';
     order.sort(function (x, y) { return groups[x].sort - groups[y].sort; });
     var ta = 0, tb = 0, tt = 0, tbd = 0;
@@ -1358,7 +1360,10 @@
 
   // Cabecera de las tarjetas de Balance: título, mes en pequeño y la "i" que abre la explicación.
   function balCardHead(title, month, key) {
-    return '<div class="bal-head"><h2>' + esc(title) + '</h2><span class="bal-month">' + esc(monthLabel(month)) + '</span>' +
+    var open = !!S.balOpen[key];
+    return '<div class="bal-head' + (open ? ' open' : '') + '" data-action="toggle-bal-open" data-key="' + key + '" role="button" aria-expanded="' + open + '">' +
+      '<h2>' + esc(title) + '</h2><span class="bal-month">' + esc(monthLabel(month)) + '</span>' +
+      '<span class="bal-caret">' + (open ? '▾' : '▸') + '</span>' +
       '<button type="button" class="info-btn bal-info-btn' + (S.balInfo[key] ? ' on' : '') + '" data-action="toggle-bal-info" data-key="' + key +
       '" aria-label="Qué significa" title="Qué significa">i</button></div>';
   }
@@ -1550,11 +1555,11 @@
       (S.balInfo.common ? '<div class="bal-info">' +
         '<p><b>Periodo</b>: los días cuyos movimientos cuentan para este mes. Con "Cambiar" lo ajustas.</p>' +
         '<p><b>Aportación</b>: lo que cada uno ha ingresado en la cuenta común frente a lo que le toca poner este mes (sale de "Lo que transfiero este mes", en Gastos Fijos).</p>' +
-        '<p><b>Saldo del mes</b>: ingresos menos salidas (gastos fijos y extra pagados desde la cuenta común). Si es positivo, sobra dinero en la cuenta; si es negativo, falta.</p></div>' : '') +
-      '<div class="bal-period"><span class="bal-period-l">Periodo</span><span class="bal-period-v">' + fmtDate(cycleStart(month)) + ' – ' + fmtDate(cycleEnd(month)) + '</span>' +
+        '<p><b>Saldo del mes</b>: ingresos menos salidas (gastos fijos y extra pagados desde la cuenta común). Si es positivo, sobra dinero en la cuenta; si es negativo, falta.</p></div>' : '');
+    if (S.balOpen.common) html += '<div class="bal-period"><span class="bal-period-l">Periodo</span><span class="bal-period-v">' + fmtDate(cycleStart(month)) + ' – ' + fmtDate(cycleEnd(month)) + '</span>' +
       '<button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></div>' +
       (S.cycleEdit ? cycleFormHtml(month) : '');
-    S.members.forEach(function (m) {
+    if (S.balOpen.common) S.members.forEach(function (m) {
       // Lo que tiene que aportar cada uno sale de "Lo que transfiero este mes".
       var need = transferTotalFor(m.user_id, month);
       var have = ingresos[m.user_id] || 0;
@@ -1566,7 +1571,8 @@
         '</div><div class="bal-bar"><div class="' + (miss > 0 ? 'warn' : 'ok') + '" style="width:' + pct + '%"></div></div></div>';
     });
     var saldo = total.ingreso - total.salida;
-    html += '<div class="bal-saldo' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-saldo-row"><span>Saldo del mes</span><b>' + GF.formatCents(saldo) + '</b></div>' +
+    if (!S.balOpen.common) html += '</div>';
+    else html += '<div class="bal-saldo' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-saldo-row"><span>Saldo del mes</span><b>' + GF.formatCents(saldo) + '</b></div>' +
       '<div class="bal-saldo-s">Ingresos ' + GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + '</div>' +
       (houseCommon ? '<div class="bal-saldo-s">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa</div>' : '') + '</div></div>';
     // Recuadro aparte para la gestión de ingresos, para que no se mezcle con lo de arriba.
@@ -6916,9 +6922,15 @@
         S.infoWeek = !S.infoWeek;
         renderAgenda();
         break;
+      case 'toggle-bal-open':
+        var ok = el.getAttribute('data-key');
+        S.balOpen[ok] = !S.balOpen[ok];
+        renderBalance();
+        break;
       case 'toggle-bal-info':
         var bk = el.getAttribute('data-key');
         S.balInfo[bk] = !S.balInfo[bk];
+        if (S.balInfo[bk]) S.balOpen[bk] = true;
         renderBalance();
         break;
       case 'toggle-info-casa':
