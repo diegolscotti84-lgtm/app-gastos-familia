@@ -969,3 +969,7 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .cb-detail { grid-column: 2 / 4; color: var(--muted); font-size: 11px; margin-top: -2px; }
 .cb-total { border-top: 1px solid var(--line); border-radius: 0; cursor: default; font-weight: 700; margin-top: 4px; padding-top: 6px; }
 .chart-note { font-size: 12px; text-align: center; margin-top: 12px; }
+
+/* Versión 127: en modo oscuro, las líneas del To-Do en azul claro con texto blanco (antes casi negras) */
+[data-theme="dark"] .todo-row:not(.is-done) .todo-name { background: #2a74c6; }
+[data-theme="dark"] .todo-row:not(.is-done) .todo-name .item-title { color: #fff; }
