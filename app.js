@@ -859,6 +859,15 @@
     return S.installments.filter(function (x) { return x.debt_id === debtId; });
   }
 
+  // Anillo con el % de cuotas pagadas de una deuda.
+  function debtRingHtml(pct, done) {
+    var r = 16, c = 2 * Math.PI * r;
+    return '<div class="debt-ring' + (done ? ' done' : '') + '"><svg viewBox="0 0 40 40" aria-hidden="true">' +
+      '<circle cx="20" cy="20" r="' + r + '" class="trk"/>' +
+      '<circle cx="20" cy="20" r="' + r + '" class="val" stroke-dasharray="' + (c * pct / 100).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 20 20)"/>' +
+      '</svg><span>' + pct + '%</span></div>';
+  }
+
   function renderDeudas() {
     var a = meId();
     var p = partnerRow();
@@ -897,22 +906,24 @@
       var rem = 0;
       cuotas.forEach(function (x) { if (!x.paid_on) rem += x.amount_cents; });
       var open = S.openDebtId === d.id;
-      html += '<div class="item"><div class="item-main">' +
-        '<div class="item-title">' + esc(d.name) + (rem === 0 ? ' · pagada' : '') + '</div>' +
-        '<div class="item-sub">' + debtAssignedText(d) + ' · adelantó ' +
-        (d.paid_by ? esc(memberName(d.paid_by)) : '—') + (d.payment_method ? ' con ' + esc(d.payment_method) : '') + '</div>' +
-        '<div class="item-sub">Pagadas ' + paidN + ' de ' + cuotas.length + ' cuotas · cuota ' +
-        GF.formatCents(st.monthly) + '</div>' +
-        '<div class="item-sub">Pendiente <b>' + GF.formatCents(rem) + '</b></div>' +
-        '</div></div>';
-
-      html += '<div class="item-actions">' +
-        '<button type="button" class="btn primary" data-action="toggle-debt-open" data-id="' + esc(d.id) + '">' +
-        (open ? 'Ocultar cuotas' : 'Ver cuotas') + '</button>' +
-        '<button type="button" class="btn" data-action="edit-debt" data-id="' + esc(d.id) + '">Editar</button>' +
-        '<button type="button" class="btn danger" data-action="delete-debt" data-id="' + esc(d.id) + '">Borrar</button>' +
+      var pct = cuotas.length ? Math.round(paidN * 100 / cuotas.length) : 0;
+      if (rem === 0 && cuotas.length) pct = 100;
+      // Tarjeta plegable: al tocar la cabecera se abre o se cierra. El lápiz edita.
+      html += '<div class="debt-card' + (open ? ' open' : '') + (rem === 0 ? ' done' : '') + '">' +
+        '<div class="debt-head" data-action="toggle-debt-open" data-id="' + esc(d.id) + '" role="button" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+        debtRingHtml(pct, rem === 0) +
+        '<div class="item-main"><div class="item-title">' + esc(d.name) + '</div>' +
+        '<div class="debt-sub"><span class="debt-pill">' + (d.assigned_to ? esc(memberName(d.assigned_to)) : '50 / 50') + '</span>' +
+        (rem === 0 ? '<span class="debt-ok">Pagada</span>' : '<span>' + paidN + ' de ' + cuotas.length + ' · ' + GF.formatCents(st.monthly) + '/mes</span>') +
+        '</div></div>' +
+        '<div class="debt-amt">' + GF.formatCents(rem) + '<small>pendiente</small></div>' +
+        '<button type="button" class="icon-btn debt-ic" data-action="edit-debt" data-id="' + esc(d.id) + '" aria-label="Editar" title="Editar">' + ICON_PENCIL + '</button>' +
         '</div>';
-
+      if (open) {
+        html += '<div class="debt-body"><p class="debt-info">Adelantó <b>' + (d.paid_by ? esc(memberName(d.paid_by)) : '—') + '</b>' +
+          (d.payment_method ? ' con <span class="debt-chip">' + esc(d.payment_method) + '</span>' : '') +
+          (d.start_month ? ' · empezó <b>' + esc(monthLabel(d.start_month)) + '</b>' : '') + '</p>';
+      }
       if (open) {
         html += '<div class="card form compact">' +
           '<label>Quién paga esta vez<select id="pay-who-' + esc(d.id) + '">' + payerOptions(null) + '</select></label>' +
@@ -939,7 +950,10 @@
                 '" data-debt="' + esc(d.id) + '">Saldar</button>') +
             '</div>';
         });
+        html += '<div class="debt-acts"><button type="button" class="debt-btn del" data-action="delete-debt" data-id="' + esc(d.id) + '">' +
+          TRASH_SVG + 'Borrar</button></div></div>';
       }
+      html += '</div>';
     });
 
     html += ledgerHtml();
@@ -6685,6 +6699,7 @@
       case 'edit-debt':
         S.editingDebtId = id;
         renderDeudas();
+        scrollToForm('debt-form');
         break;
       case 'cancel-debt-edit':
         S.editingDebtId = null;
