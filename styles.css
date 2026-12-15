@@ -979,3 +979,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .shop-fold-arrow { margin-left: 4px; }
 .shop-fold-body { padding: 10px 10px 12px; }
 /* Versión 128: el To-Do pasa a Listas como tercer desplegable (tras Supermercado y Extras) */
+
+/* Versión 129: bienvenida con tres tarjetas pequeñas en una línea (Por comprar, Extras, Tareas) */
+.wel-kpis { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.wel-kpis .wel-card { padding: 8px 6px; text-align: center; }
+.wel-kpis .wel-label { font-size: 10.5px; letter-spacing: .02em; }
+.wel-kpis .wel-big { font-size: 22px; margin: 2px 0 0; }

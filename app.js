@@ -130,7 +130,7 @@
     setBusy(form, false);
     if (/for_who/.test(errMsg(e))) { toast('Para guardar "Para quién" falta ejecutar el SQL 33 en Supabase', true); return; }
     if (/split_tbd/.test(errMsg(e))) { toast('Para usar "A determinar" falta ejecutar el SQL 31 en Supabase', true); return; }
-    if (/todo_items/.test(errMsg(e))) { toast('Para usar el To-Do falta ejecutar el SQL 43 en Supabase', true); return; }
+    if (/todo_items/.test(errMsg(e))) { toast('Para usar Tareas falta ejecutar el SQL 43 en Supabase', true); return; }
     if (/house_items_group_name_check/.test(errMsg(e))) { toast('Para usar los gastos personales falta ejecutar el SQL 37 en Supabase', true); return; }
     toast(errMsg(e), true);
   }
@@ -2993,7 +2993,7 @@
       '<button type="button" class="btn' + (v === 'google' ? ' primary' : '') + '" data-action="agenda-view" data-view="google">Google Calendar</button></div>';
   }
 
-  // ---------- To-Do (Tareas pendientes): tercer desplegable de Listas, tras Supermercado y Extras (SQL 43) ----------
+  // ---------- Tareas (antes To-Do): tercer desplegable de Listas, tras Supermercado y Extras (SQL 43) ----------
   // Funciona como la lista de la compra: añadir, marcar hecho con el check, editar con el lápiz y borrar con la papelera.
   // Lo hecho pasa al desplegable Histórico; desmarcarlo allí lo devuelve a pendientes.
   var TODO_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -3024,13 +3024,13 @@
     var open = !!S.todoOpen;
     var html = '<div id="todo-block" class="todo-block' + (open ? ' is-open' : '') + '">' +
       '<button type="button" class="todo-head" data-action="todo-fold" aria-expanded="' + open + '">' +
-      '<span>✔ To-Do (Tareas pendientes)</span><span class="todo-head-r">' +
+      '<span>✔ TAREAS</span><span class="todo-head-r">' +
       (pend.length ? pend.length + (pend.length === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente') +
       ' <span class="todo-arrow">' + (open ? '▾' : '▸') + '</span></span></button>';
     if (!open) return html + '</div>';
     html += '<div class="todo-body">';
     if (S.todoMissing) {
-      return html + '<p>Para usar el To-Do falta ejecutar en Supabase el archivo <b>supabase/43_todo_semanal.sql</b>.</p></div></div>';
+      return html + '<p>Para usar Tareas falta ejecutar en Supabase el archivo <b>supabase/43_todo_semanal.sql</b>.</p></div></div>';
     }
     html += '<form id="todo-add-form" class="todo-add">' +
       '<input name="tname" maxlength="120" placeholder="Añadir tarea (ej: llevar a Santi a patinar)" aria-label="Nueva tarea" autocomplete="off">' +
@@ -6351,8 +6351,9 @@
         ' · te deben ' + GF.formatCents(ledgerPartner) + '</div>' : '') +
       '<div class="wel-more">Ir a Deudas ›</div></button>' +
       '<div class="wel-kpis">' +
-      '<button type="button" class="wel-card wel-go" data-action="welcome-go" data-tab="listas"><div class="wel-label">Por comprar</div><div class="wel-big">' + comprar + '</div></button>' +
-      '<button type="button" class="wel-card wel-go" data-action="welcome-go" data-tab="listas"><div class="wel-label">Extras pendientes</div><div class="wel-big">' + extrasPend + '</div></button>' +
+      '<button type="button" class="wel-card wel-go" data-action="welcome-go" data-tab="listas" data-fold="compra"><div class="wel-label">Por comprar</div><div class="wel-big">' + comprar + '</div></button>' +
+      '<button type="button" class="wel-card wel-go" data-action="welcome-go" data-tab="listas" data-fold="extra"><div class="wel-label">Extras</div><div class="wel-big">' + extrasPend + '</div></button>' +
+      '<button type="button" class="wel-card wel-go" data-action="welcome-go" data-tab="listas" data-fold="todo"><div class="wel-label">Tareas</div><div class="wel-big">' + todoPending().length + '</div></button>' +
       '</div>' +
       '<button type="button" class="btn primary block big" data-action="close-welcome">Entrar</button>';
     $('welcome-content').innerHTML = html;
@@ -6361,7 +6362,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '128';
+  var APP_VERSION = '129';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6972,6 +6973,13 @@
       case 'close-welcome': $('welcome').classList.add('hidden'); break;
       case 'welcome-go':
         $('welcome').classList.add('hidden');
+        // Las tarjetas de Listas abren directamente su desplegable (Supermercado, Extras o Tareas).
+        var wf = el.getAttribute('data-fold');
+        if (wf) {
+          S.shopOpen = { compra: wf === 'compra', extra: wf === 'extra' };
+          S.todoOpen = wf === 'todo';
+          renderListas();
+        }
         setTab(el.getAttribute('data-tab'));
         break;
       default: break;
