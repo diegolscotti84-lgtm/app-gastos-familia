@@ -2990,22 +2990,16 @@
     var v = agendaView();
     return '<div class="shop-view">' +
       '<button type="button" class="btn' + (v === 'semana' ? ' primary' : '') + '" data-action="agenda-view" data-view="semana">Semana</button>' +
-      '<button type="button" class="btn' + (v === 'google' ? ' primary' : '') + '" data-action="agenda-view" data-view="google">Google Calendar</button>' +
-      '<button type="button" class="btn todo-jump" data-action="agenda-todo">To-Do' + todoBadge() + '</button></div>';
+      '<button type="button" class="btn' + (v === 'google' ? ' primary' : '') + '" data-action="agenda-view" data-view="google">Google Calendar</button></div>';
   }
 
-  // ---------- To-Do de la semana (bloque al final de la agenda semanal, SQL 43) ----------
+  // ---------- To-Do (Tareas pendientes): tercer desplegable de Listas, tras Supermercado y Extras (SQL 43) ----------
   // Funciona como la lista de la compra: añadir, marcar hecho con el check, editar con el lápiz y borrar con la papelera.
   // Lo hecho pasa al desplegable Histórico; desmarcarlo allí lo devuelve a pendientes.
   var TODO_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
   var TODO_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
 
   function todoPending() { return (S.todoItems || []).filter(function (x) { return !x.done; }); }
-  function todoBadge() {
-    var n = todoPending().length;
-    return n ? ' <span class="todo-count">' + n + '</span>' : '';
-  }
-
   function todoRowHtml(x) {
     if (S.todoEditId === x.id) {
       return '<form id="todo-edit-form" class="todo-edit" data-id="' + esc(x.id) + '">' +
@@ -3054,24 +3048,15 @@
     return html + '</div></div>';
   }
 
-  // Solo se vuelve a leer la tabla del To-Do y se repinta la agenda (sin perder la posición).
+  // Solo se vuelve a leer la tabla del To-Do y se repintan las listas (sin perder la posición).
   function refreshTodos() {
     return sb.from('todo_items').select('*').eq('household_id', S.householdId).order('created_at', { ascending: true })
       .then(function (r) {
         if (r.error) throw r.error;
         S.todoMissing = false;
         S.todoItems = r.data || [];
-        renderAgenda();
+        renderListas();
       });
-  }
-
-  function openTodo() {
-    S.agendaView = 'semana';
-    try { localStorage.setItem('gf_agenda_view', 'semana'); } catch (e) { /* ignorar */ }
-    S.todoOpen = true;
-    renderAgenda();
-    var b = $('todo-block');
-    if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function addTodo(form) {
@@ -3574,7 +3559,6 @@
         });
       }
     }
-    html += todoBlockHtml();
     $('agenda-content').innerHTML = html;
   }
 
@@ -5701,7 +5685,7 @@
     });
 
     // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes), sin desplegable.
-    if (isKids()) { $('listas-content').innerHTML = html; return; }
+    if (isKids()) { $('listas-content').innerHTML = html + todoBlockHtml(); return; }
     var compraHtml = html;
 
     // Extras: mismas líneas que el supermercado (botón comprar, lápiz y papelera).
@@ -5755,7 +5739,8 @@
         (open ? '<div class="shop-fold-body">' + body + '</div>' : '') + '</div>';
     };
     html = fold('compra', 'SUPERMERCADO', compraPend ? compraPend + ' por comprar' : 'Nada por comprar', compraHtml) +
-      fold('extra', 'EXTRAS', extrasPend ? extrasPend + (extrasPend === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente', extrasHtml);
+      fold('extra', 'EXTRAS', extrasPend ? extrasPend + (extrasPend === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente', extrasHtml) +
+      todoBlockHtml();
     $('listas-content').innerHTML = html;
   }
 
@@ -6376,7 +6361,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '127';
+  var APP_VERSION = '128';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6528,6 +6513,7 @@
       // Al abrir la lista de compra, Supermercado y Extras empiezan plegados.
       if (el.getAttribute('data-tab') === 'listas' && S.tab !== 'listas') {
         S.shopOpen = { compra: false, extra: false };
+        S.todoOpen = false;
         renderListas();
       }
       setTab(el.getAttribute('data-tab'));
@@ -6881,12 +6867,11 @@
         try { localStorage.setItem('gf_agenda_view', S.agendaView); } catch (e) { /* ignorar */ }
         renderAgenda();
         break;
-      case 'agenda-todo': openTodo(); break;
-      case 'todo-fold': S.todoOpen = !S.todoOpen; renderAgenda(); break;
-      case 'todo-hist': S.todoHistOpen = !S.todoHistOpen; renderAgenda(); break;
+      case 'todo-fold': S.todoOpen = !S.todoOpen; renderListas(); break;
+      case 'todo-hist': S.todoHistOpen = !S.todoHistOpen; renderListas(); break;
       case 'todo-toggle': toggleTodo(id); break;
-      case 'todo-edit': S.todoEditId = id; renderAgenda(); var te = document.querySelector('#todo-edit-form input'); if (te) te.focus(); break;
-      case 'todo-cancel-edit': S.todoEditId = null; renderAgenda(); break;
+      case 'todo-edit': S.todoEditId = id; renderListas(); var te = document.querySelector('#todo-edit-form input'); if (te) te.focus(); break;
+      case 'todo-cancel-edit': S.todoEditId = null; renderListas(); break;
       case 'todo-delete': deleteTodo(id); break;
       case 'week-prev': S.weekStart = addDays(weekStart(), -7); S.agendaEdit = null; renderAgenda(); break;
       case 'week-next': S.weekStart = addDays(weekStart(), 7); S.agendaEdit = null; renderAgenda(); break;
@@ -7158,7 +7143,7 @@
     document.addEventListener('input', onExtraSearch);
     document.addEventListener('dblclick', function (ev) {
       var trow = ev.target.closest ? ev.target.closest('[data-todo-row]') : null;
-      if (trow) { S.todoEditId = trow.getAttribute('data-todo-row'); renderAgenda(); return; }
+      if (trow) { S.todoEditId = trow.getAttribute('data-todo-row'); renderListas(); return; }
       var row = ev.target.closest ? ev.target.closest('[data-shop-row]') : null;
       if (!row) return;
       S.shopEditId = row.getAttribute('data-shop-row');

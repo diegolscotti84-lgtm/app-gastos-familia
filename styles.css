@@ -855,9 +855,8 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 121-122: To-Do (Tareas pendientes) al final de la agenda semanal, en azules (azul Francia) */
 :root { --todo: #0055a4; --todo-2: #318ce7; --todo-bg: #e8f1fc; }
 [data-theme="dark"] { --todo: #3a86d6; --todo-2: #5aa6f0; --todo-bg: #14243d; }
-.todo-jump { border-color: var(--todo); color: var(--todo); font-weight: 700; }
 .todo-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px; background: var(--todo); color: #fff; font-size: 11px; line-height: 18px; }
-.todo-block { margin: 18px 0 8px; border: 2px solid var(--todo); border-radius: 14px; background: var(--todo-bg); overflow: hidden; scroll-margin-top: 60px; }
+.todo-block { margin: 0 0 10px; border: 2px solid var(--todo); border-radius: 14px; background: var(--todo-bg); overflow: hidden; scroll-margin-top: 60px; }
 .todo-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border: 0; background: linear-gradient(90deg, var(--todo), var(--todo-2)); color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; text-align: left; }
 .todo-head-r { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .todo-arrow { margin-left: 4px; }
@@ -979,3 +978,4 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .shop-fold-r { font-size: 13px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
 .shop-fold-arrow { margin-left: 4px; }
 .shop-fold-body { padding: 10px 10px 12px; }
+/* Versión 128: el To-Do pasa a Listas como tercer desplegable (tras Supermercado y Extras) */
