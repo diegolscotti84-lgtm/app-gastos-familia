@@ -993,3 +993,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 
 /* Versión 131: botón Finalizar compra debajo de la lista del supermercado */
 .shop-finish { margin-top: 12px; }
+
+/* Supermercado (Gastos Fijos): presupuesto superado */
+.item-sub.over-budget, .item-sub .over-budget { color: var(--danger); }

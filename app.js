@@ -1913,7 +1913,8 @@
   function extraListHtml(month) {
     var html = '';
     var view = extraView();
-    var list = S.movements.filter(function (x) { return x.kind === 'salida' && movementMonth(x) === month; })
+    // Las compras del supermercado (líneas de un gasto fijo, con house_item_id) se ven solo en Gastos Fijos > Supermercado.
+    var list = S.movements.filter(function (x) { return x.kind === 'salida' && !x.house_item_id && movementMonth(x) === month; })
       .sort(function (a, b) { return a.movement_date < b.movement_date ? -1 : a.movement_date > b.movement_date ? 1 : 0; });
     var desc = extraDesc();
     if (desc) list.reverse();
@@ -4019,10 +4020,13 @@
       esc(it.id) + '" role="button" aria-expanded="' + (open ? 'true' : 'false') + '"><div class="item-main">' +
       '<div class="item-title tk-title"><span>' + esc(it.name) + '</span><span class="tk-arrow">' +
       (list.length ? list.length + (list.length === 1 ? ' compra ' : ' compras ') : '') + (open ? '▾' : '▸') + '</span></div>' +
-      '<div class="item-sub">Presupuesto ' + GF.formatCents(target) + ' · gastado <b>' + GF.formatCents(spent) + '</b> · ' +
+      // Si se supera el presupuesto del mes, el texto del cuadro sale en rojo (y el de quien se pasó de su parte).
+      '<div class="item-sub' + (left < 0 ? ' over-budget' : '') + '">Presupuesto ' + GF.formatCents(target) + ' · gastado <b>' + GF.formatCents(spent) + '</b> · ' +
       (left >= 0 ? 'quedan <b>' + GF.formatCents(left) + '</b>' : '<b>te pasaste ' + GF.formatCents(-left) + '</b>') + '</div>' +
-      '<div class="item-sub">' + esc(memberName(a)) + ': gastado ' + GF.formatCents(mine) + ' de ' +
-      GF.formatCents(myTarget) + ' · ' + (b ? esc(memberName(b)) + ': gastado ' + GF.formatCents(pt) + ' de ' + GF.formatCents(partnerTarget) : '') +
+      '<div class="item-sub' + (left < 0 ? ' over-budget' : '') + '"><span' + (mine > myTarget ? ' class="over-budget"' : '') + '>' +
+      esc(memberName(a)) + ': gastado ' + GF.formatCents(mine) + ' de ' + GF.formatCents(myTarget) + '</span>' +
+      (b ? ' · <span' + (pt > partnerTarget ? ' class="over-budget"' : '') + '>' + esc(memberName(b)) + ': gastado ' +
+        GF.formatCents(pt) + ' de ' + GF.formatCents(partnerTarget) + '</span>' : '') +
       '</div></div></div>';
     html += '<div class="item-actions"><button type="button" class="btn primary" data-action="add-ticket" data-id="' +
       esc(it.id) + '">' + (S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto') + '</button>' +
