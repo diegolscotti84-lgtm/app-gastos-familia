@@ -1482,8 +1482,7 @@
     if (open) {
       det = out
         ? '<div class="gx-line">' + (forWhoText(x) ? 'Para <b>' + esc(forWhoText(x)) + '</b> · ' : '') + accountTagHtml(x.member_id) +
-            (isPrivateMovement(x) ? ' ' + PRIVATE_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>' +
-          '<div class="gx-line">' + movSplitText(x) + '</div>'
+            (isPrivateMovement(x) ? ' ' + PRIVATE_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
         : '<div class="gx-line">Ingreso de <b>' + esc(memberName(x.member_id)) + '</b>' +
           (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>';
       det += '<div class="gx-acts">' +
@@ -4756,7 +4755,6 @@
               ? accountTagHtml(pay.paid_by || null) + (pay.payment_method ? ' · ' + esc(pay.payment_method) : '')
               : 'Sin pagar · pago previsto el <b>' + (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha') + '</b>') +
             (it.frequency === 'bimestral' ? ' · bimestral' : it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
-            '<div class="gx-line">' + esc(splitLabel(it)) + '</div>' +
             (pay && houseNextDate(it, pay) ? '<div class="gx-line">Próximo pago previsto: <b>' + fmtDate(houseNextDate(it, pay)) + '</b></div>' : '') +
             '<div class="gx-acts">' +
             (it.group_name === 'personal' && it.split_member === meId()
