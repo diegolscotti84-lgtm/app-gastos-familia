@@ -5636,7 +5636,7 @@
     var onlyPend = shopOnlyPending();
     var doneN = compra.filter(function (x) { return x.done; }).length;
     html += '<label class="bal-switch shop-pend"><input type="checkbox" data-shop-pending' + (onlyPend ? ' checked' : '') + '>' +
-      '<span>Solo pendientes' + (onlyPend && doneN ? ' <span class="muted">(' + doneN + ' comprados ocultos)</span>' : '') + '</span></label>';
+      '<span>Solo pendientes</span></label>';
     if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
     if (onlyPend && !compra.length && doneN) html += '<p class="empty">Todo comprado. Quita "Solo pendientes" para ver lo comprado.</p>';
 
@@ -6413,7 +6413,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '131';
+  var APP_VERSION = '132';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
