@@ -812,6 +812,20 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
   .mcal-more { font-size: 11px; color: var(--muted); text-align: left; padding-left: 4px; }
 }
 @media (min-width: 1000px) { .mcal-day { min-height: 96px; } .mcal-chip { font-size: 12.5px; } }
+/* Vista mensual de la agenda: eventos de la app (azul) y de Google Calendar (verde) */
+.mcal-dots i.g, .mcal-legend i.g { background: #0b8043; }
+.mcal-dots i.app, .mcal-legend i.app { background: var(--accent); }
+.mcal-day.fest .mcal-num { color: #c0392b; }
+.mcal-day.today.fest .mcal-num { color: #fff; }
+.mcal-legend { display: flex; gap: 14px; font-size: 12.5px; margin: -4px 0 8px; }
+.mcal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.mcal-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; }
+.gcal-section { margin-top: 18px; }
+@media (min-width: 700px) {
+  .mcal-chip.g { border-left-color: #0b8043; }
+  .mcal-chip.app.k-festivo { border-left-color: #c0392b; }
+  .mcal-chip.app.k-cumple { border-left-color: #d68910; }
+}
 
 /* Aviso de Balance pulsable: lleva a los gastos personales pagados con la cuenta común. */
 .warn-link { display: block; width: 100%; text-align: left; margin: 8px 0; padding: 10px 12px; min-height: 48px;

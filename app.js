@@ -132,6 +132,7 @@
     setBusy(form, false);
     if (/for_who/.test(errMsg(e))) { toast('Para guardar "Para quién" falta ejecutar el SQL 33 en Supabase', true); return; }
     if (/split_tbd/.test(errMsg(e))) { toast('Para usar "A determinar" falta ejecutar el SQL 31 en Supabase', true); return; }
+    if (/agenda_events_kind_check/.test(errMsg(e))) { toast('Para guardar citas y cumpleaños falta ejecutar el SQL 44 en Supabase', true); return; }
     if (/todo_items/.test(errMsg(e))) { toast('Para usar Tareas falta ejecutar el SQL 43 en Supabase', true); return; }
     if (/house_items_group_name_check/.test(errMsg(e))) { toast('Para usar los gastos personales falta ejecutar el SQL 37 en Supabase', true); return; }
     toast(errMsg(e), true);
@@ -2809,10 +2810,6 @@
 
   // Vista de mes: eventos de cada mes ya leídos ('2026-12' -> lista).
   S.gcalMonths = {};
-  function gcalMode() {
-    if (S.gcalMode) return S.gcalMode;
-    try { return localStorage.getItem('gf_gcal_mode') || 'lista'; } catch (e) { return 'lista'; }
-  }
   function gcalMonth() { return S.gcalMonth || currentMonth(); }
   function shiftMonth(ym, n) {
     var p = ym.split('-'), d = new Date(+p[0], +p[1] - 1 + n, 1);
@@ -2829,7 +2826,7 @@
     gcalFetchRange(min, max)
       .then(function (all) { S.gcalMonths[ym] = all; })
       .catch(function (e) { S.gcalMonths[ym] = { error: errMsg(e) }; })
-      .then(function () { if (S.tab === 'agenda' && agendaView() === 'google' && gcalMode() === 'mes') renderAgenda(); });
+      .then(function () { if (S.tab === 'agenda' && agendaView() === 'mes') renderAgenda(); });
   }
 
   // Días (AAAA-MM-DD) que ocupa un evento; los de varios días se marcan en todos.
@@ -2926,57 +2923,104 @@
     saveAgendaCell(target, day, text, form, 'Copiado a tu agenda semanal');
   }
 
-  function gcalMonthHtml() {
+  // Eventos de la app por día (AAAA-MM-DD -> lista) entre dos fechas.
+  // Los cumpleaños se repiten cada año el mismo día; el resto ocupa de "desde" a "hasta".
+  function appEventsByDay(from, to) {
+    var out = {};
+    (S.agendaEvents || []).forEach(function (e) {
+      if (e.kind === 'cumple') {
+        for (var y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) {
+          var bd = y + '-' + e.start_date.slice(5, 10);
+          if (bd >= from && bd <= to) (out[bd] = out[bd] || []).push(e);
+        }
+        return;
+      }
+      var d = e.start_date > from ? e.start_date : from;
+      var last = e.end_date < to ? e.end_date : to;
+      for (var n = 0; d <= last && n < 62; d = addDays(d, 1), n++) (out[d] = out[d] || []).push(e);
+    });
+    return out;
+  }
+
+  function appEventItemHtml(e) {
+    var when = e.kind === 'cumple' ? 'Cada año'
+      : fmtDate(e.start_date) + (e.end_date !== e.start_date ? ' a ' + fmtDate(e.end_date) : '');
+    return '<div class="item"><div class="item-main"><div class="item-title">' + esc(eventLabel(e)) + '</div>' +
+      '<div class="item-sub">' + esc(EVENT_KINDS[e.kind] || 'Evento') + ' · ' + when + '</div></div>' +
+      (isKids() ? '' : '<button type="button" class="btn danger" data-action="agenda-delete-event" data-id="' + esc(e.id) + '">Borrar</button>') + '</div>';
+  }
+
+  // Vista mensual: eventos, citas, festivos y cumpleaños de la app (sin horarios),
+  // y, si Google Calendar está conectado, también sus eventos de ese mes.
+  function agendaMonthHtml() {
     var ym = gcalMonth();
-    var data = S.gcalMonths[ym];
+    var label = monthLabel(ym);
     var html = '<div class="month-nav"><button type="button" class="btn" data-action="gcal-month-prev">‹ Anterior</button>' +
-      '<b>' + esc(monthLabel(ym).charAt(0).toUpperCase() + monthLabel(ym).slice(1)) + '</b>' +
+      '<b>' + esc(label.charAt(0).toUpperCase() + label.slice(1)) + '</b>' +
       '<button type="button" class="btn" data-action="gcal-month-next">Siguiente ›</button></div>';
     if (ym !== currentMonth()) {
       html += '<div class="item-actions"><button type="button" class="btn" data-action="gcal-month-today">Hoy</button></div>';
     }
-    if (data === undefined) { loadGcalMonth(ym); data = 'loading'; }
-    if (data && data.error) html += '<div class="card"><p>' + esc(data.error) + '</p></div>';
-    var events = Array.isArray(data) ? data : [];
-    var byDay = {};
-    events.forEach(function (ev) {
-      eventDays(ev).forEach(function (d) { (byDay[d] = byDay[d] || []).push(ev); });
-    });
+    var google = gcalConnected();
+    var data = null;
+    if (google) {
+      data = S.gcalMonths[ym];
+      if (data === undefined) { loadGcalMonth(ym); data = 'loading'; }
+      if (data && data.error) html += '<div class="card"><p>Google Calendar: ' + esc(data.error) + '</p></div>';
+    }
     var today = todayIso();
-    var first = ym + '-01';
-    var start = mondayOf(first);
+    var start = mondayOf(ym + '-01');
     var lastOfMonth = addDays(shiftMonth(ym, 1) + '-01', -1);
     var end = addDays(mondayOf(lastOfMonth), 6);
+    var appByDay = appEventsByDay(start, end);
+    var gByDay = {};
+    (Array.isArray(data) ? data : []).forEach(function (ev) {
+      eventDays(ev).forEach(function (d) { (gByDay[d] = gByDay[d] || []).push(ev); });
+    });
     var sel = S.gcalDay && S.gcalDay.slice(0, 7) === ym ? S.gcalDay : (today.slice(0, 7) === ym ? today : null);
-    html += '<div class="mcal' + (data === 'loading' ? ' loading' : '') + '">';
+    html += '<div class="mcal">';
     ['L', 'M', 'X', 'J', 'V', 'S', 'D'].forEach(function (w) { html += '<div class="mcal-wd">' + w + '</div>'; });
     for (var d = start; d <= end; d = addDays(d, 1)) {
-      var list = byDay[d] || [];
+      var mine = appByDay[d] || [], gl = gByDay[d] || [];
+      var total = mine.length + gl.length;
       var cls = 'mcal-day';
       if (d.slice(0, 7) !== ym) cls += ' out';
       if (d === today) cls += ' today';
       if (d === sel) cls += ' sel';
-      if (list.length) cls += ' has';
-      var chips = '';
-      list.slice(0, 3).forEach(function (ev) {
-        chips += '<span class="mcal-chip"' + (ev.color ? ' style="border-left-color:' + esc(ev.color) + '"' : '') + '>' + esc(ev.title) + '</span>';
+      if (total) cls += ' has';
+      if (mine.some(function (e) { return e.kind === 'festivo'; })) cls += ' fest';
+      var chips = '', shown = 0;
+      mine.forEach(function (e) {
+        if (shown++ < 3) chips += '<span class="mcal-chip app k-' + esc(e.kind) + '">' + esc(eventLabel(e)) + '</span>';
       });
-      if (list.length > 3) chips += '<span class="mcal-more">+' + (list.length - 3) + ' más</span>';
+      gl.forEach(function (ev) {
+        if (shown++ < 3) chips += '<span class="mcal-chip g"' + (ev.color ? ' style="border-left-color:' + esc(ev.color) + '"' : '') + '>' + esc(ev.title) + '</span>';
+      });
+      if (total > 3) chips += '<span class="mcal-more">+' + (total - 3) + ' más</span>';
+      var dots = (mine.length ? '<i class="app"></i>' : '') + (gl.length ? '<i class="g"></i>' : '');
       html += '<button type="button" class="' + cls + '" data-action="gcal-day" data-date="' + d + '"' +
-        ' aria-label="' + esc(fmtDate(d)) + (list.length ? ', ' + list.length + (list.length === 1 ? ' evento' : ' eventos') : '') + '">' +
+        ' aria-label="' + esc(fmtDate(d)) + (total ? ', ' + total + (total === 1 ? ' evento' : ' eventos') : '') + '">' +
         '<span class="mcal-num">' + parseInt(d.slice(8, 10), 10) + '</span>' +
-        (list.length ? '<span class="mcal-dots">' + (list.length > 1 ? '<i></i><i></i>' : '<i></i>') + '</span>' : '') +
+        (dots ? '<span class="mcal-dots">' + dots + '</span>' : '') +
         '<span class="mcal-chips">' + chips + '</span></button>';
     }
     html += '</div>';
-    if (data === 'loading') html += '<p class="muted">Cargando eventos…</p>';
-    else if (sel) {
-      var dayEvents = byDay[sel] || [];
+    html += '<p class="mcal-legend muted"><span><i class="app"></i> Mi agenda</span>' +
+      (google ? '<span><i class="g"></i> Google Calendar</span>' : '') + '</p>';
+    if (google && data === 'loading') html += '<p class="muted">Cargando eventos de Google…</p>';
+    if (sel) {
+      var dayApp = appByDay[sel] || [], dayG = gByDay[sel] || [];
       html += '<h3>' + fmtDate(sel) + '</h3>';
-      if (!dayEvents.length) html += '<p class="empty">No hay eventos este día.</p>';
-      dayEvents.forEach(function (ev) { html += gcalEventHtml(ev, sel); });
-    } else if (Array.isArray(data)) {
+      if (!dayApp.length && !dayG.length) html += '<p class="empty">No hay eventos este día.</p>';
+      dayApp.forEach(function (e) { html += appEventItemHtml(e); });
+      dayG.forEach(function (ev) { html += gcalEventHtml(ev, sel); });
+    } else {
       html += '<p class="muted">Pulsa un día para ver sus eventos.</p>';
+    }
+    if (!isKids() && !S.agendaMissing) {
+      html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event"' +
+        (sel ? ' data-date="' + sel + '"' : '') + '>+ Evento, cita, festivo o cumpleaños</button></div>';
+      if (S.agendaEdit && S.agendaEdit.type === 'event') html += agendaEditorHtml();
     }
     return html;
   }
@@ -2987,53 +3031,46 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
-  function renderGoogleAgenda() {
-    var html = '';
+  // Conexión con Google Calendar: va debajo del calendario mensual, como opción aparte.
+  function gcalSectionHtml() {
+    var html = '<div class="card gcal-section"><h2>Google Calendar</h2>';
     if (!gcalConnected()) {
-      html += '<div class="card"><p class="big">Conecta tu Google Calendar</p>' +
-        '<p class="muted">Solo se lee tu calendario, no se modifica nada. Así verás las citas de los niños en esta app.</p>' +
+      return html + '<p class="muted">Conéctalo para ver también tus eventos de Google en el calendario mensual de arriba.</p>' +
         '<button type="button" class="btn primary block" data-action="connect-calendar">Conectar calendario</button></div>';
-      $('agenda-content').innerHTML = agendaSwitchHtml() + html;
-      return;
     }
-    html += '<div class="item-actions"><button type="button" class="btn primary" data-action="refresh-agenda">Actualizar</button>' +
-      '<button type="button" class="btn" data-action="connect-calendar">Reconectar</button></div>';
-    var mode = gcalMode();
-    html += '<div class="shop-view">' +
-      '<button type="button" class="btn' + (mode === 'lista' ? ' primary' : '') + '" data-action="gcal-mode" data-view="lista">Lista</button>' +
-      '<button type="button" class="btn' + (mode === 'mes' ? ' primary' : '') + '" data-action="gcal-mode" data-view="mes">Mes</button></div>';
-    if (mode === 'mes') {
-      $('agenda-content').innerHTML = agendaSwitchHtml() + html + gcalMonthHtml();
-      return;
-    }
-    if (S.agendaError) {
-      html += '<div class="card"><p>' + esc(S.agendaError) + '</p></div>';
-    }
+    html += '<p class="muted">Conectado. Sus eventos salen arriba junto a los de la app.</p>' +
+      '<div class="item-actions"><button type="button" class="btn primary" data-action="refresh-agenda">Actualizar</button>' +
+      '<button type="button" class="btn" data-action="connect-calendar">Reconectar</button>' +
+      '<button type="button" class="btn" data-action="gcal-list-toggle">' + (S.gcalListOpen ? 'Ocultar próximos 30 días' : 'Ver próximos 30 días') + '</button></div>';
+    if (!S.gcalListOpen) return html + '</div>';
+    if (S.agendaError) html += '<p>' + esc(S.agendaError) + '</p>';
     if (S.agenda === null && !S.agendaError) {
-      html += '<p class="muted">Cargando eventos…</p>';
-      $('agenda-content').innerHTML = agendaSwitchHtml() + html;
       loadAgenda();
-      return;
+      return html + '<p class="muted">Cargando eventos…</p></div>';
     }
-    if (S.agenda && !S.agenda.length) {
-      html += '<p class="empty">No hay eventos en los próximos 30 días.</p>';
-    }
+    if (S.agenda && !S.agenda.length) html += '<p class="empty">No hay eventos en los próximos 30 días.</p>';
     var lastDay = '';
     (S.agenda || []).forEach(function (ev) {
       var day = agendaDay(ev);
-      if (day !== lastDay) {
-        html += '<h3>' + fmtDate(day) + '</h3>';
-        lastDay = day;
-      }
+      if (day !== lastDay) { html += '<h3>' + fmtDate(day) + '</h3>'; lastDay = day; }
       html += gcalEventHtml(ev, day);
     });
-    $('agenda-content').innerHTML = agendaSwitchHtml() + html;
+    return html + '</div>';
+  }
+
+  function renderMonthAgenda() {
+    var html = agendaSwitchHtml();
+    if (S.agendaMissing) {
+      html += '<div class="card"><p>Para ver tus eventos en el calendario falta ejecutar en Supabase el archivo <b>supabase/22_fecha_pago_y_agenda_semanal.sql</b>.</p></div>';
+    }
+    $('agenda-content').innerHTML = html + agendaMonthHtml() + gcalSectionHtml();
   }
 
   // ---------- agenda semanal (como el calendario de la nevera) ----------
   var DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  var EVENT_KINDS = { festivo: 'Festivo', viaje: 'Viaje', salida: 'Salida', otro: 'Otro' };
-  var EVENT_ICON = { festivo: '★', viaje: '✈', salida: '➜', otro: '•' };
+  // "cita" y "cumple" necesitan el SQL 44. Los cumpleaños se repiten cada año.
+  var EVENT_KINDS = { otro: 'Evento', cita: 'Cita', festivo: 'Festivo', cumple: 'Cumpleaños', viaje: 'Viaje', salida: 'Salida' };
+  var EVENT_ICON = { festivo: '★', viaje: '✈', salida: '➜', otro: '•', cita: '◷', cumple: '🎂' };
 
   function isoOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function dateOf(iso) { var p = iso.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); }
@@ -3045,7 +3082,8 @@
   function agendaView() {
     if (isKids()) return 'semana';
     if (S.agendaView) return S.agendaView;
-    try { return localStorage.getItem('gf_agenda_view') || 'semana'; } catch (e) { return 'semana'; }
+    // "google" era el nombre antiguo de la vista que ahora es "Mensual".
+    try { return (localStorage.getItem('gf_agenda_view') || 'semana') === 'semana' ? 'semana' : 'mes'; } catch (e) { return 'semana'; }
   }
 
   function agendaSwitchHtml() {
@@ -3053,7 +3091,7 @@
     var v = agendaView();
     return '<div class="shop-view">' +
       '<button type="button" class="btn' + (v === 'semana' ? ' primary' : '') + '" data-action="agenda-view" data-view="semana">Semana</button>' +
-      '<button type="button" class="btn' + (v === 'google' ? ' primary' : '') + '" data-action="agenda-view" data-view="google">Google Calendar</button></div>';
+      '<button type="button" class="btn' + (v === 'mes' ? ' primary' : '') + '" data-action="agenda-view" data-view="mes">Mensual</button></div>';
   }
 
   // ---------- Tareas (antes To-Do): tercer desplegable de Listas, tras Supermercado y Extras (SQL 43) ----------
@@ -3247,7 +3285,10 @@
   }
 
   function eventsOn(date) {
-    return S.agendaEvents.filter(function (e) { return e.start_date <= date && e.end_date >= date; });
+    return S.agendaEvents.filter(function (e) {
+      if (e.kind === 'cumple') return e.start_date.slice(5, 10) === date.slice(5, 10);
+      return e.start_date <= date && e.end_date >= date;
+    });
   }
 
   // Festivo que afecta a un bloque ese día: los "Todos" o los del nombre del hijo.
@@ -3528,16 +3569,16 @@
     if (ed.type === 'event') {
       var whoOpts = ['Todos'].concat(S.members.map(function (m) { return m.display_name; }))
         .concat(S.children.map(function (c) { return c.name; }));
-      return '<form id="agenda-event-form" class="card form compact"><h2>Festivo, viaje o salida</h2>' +
+      return '<form id="agenda-event-form" class="card form compact"><h2>Evento, cita, festivo o cumpleaños</h2>' +
         '<label>Tipo<select name="ekind">' + Object.keys(EVENT_KINDS).map(function (k) {
           return '<option value="' + k + '">' + EVENT_KINDS[k] + '</option>';
         }).join('') + '</select></label>' +
         '<label>Quién<select name="ewho">' + whoOpts.map(function (w) {
           return '<option value="' + esc(w) + '">' + esc(w) + '</option>';
         }).join('') + '</select></label>' +
-        '<label>Texto (opcional)<input name="etitle" maxlength="60" placeholder="Ej: Madrid, Puente, Comida oficina"></label>' +
+        '<label>Texto (opcional)<input name="etitle" maxlength="60" placeholder="Ej: Dentista, Madrid, Puente, Cumple Santi"></label>' +
         '<label>Desde<input name="estart" type="date" required value="' + esc(ed.date || weekStart()) + '"></label>' +
-        '<label>Hasta (vacío = un solo día)<input name="eend" type="date"></label>' +
+        '<label>Hasta (vacío = un solo día; los cumpleaños se repiten cada año)<input name="eend" type="date"></label>' +
         '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
         '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
     }
@@ -3599,7 +3640,7 @@
       html += '<p class="muted">Toca una casilla para cambiar solo ese día, o el nombre de la línea para su horario habitual. ' +
         '</p>';
       var nPend = weekPendingCount(start);
-      html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Festivo, viaje o salida</button>' +
+      html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Evento, cita, festivo o cumpleaños</button>' +
         '<button type="button" class="btn" data-action="agenda-copy-week">Copiar esta semana a la siguiente</button></div>';
       if (nPend) {
         // La explicación va plegada en la "i" de la esquina; se despliega al tocarla.
@@ -3610,10 +3651,10 @@
           '<button type="button" class="btn primary block" data-action="agenda-validate-week">Validar toda la semana</button></div>';
       }
       html += agendaEditorHtml();
-      var upcoming = S.agendaEvents.filter(function (e) { return e.end_date >= start; })
+      var upcoming = S.agendaEvents.filter(function (e) { return e.kind !== 'cumple' && e.end_date >= start; })
         .sort(function (x, y) { return x.start_date < y.start_date ? -1 : 1; }).slice(0, 12);
       if (upcoming.length) {
-        html += '<h3>Festivos, viajes y salidas</h3>';
+        html += '<h3>Próximos eventos, festivos y viajes</h3>';
         upcoming.forEach(function (e) {
           html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(eventLabel(e)) + '</div>' +
             '<div class="item-sub">' + EVENT_KINDS[e.kind] + ' · ' + fmtDate(e.start_date) +
@@ -3770,7 +3811,7 @@
       who: form.elements.ewho.value,
       title: form.elements.etitle.value.trim(),
       start_date: start,
-      end_date: end,
+      end_date: form.elements.ekind.value === 'cumple' ? start : end,
       created_by: meId()
     }).then(function (r) {
       if (r.error) throw r.error;
@@ -3779,7 +3820,7 @@
   }
 
   function deleteAgendaEvent(id) {
-    if (!window.confirm('¿Borrar este festivo, viaje o salida?')) return;
+    if (!window.confirm('¿Borrar este evento?')) return;
     sb.from('agenda_events').delete().eq('id', id).then(function (r) {
       if (r.error) throw r.error;
       return afterAgendaSave('Borrado');
@@ -3788,7 +3829,7 @@
 
   function renderAgenda() {
     if (agendaView() === 'semana') renderWeek();
-    else renderGoogleAgenda();
+    else renderMonthAgenda();
   }
 
   // ---------- modo niños (tablet de la cocina) ----------
@@ -6503,7 +6544,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '133';
+  var APP_VERSION = '134';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7045,7 +7086,7 @@
         scrollToForm('agenda-row-form');
         break;
       case 'agenda-new-event':
-        S.agendaEdit = { type: 'event' };
+        S.agendaEdit = { type: 'event', date: el.getAttribute('data-date') || '' };
         renderAgenda();
         scrollToForm('agenda-event-form');
         break;
@@ -7102,11 +7143,7 @@
         scrollToForm('gcal-copy-form');
         break;
       case 'gcal-copy-cancel': S.gcalCopy = null; renderAgenda(); break;
-      case 'gcal-mode':
-        S.gcalMode = el.getAttribute('data-view');
-        try { localStorage.setItem('gf_gcal_mode', S.gcalMode); } catch (e) { /* ignorar */ }
-        renderAgenda();
-        break;
+      case 'gcal-list-toggle': S.gcalListOpen = !S.gcalListOpen; renderAgenda(); break;
       case 'gcal-month-prev': S.gcalMonth = shiftMonth(gcalMonth(), -1); S.gcalDay = null; renderAgenda(); break;
       case 'gcal-month-next': S.gcalMonth = shiftMonth(gcalMonth(), 1); S.gcalDay = null; renderAgenda(); break;
       case 'gcal-month-today': S.gcalMonth = null; S.gcalDay = null; renderAgenda(); break;

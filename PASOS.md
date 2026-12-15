@@ -76,7 +76,7 @@ Entra en la app y ve a **Ajustes**:
 ## 5. Conectar el calendario (en cada móvil)
 
 1. Abre la pestaña **Agenda**.
-2. Pulsa **Conectar calendario** y elige tu cuenta de Google.
+2. Pulsa **Mensual** y, debajo del calendario, **Conectar calendario**. Elige tu cuenta de Google.
 3. Acepta el permiso de lectura. Si Google avisa de que la app no está verificada, pulsa **Avanzado** y luego **Continuar**.
 
 ## 6. Actualizar la app
@@ -144,9 +144,14 @@ Tienen que ser del mismo cliente que usa Supabase para entrar con Google.
 Sin este paso funciona, pero Google retira el permiso largo a los 7 días y habría que reconectar una vez por semana.
 
 ### Paso 5. Reconectar una última vez (en cada móvil)
-**Agenda**, **Google Calendar**, **Reconectar**, y acepta los permisos. Desde ahí no debería volver a pedirlos. Solo habría que reconectar si quitas el acceso en tu cuenta de Google o cambias la contraseña de Google.
+**Agenda**, botón **Mensual**, baja hasta el recuadro **Google Calendar** y pulsa **Reconectar** (o **Conectar calendario**), y acepta los permisos. Desde ahí no debería volver a pedirlos. Solo habría que reconectar si quitas el acceso en tu cuenta de Google o cambias la contraseña de Google.
 
 ## 9. Tareas (lista de pendientes) en Listas
 
 Para que funcione la lista de **Tareas** (tercer desplegable de **Listas**), ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/43_todo_semanal.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 10. Citas y cumpleaños en la Agenda
+
+Para poder guardar eventos de tipo **Cita** y **Cumpleaños** (los cumpleaños se repiten cada año), ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/44_agenda_citas_cumples.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
