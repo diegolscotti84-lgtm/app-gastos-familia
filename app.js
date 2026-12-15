@@ -374,6 +374,8 @@
     document.body.classList.toggle('on-agenda', tab === 'agenda');
     showTop();
     $('sheet-open').classList.toggle('hidden', isKids() || ['casa', 'gastos', 'balance', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
+    $('charts-open').classList.toggle('hidden', isKids() || CHART_TABS.indexOf(tab) < 0);
+    if ($('charts')) $('charts').classList.add('hidden');
     var map = { gastos: 'tab-gastos', resumen: 'tab-resumen', saldo: 'tab-saldo', deudas: 'tab-deudas', agenda: 'tab-agenda', casa: 'tab-casa', balance: 'tab-balance', listas: 'tab-listas', ajustes: 'tab-ajustes', form: 'tab-form' };
     Object.keys(map).forEach(function (k) {
       $(map[k]).classList.toggle('hidden', k !== tab);
@@ -1464,6 +1466,7 @@
   function refreshValidated() {
     if (S.tab === 'gastos') renderCuenta();
     if ($('sheet') && !$('sheet').classList.contains('hidden')) openSheet(true);
+    if ($('charts') && !$('charts').classList.contains('hidden')) openCharts();
   }
 
   // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
@@ -5289,6 +5292,269 @@
     }
   }
 
+  // ---------- gráficos de la pestaña (Gastos Fijos, Gastos Extra y Balance) ----------
+  // Muestran cómo se reparte lo que se ve en la pestaña: por categoría, por persona, etc.
+  // Tarta (donut) o barras, dibujados aquí mismo en SVG/HTML, sin librerías (funciona sin conexión).
+  var CHART_TABS = ['casa', 'gastos', 'balance'];
+  var CHART_MAX = 7; // a partir del 8º, todo junto en "Otros"
+  var PIE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3.05A9 9 0 1 0 20.95 13H11z" fill="currentColor"/><path d="M13 1.05V11h9.95A10 10 0 0 0 13 1.05z" fill="currentColor" opacity=".55"/></svg>';
+
+  // Vistas de cada pestaña: [clave, nombre del botón]. 'cruce' = barras apiladas por persona.
+  var CHART_DIMS = {
+    casa: [['grupo', 'Grupo'], ['concepto', 'Concepto'], ['persona', 'Persona'], ['cruce', 'Grupo y persona'], ['pagador', 'Quién pagó'], ['estado', 'Estado']],
+    gastos: [['categoria', 'Categoría'], ['persona', 'Persona'], ['cruce', 'Categoría y persona'], ['para', 'Para quién'], ['cuenta', 'Cuenta']],
+    balance: [['tipo', 'Tipo de gasto'], ['categoria', 'Categoría'], ['persona', 'Persona'], ['cruce', 'Categoría y persona'], ['entradas', 'Entradas']]
+  };
+
+  function chartView() {
+    if (!S.chartViews) S.chartViews = {};
+    return S.chartViews[S.tab] || (S.chartViews[S.tab] = { dim: CHART_DIMS[S.tab][0][0], type: 'tarta', pick: null });
+  }
+
+  // Los dos miembros, siempre en el mismo orden (y con el mismo color) en todos los gráficos.
+  function chartMembers() {
+    return S.members.map(function (m) { return m.user_id; }).slice(0, 2);
+  }
+
+  // Reparte un importe entre los miembros según el % del primero (pctA). null = reparto a determinar.
+  function chartShare(add, cents, pctA, cat) {
+    var ms = chartMembers();
+    if (pctA === null || ms.length < 2) { add(cat, 'A determinar', cents, 'tbd'); return; }
+    var pa = Math.round(cents * pctA / 100);
+    if (pa) add(cat, memberName(ms[0]), pa, 'm0');
+    if (cents - pa) add(cat, memberName(ms[1]), cents - pa, 'm1');
+  }
+  function movPctA(x) {
+    if (x.split_tbd) return null;
+    var a = chartMembers()[0];
+    if (x.split_pct === 50 || !x.split_member) return 50;
+    return x.split_member === a ? x.split_pct : 100 - x.split_pct;
+  }
+  function housePctA(it, month) {
+    if (it.split_tbd) return null;
+    var a = chartMembers()[0];
+    var pct = pickFor(it.id, month, a);
+    return pct === null ? defaultPctFor(it, a) : pct;
+  }
+
+  // Datos del gráfico: { title, unit, items: [{label, cents, key}] } o, para 'cruce', { rows: [{label, total, parts}] }.
+  function chartData(tab, dim) {
+    var groups = {}, order = [];
+    var cross = dim === 'cruce';
+    // add(cat, serie, cents, clave de color fija opcional)
+    function add(cat, label, cents, key) {
+      if (!cents) return;
+      var k = cross ? cat : label;
+      if (!groups[k]) { groups[k] = { label: k, cents: 0, key: cross ? null : (key || null), parts: {} }; order.push(k); }
+      groups[k].cents += cents;
+      if (cross) groups[k].parts[key || label] = (groups[k].parts[key || label] || 0) + cents;
+    }
+    function plain(label, cents, key) { add(null, label, cents, key); }
+    var title = '';
+    if (tab === 'casa') {
+      var month = viewMonth();
+      title = 'Gastos fijos · ' + monthLabel(month);
+      houseEntries(month).forEach(function (en) {
+        var it = en.item;
+        var pay = housePaymentOf(it.id, month);
+        var c = pay ? pay.amount_cents : en.amount;
+        if (dim === 'grupo') plain(houseGroupLabel(it), c);
+        else if (dim === 'concepto') plain(it.name, c);
+        else if (dim === 'persona') chartShare(add, c, housePctA(it, month), null);
+        else if (dim === 'cruce') chartShare(add, c, housePctA(it, month), houseGroupLabel(it));
+        else if (dim === 'pagador') plain(!pay ? 'Pendiente de pagar' : pay.paid_by ? memberName(pay.paid_by) : 'Cuenta común', c, !pay ? 'pend' : null);
+        else if (dim === 'estado') plain(pay ? 'Pagado' : 'Pendiente', c, pay ? 'paid' : 'pend');
+      });
+    } else if (tab === 'gastos') {
+      title = 'Gastos extra · ' + monthLabel(viewMonth());
+      (S.extraShown || []).forEach(function (x) {
+        var c = x.amount_cents;
+        var cat = x.category || 'Sin categoría';
+        if (dim === 'categoria') plain(cat, c);
+        else if (dim === 'persona') chartShare(add, c, movPctA(x), null);
+        else if (dim === 'cruce') chartShare(add, c, movPctA(x), cat);
+        else if (dim === 'cuenta') plain(accountShort(x.member_id), c);
+        else if (dim === 'para') {
+          // Un gasto para varios se reparte a partes iguales entre ellos.
+          var opts = forWhoOpts();
+          var names = (x.for_who || []).map(function (k) {
+            var o = opts.filter(function (o) { return o[0] === k; })[0];
+            return o ? o[1] : '';
+          }).filter(Boolean);
+          if (!names.length) { plain('Sin indicar', c); return; }
+          var each = Math.floor(c / names.length), rest = c - each * names.length;
+          names.forEach(function (n, i) { plain(n, each + (i === 0 ? rest : 0)); });
+        }
+      });
+    } else if (tab === 'balance') {
+      var bs = S.balanceShown || { month: viewMonth(), rows: [] };
+      title = 'Balance · ' + monthLabel(bs.month);
+      bs.rows.forEach(function (r) {
+        var mv = r.id ? S.movements.filter(function (m) { return m.id === r.id; })[0] : null;
+        var it = r.itemId ? S.houseItems.filter(function (h) { return h.id === r.itemId; })[0] : null;
+        if (r.type === 'in') {
+          if (dim === 'entradas') plain(mv && mv.member_id ? memberName(mv.member_id) : 'Otros ingresos', r.cents);
+          return;
+        }
+        if (dim === 'entradas') return;
+        var c = -r.cents;
+        var cat = r.type === 'fijo' ? 'Fijos · ' + (it ? houseGroupLabel(it) : 'otros') : (mv && mv.category) || 'Sin categoría';
+        var pctA = mv ? movPctA(mv) : it ? housePctA(it, bs.month) : null;
+        if (dim === 'tipo') plain(r.type === 'fijo' ? 'Gastos fijos' : r.type === 'personal' ? 'Tarjetas personales' : 'Gastos extra', c);
+        else if (dim === 'categoria') plain(cat, c);
+        else if (dim === 'persona') chartShare(add, c, pctA, null);
+        else if (dim === 'cruce') chartShare(add, c, pctA, cat);
+      });
+    }
+    var items = order.map(function (k) { return groups[k]; }).filter(function (g) { return g.cents > 0; })
+      .sort(function (x, y) { return y.cents - x.cents; });
+    // En Persona el orden es fijo (primer miembro, segundo, a determinar), para que el color siga a la persona.
+    if (dim === 'persona') {
+      var rank = { m0: 0, m1: 1, tbd: 2 };
+      items.sort(function (x, y) { return rank[x.key] - rank[y.key]; });
+    }
+    if (!cross && items.length > CHART_MAX + 1) {
+      var rest = items.slice(CHART_MAX);
+      items = items.slice(0, CHART_MAX);
+      items.push({ label: 'Otros (' + rest.length + ')', cents: rest.reduce(function (t, g) { return t + g.cents; }, 0), key: 'otros' });
+    }
+    return { title: title, items: items, cross: cross };
+  }
+
+  // Color de cada porción: las personas y los estados tienen color fijo; el resto va por orden.
+  function chartColor(it, i) {
+    var fixed = { m0: 'var(--c1)', m1: 'var(--c2)', tbd: 'var(--c-gray)', otros: 'var(--c-gray)', paid: 'var(--c6)', pend: 'var(--c4)' };
+    if (it.key && fixed[it.key]) return fixed[it.key];
+    return 'var(--c' + ((i % 8) + 1) + ')';
+  }
+
+  function chartPct(c, total) {
+    if (!total) return '0 %';
+    var p = c * 100 / total;
+    return (p >= 10 || p === 0 ? Math.round(p) : p.toFixed(1).replace('.', ',')) + ' %';
+  }
+
+  // Tarta en forma de anillo; la porción elegida se separa un poco y su importe sale en el centro.
+  function pieSvg(items, total, pick) {
+    var R = 90, r = 54, cx = 100, cy = 100;
+    function pt(rad, a) { return [cx + rad * Math.sin(a), cy - rad * Math.cos(a)]; }
+    var a0 = 0, paths = '';
+    items.forEach(function (it, i) {
+      var frac = it.cents / total;
+      var a1 = a0 + frac * Math.PI * 2;
+      var col = chartColor(it, i);
+      var sel = pick === i;
+      var mid = (a0 + a1) / 2, off = sel ? 6 : 0;
+      var dx = off * Math.sin(mid), dy = -off * Math.cos(mid);
+      var d;
+      if (frac >= 0.9999) {
+        d = 'M' + (cx) + ' ' + (cy - R) + 'A' + R + ' ' + R + ' 0 1 1 ' + (cx - 0.01) + ' ' + (cy - R) + 'Z' +
+          'M' + (cx) + ' ' + (cy - r) + 'A' + r + ' ' + r + ' 0 1 0 ' + (cx - 0.01) + ' ' + (cy - r) + 'Z';
+      } else {
+        var big = a1 - a0 > Math.PI ? 1 : 0;
+        var p1 = pt(R, a0), p2 = pt(R, a1), p3 = pt(r, a1), p4 = pt(r, a0);
+        d = 'M' + p1.join(' ') + 'A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p2.join(' ') +
+          'L' + p3.join(' ') + 'A' + r + ' ' + r + ' 0 ' + big + ' 0 ' + p4.join(' ') + 'Z';
+      }
+      paths += '<path d="' + d + '" fill="' + col + '" fill-rule="evenodd" transform="translate(' + dx.toFixed(2) + ' ' + dy.toFixed(2) + ')"' +
+        ' class="pie-slice' + (pick !== null && !sel ? ' dim' : '') + '" data-action="chart-pick" data-i="' + i + '">' +
+        '<title>' + esc(it.label + ': ' + GF.formatCents(it.cents) + ' (' + chartPct(it.cents, total) + ')') + '</title></path>';
+      a0 = a1;
+    });
+    var center = pick !== null && items[pick]
+      ? '<text x="100" y="92" class="pie-c-l">' + esc(items[pick].label.length > 16 ? items[pick].label.slice(0, 15) + '…' : items[pick].label) + '</text>' +
+        '<text x="100" y="112" class="pie-c-v">' + esc(GF.formatCents(items[pick].cents)) + '</text>' +
+        '<text x="100" y="128" class="pie-c-l">' + chartPct(items[pick].cents, total) + '</text>'
+      : '<text x="100" y="96" class="pie-c-l">Total</text><text x="100" y="116" class="pie-c-v">' + esc(GF.formatCents(total)) + '</text>';
+    return '<svg class="pie" viewBox="0 0 200 200" role="img" aria-label="Gráfico de tarta">' + paths + center + '</svg>';
+  }
+
+  // Leyenda con importe y porcentaje (hace también de tabla del gráfico).
+  function chartLegend(items, total, pick) {
+    return '<div class="chart-legend">' + items.map(function (it, i) {
+      return '<button type="button" class="cl-row' + (pick === i ? ' on' : '') + '" data-action="chart-pick" data-i="' + i + '">' +
+        '<span class="cl-dot" style="background:' + chartColor(it, i) + '"></span>' +
+        '<span class="cl-l">' + esc(it.label) + '</span>' +
+        '<span class="cl-v">' + esc(GF.formatCents(it.cents)) + '</span>' +
+        '<span class="cl-p">' + chartPct(it.cents, total) + '</span></button>';
+    }).join('') + '<div class="cl-row cl-total"><span class="cl-dot"></span><span class="cl-l">Total</span><span class="cl-v">' + esc(GF.formatCents(total)) + '</span><span class="cl-p">100 %</span></div></div>';
+  }
+
+  function chartBars(items, total, pick) {
+    var max = items.reduce(function (m, it) { return Math.max(m, it.cents); }, 0) || 1;
+    return '<div class="chart-bars">' + items.map(function (it, i) {
+      return '<button type="button" class="cb-row' + (pick === i ? ' on' : '') + (pick !== null && pick !== i ? ' dim' : '') + '" data-action="chart-pick" data-i="' + i + '">' +
+        '<span class="cb-l">' + esc(it.label) + '</span>' +
+        '<span class="cb-track"><span class="cb-bar" style="width:' + Math.max(1, it.cents * 100 / max).toFixed(1) + '%;background:' + chartColor(it, i) + '"></span></span>' +
+        '<span class="cb-v">' + esc(GF.formatCents(it.cents)) + ' <small>' + chartPct(it.cents, total) + '</small></span></button>';
+    }).join('') + '<div class="cb-row cb-total"><span class="cb-l">Total</span><span class="cb-track"></span><span class="cb-v">' + esc(GF.formatCents(total)) + '</span></div></div>';
+  }
+
+  // Barras apiladas: cada categoría partida en lo que le toca a cada persona.
+  function chartCross(items, total) {
+    var ms = chartMembers();
+    var series = [['m0', ms[0] ? memberName(ms[0]) : 'Yo'], ['m1', ms[1] ? memberName(ms[1]) : 'Pareja'], ['tbd', 'A determinar']];
+    var used = series.filter(function (s) { return items.some(function (it) { return it.parts[s[0]]; }); });
+    var max = items.reduce(function (m, it) { return Math.max(m, it.cents); }, 0) || 1;
+    var sums = {};
+    var rows = items.map(function (it) {
+      var segs = used.map(function (s) {
+        var c = it.parts[s[0]] || 0;
+        sums[s[0]] = (sums[s[0]] || 0) + c;
+        if (!c) return '';
+        return '<span class="cb-seg" style="width:' + (c * 100 / max).toFixed(2) + '%;background:' + chartColor({ key: s[0] }, 0) + '" title="' + esc(s[1] + ': ' + GF.formatCents(c)) + '"></span>';
+      }).join('');
+      var detail = used.map(function (s) { return it.parts[s[0]] ? esc(s[1]) + ' ' + esc(GF.formatCents(it.parts[s[0]])) : ''; }).filter(Boolean).join(' · ');
+      return '<div class="cb-row cb-cross"><span class="cb-l">' + esc(it.label) + '</span>' +
+        '<span class="cb-track cb-stack">' + segs + '</span>' +
+        '<span class="cb-v">' + esc(GF.formatCents(it.cents)) + '</span>' +
+        '<span class="cb-detail">' + detail + '</span></div>';
+    }).join('');
+    var legend = '<div class="chart-legend chart-legend-inline">' + used.map(function (s) {
+      return '<div class="cl-row"><span class="cl-dot" style="background:' + chartColor({ key: s[0] }, 0) + '"></span><span class="cl-l">' + esc(s[1]) + '</span>' +
+        '<span class="cl-v">' + esc(GF.formatCents(sums[s[0]] || 0)) + '</span><span class="cl-p">' + chartPct(sums[s[0]] || 0, total) + '</span></div>';
+    }).join('') + '</div>';
+    return legend + '<div class="chart-bars">' + rows + '<div class="cb-row cb-total"><span class="cb-l">Total</span><span class="cb-track"></span><span class="cb-v">' + esc(GF.formatCents(total)) + '</span></div></div>';
+  }
+
+  function chartToolsHtml() {
+    var v = chartView();
+    var dims = CHART_DIMS[S.tab];
+    var html = '<div class="chart-chips">' + dims.map(function (d) {
+      return '<button type="button" class="chip' + (v.dim === d[0] ? ' on' : '') + '" data-action="chart-dim" data-dim="' + d[0] + '">' + esc(d[1]) + '</button>';
+    }).join('') + '</div>';
+    if (v.dim !== 'cruce') {
+      html += '<div class="chart-type">' +
+        '<button type="button" class="chip' + (v.type === 'tarta' ? ' on' : '') + '" data-action="chart-type" data-type="tarta">Tarta</button>' +
+        '<button type="button" class="chip' + (v.type === 'barras' ? ' on' : '') + '" data-action="chart-type" data-type="barras">Barras</button></div>';
+    }
+    return html;
+  }
+
+  function openCharts() {
+    try {
+      if (CHART_TABS.indexOf(S.tab) < 0) { toast('Esta pestaña no tiene gráficos', true); return; }
+      var v = chartView();
+      var data = chartData(S.tab, v.dim);
+      var total = data.items.reduce(function (t, it) { return t + it.cents; }, 0);
+      if (v.pick !== null && !data.items[v.pick]) v.pick = null;
+      $('charts-title').textContent = data.title;
+      $('charts-tools').innerHTML = chartToolsHtml();
+      var body;
+      if (!data.items.length) body = '<p class="empty">No hay gastos que mostrar este mes.</p>';
+      else if (data.cross) body = chartCross(data.items, total);
+      else if (v.type === 'barras') body = chartBars(data.items, total, v.pick);
+      else body = '<div class="chart-pie-wrap">' + pieSvg(data.items, total, v.pick) + chartLegend(data.items, total, v.pick) + '</div>';
+      var note = { persona: 'Lo que le toca a cada uno según el reparto de cada gasto.', cruce: 'Lo que le toca a cada uno según el reparto de cada gasto.',
+        para: 'Un gasto para varios se reparte a partes iguales entre ellos.', entradas: 'Ingresos de la cuenta común en el mes.' }[v.dim];
+      if (S.tab === 'gastos') note = (note ? note + ' ' : '') + 'Con el filtro Para quién y la búsqueda de la pestaña.';
+      $('charts-body').innerHTML = body + (note ? '<p class="muted chart-note">' + esc(note) + '</p>' : '');
+      $('charts').classList.remove('hidden');
+    } catch (e) {
+      toast('No se pudo crear el gráfico: ' + errMsg(e), true);
+    }
+  }
+
   // ---------- exportar la tabla abierta a Excel (.xlsx) y compartirla ----------
   var XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
   function loadXlsx() {
@@ -6080,7 +6346,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '125';
+  var APP_VERSION = '126';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6474,6 +6740,16 @@
         renderTab();
         break;
       case 'sheet-open': S.sheetFilterCol = null; openSheet(); break;
+      case 'charts-open': chartView().pick = null; openCharts(); break;
+      case 'charts-close': $('charts').classList.add('hidden'); break;
+      case 'chart-dim': { var cvd = chartView(); cvd.dim = el.getAttribute('data-dim'); cvd.pick = null; openCharts(); break; }
+      case 'chart-type': { var cvt = chartView(); cvt.type = el.getAttribute('data-type'); openCharts(); break; }
+      case 'chart-pick': {
+        var cvp = chartView(), ci = Number(el.getAttribute('data-i'));
+        cvp.pick = cvp.pick === ci ? null : ci;
+        openCharts();
+        break;
+      }
       case 'set-theme': setTheme(el.getAttribute('data-theme')); break;
       case 'sheet-excel': exportSheetExcel(); break;
       case 'sheet-row':
