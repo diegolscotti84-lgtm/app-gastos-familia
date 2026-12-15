@@ -993,3 +993,17 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 
 /* Versión 131: botón Finalizar compra debajo de la lista del supermercado */
 .shop-finish { margin-top: 12px; }
+
+/* Gastos Extra: botón desplegable "Añadir Gastos Extra" */
+.add-extra { margin: 0 0 10px; }
+.add-extra-toggle { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.add-extra-caret { margin-left: 8px; }
+.add-extra-caret { font-size: 12px; opacity: .85; }
+.add-extra-menu { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--card, transparent); }
+.add-extra-menu .btn { width: 100%; text-align: left; justify-content: flex-start; }
+/* Bloque de las 3 líneas de totales */
+.extra-totals { margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
+.extra-totals p { margin: 2px 0; }
+.extra-totals .acc-totals { margin: 2px 0 0; }
+/* Por fecha · Por categoría · lupa en la misma línea */
+.extra-view-row .search-toggle { flex: 0 0 auto; padding: 2px 12px; }

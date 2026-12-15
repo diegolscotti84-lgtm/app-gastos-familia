@@ -577,7 +577,7 @@
         '<div class="item-title">' + esc(memberName(st.from_member)) + ' pagó a ' + esc(memberName(st.to_member)) + '</div>' +
         '<div class="item-sub">' + fmtDate(st.paid_on) + (st.note ? ' · ' + esc(st.note) : '') + '</div>' +
         '</div><div class="item-amount">' + GF.formatCents(st.amount_cents) + '</div>' +
-        '<button type="button" class="btn danger" data-action="delete-settlement" data-id="' + esc(st.id) + '">Borrar</button>' +
+        trashBtnHtml('delete-settlement', st.id) +
         '</div>';
     });
     $('saldo-content').innerHTML = html;
@@ -620,22 +620,29 @@
       .sort(function (a, b) { return a - b; });
   }
 
+  // Nombre corto para los textos de reparto (Florencia / Florys -> Flor).
+  function shortName(n) {
+    n = String(n || '').trim();
+    if (/^flor/i.test(n)) return 'Flor';
+    return n.split(/\s+/)[0] || 'pareja';
+  }
+
   // Opciones de reparto para los formularios: [valor 'pct|miembro', texto, mi parte].
   function splitChoices(withHundred) {
     var me = meId();
     var p = partnerRow();
-    var pn = p ? p.display_name : 'pareja';
+    var pn = shortName(p ? p.display_name : 'pareja');
     var out = [];
     splitRatios().forEach(function (r) {
-      if (r === 50) out.push(['50|', '50 / 50', 50]);
+      if (r === 50) out.push(['50|', '50% yo / 50% ' + pn, 50]);
       else if (r === 100) {
         if (!withHundred) return;
-        out.push(['100|' + me, '100 % yo', 100]);
-        if (p) out.push(['100|' + p.user_id, '100 % ' + pn, 0]);
+        out.push(['100|' + me, '100% yo', 100]);
+        if (p) out.push(['100|' + p.user_id, '100% ' + pn, 0]);
       } else {
         var q = 100 - r;
-        out.push([r + '|' + me, r + ' % yo / ' + q + ' % ' + pn, r]);
-        out.push([q + '|' + me, q + ' % yo / ' + r + ' % ' + pn, q]);
+        out.push([r + '|' + me, r + '% yo / ' + q + '% ' + pn, r]);
+        out.push([q + '|' + me, q + '% yo / ' + r + '% ' + pn, q]);
       }
     });
     // "A determinar": se guarda como 50 / 50 provisional con split_tbd = true (SQL 31).
@@ -1402,18 +1409,36 @@
       '</svg>';
   }
 
-  // Bloque "Casa y niños" (antes en Gastos Fijos): resumen del mes, fotos de ticket y Nuevo Gasto.
-  function casaModuleHtml(month) {
+  // Icono de papelera (el mismo de la lista de la compra) para los botones de borrar.
+  var TRASH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+
+  function trashBtnHtml(action, id) {
+    return '<button type="button" class="icon-btn" data-action="' + action + '" data-id="' + esc(id) + '" aria-label="Borrar" title="Borrar">' + TRASH_SVG + '</button>';
+  }
+
+  // Cuotas de Gastos Fijos (casa y niños) del mes: lo ya pagado y lo que falta por pagar.
+  function casaPaidPending(month) {
     var paid = 0, pending = 0;
     houseEntries(month).forEach(function (en) {
       var pay = housePaymentOf(en.item.id, month);
       if (pay) paid += pay.amount_cents; else pending += en.amount;
     });
-    return '<div class="card"><h2>Casa y niños · ' + esc(monthLabel(month)) + '</h2>' +
-      '<p>Pagado: <b>' + GF.formatCents(paid) + '</b> · Pendiente: <b>' + GF.formatCents(pending) + '</b></p>' +
-      '<div class="photo-row"><button type="button" class="btn primary" data-action="read-ticket">Hacer foto</button>' +
-      '<button type="button" class="btn" data-action="read-ticket-gallery">Subir foto</button></div>' +
-      '<button type="button" class="btn primary block" data-action="new-movement" data-kind="salida">+ Nuevo Gasto</button></div>';
+    return { paid: paid, pending: pending };
+  }
+
+  // Botón desplegable "Añadir Gastos Extra": hacer foto, subir foto, nuevo gasto e importar extracto.
+  function casaModuleHtml(month) {
+    var open = !!S.extraAddOpen;
+    return '<div class="add-extra' + (open ? ' open' : '') + '">' +
+      '<button type="button" class="btn primary block add-extra-toggle" data-action="extra-add-toggle" aria-expanded="' + open + '">' +
+      '<span>+ Añadir Gastos Extra</span><span class="add-extra-caret">' + (open ? '▴' : '▾') + '</span></button>' +
+      (open ? '<div class="add-extra-menu">' +
+        '<button type="button" class="btn" data-action="read-ticket">📷 Hacer foto</button>' +
+        '<button type="button" class="btn" data-action="read-ticket-gallery">🖼 Subir foto</button>' +
+        '<button type="button" class="btn" data-action="new-movement" data-kind="salida">✎ Nuevo gasto</button>' +
+        '<button type="button" class="btn" data-action="import-open">⇩ Importar extracto bancario (PDF)</button>' +
+        '</div>' : '') +
+      '</div>';
   }
 
   function movSplitText(x) {
@@ -1437,7 +1462,7 @@
       '</div><div class="item-amount">' + (x.kind === 'salida' ? '−' : '+') + GF.formatCents(x.amount_cents) + '</div>' +
       '<button type="button" class="btn" data-action="edit-movement" data-id="' + esc(x.id) + '" aria-label="Editar">✎</button>' +
       (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
-      '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button>' +
+      trashBtnHtml('delete-movement', x.id) +
       '</div>';
     if (S.movementEditId === x.id) h += movementFormHtml(x.kind, x);
     return h;
@@ -1928,18 +1953,30 @@
     if (q) list = list.filter(function (x) { return extraMatches(x, q); });
     var forOpts = extraForOpts();
     S.extraShown = list;
-    html += '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto' : ' gastos') + ' · total <b>' +
+    // Bloque de totales: las 3 líneas juntas (cuotas de Gastos Fijos, gastos extra y reparto por cuenta).
+    var pp = casaPaidPending(month);
+    html += '<div id="extra-totals" class="extra-totals">' +
+      '<p class="casa-paid">Gastos fijos · Pagado: <b>' + GF.formatCents(pp.paid) + '</b> · Pendiente: <b>' + GF.formatCents(pp.pending) + '</b></p>' +
+      '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto extra' : ' gastos extra') + ' · total <b>' +
       GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b>' +
       (list.length ? ' · ✔ ' + list.filter(function (x) { return x.validated; }).length + ' de ' + list.length + ' validados' : '') + '</p>';
-    if (!acc && Object.keys(byAcc).length > 1) {
+    if (!acc && !q && Object.keys(byAcc).length > 1) {
       html += '<p class="acc-totals">' + Object.keys(byAcc).map(function (k) {
         return accountTagHtml(k || null) + ' <b>' + GF.formatCents(byAcc[k]) + '</b>';
       }).join(' · ') + '</p>';
     }
-    html += '<div class="shop-view">' +
+    html += '</div>';
+    var searchOpen = S.extraSearchOpen || !!q;
+    html += '<div class="shop-view extra-view-row">' +
       '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="extra-view" data-view="fecha">Por fecha ' +
       (desc ? '↓' : '↑') + '</button>' +
-      '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button></div>';
+      '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button>' +
+      '<button type="button" class="btn search-toggle' + (searchOpen ? ' primary' : '') + '" data-action="extra-search-toggle" title="Buscar" aria-label="Buscar">🔍</button></div>';
+    if (searchOpen) {
+      html += '<div class="extra-search"><input id="extra-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar concepto o importe" value="' + esc(S.extraSearch || '') + '">' +
+        (q ? '<button type="button" class="btn mini" data-action="extra-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>';
+    }
+    html += '<div id="extra-items">';
     if (!list.length) {
       var fo = forOpts.filter(function (o) { return o[0] === fk; })[0];
       html += '<p class="empty">' + (q ? 'Ningún gasto extra coincide con «' + esc(q) + '» este mes.' :
@@ -1958,7 +1995,7 @@
     } else {
       list.forEach(function (x) { html += movementRowHtml(x); });
     }
-    return html;
+    return html + '</div>';
   }
 
   // Al escribir en el buscador solo se repinta la lista, para no perder el foco del campo.
@@ -1993,8 +2030,12 @@
     }
     if (!t || t.id !== 'extra-search') return;
     S.extraSearch = t.value;
-    var box = $('extra-list');
-    if (box) box.innerHTML = extraListHtml(viewMonth());
+    var tmpx = document.createElement('div');
+    tmpx.innerHTML = extraListHtml(viewMonth());
+    ['extra-totals', 'extra-items'].forEach(function (bid) {
+      var nb = tmpx.querySelector('#' + bid), ob = $(bid);
+      if (nb && ob) ob.innerHTML = nb.innerHTML;
+    });
     var wrap = t.parentNode;
     var clr = wrap.querySelector('[data-action="extra-search-clear"]');
     if (t.value && !clr) wrap.insertAdjacentHTML('beforeend', '<button type="button" class="btn mini" data-action="extra-search-clear" aria-label="Borrar búsqueda">✕</button>');
@@ -2009,13 +2050,10 @@
     S.filterMonth = month;
     S.filterChild = '';
     var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month) +
-      '<button type="button" class="btn block import-btn" data-action="import-open">⇩ Importar extracto bancario (PDF)</button>' +
       importHtml(month);
     if (S.movementKind === 'salida') html += movementFormHtml('salida');
     var fk = S.extraFor || '';
     var forOpts = extraForOpts();
-    var q = S.extraSearch || '';
-    var searchOpen = S.extraSearchOpen || !!q;
     var ak = S.extraAcc || '';
     html += '<div class="for-filter acc-filter">' + [['', 'Todas'], ['comun', 'Común']].concat(S.members.map(function (m) {
       return [m.user_id, accountShort(m.user_id)];
@@ -2024,12 +2062,7 @@
     }).join('') + '</div>';
     html += '<div class="for-filter">' + forOpts.map(function (o) {
       return '<button type="button" class="btn mini' + (fk === o[0] ? ' primary' : '') + '" data-action="extra-for" data-for="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
-    }).join('') +
-      '<button type="button" class="btn mini search-toggle' + (searchOpen ? ' primary' : '') + '" data-action="extra-search-toggle" title="Buscar" aria-label="Buscar">🔍</button></div>';
-    if (searchOpen) {
-      html += '<div class="extra-search"><input id="extra-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar concepto o importe" value="' + esc(q) + '">' +
-        (q ? '<button type="button" class="btn mini" data-action="extra-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>';
-    }
+    }).join('') + '</div>';
     html += '<div id="extra-list">' + extraListHtml(month) + '</div>';
     el.innerHTML = html;
   }
@@ -6622,6 +6655,7 @@
       case 'forgive-debt': forgiveDebt(id, el.getAttribute('data-assumer')); break;
       case 'unforgive-debt': unforgiveDebt(id); break;
       case 'new-movement':
+        S.extraAddOpen = false;
         S.movementKind = el.getAttribute('data-kind');
         renderAll();
         scrollToForm('movement-form');
@@ -6766,6 +6800,10 @@
         S.extraAcc = el.getAttribute('data-acc') || '';
         renderTab();
         break;
+      case 'extra-add-toggle':
+        S.extraAddOpen = !S.extraAddOpen;
+        renderTab();
+        break;
       case 'extra-search-toggle':
         if (S.extraSearchOpen || S.extraSearch) { S.extraSearchOpen = false; S.extraSearch = ''; renderTab(); }
         else { S.extraSearchOpen = true; renderTab(); var si = $('extra-search'); if (si) si.focus(); }
@@ -6786,6 +6824,7 @@
         renderTab();
         break;
       case 'import-open':
+        S.extraAddOpen = false;
         S.importBank = S.importBank ? null : { step: 'pick', acc: lastImportAcc() };
         renderTab();
         break;
