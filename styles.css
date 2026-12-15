@@ -912,3 +912,4 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .casa-search-row { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin: 0 0 6px; }
 .casa-search-row .extra-search { flex: 1 1 auto; margin: 0; }
 .casa-search-row .search-toggle { padding: 2px 8px; min-height: 28px; border-radius: 14px; font-size: 12px; }
+.grp-h .grp-search { margin: 0 0 0 6px; padding: 2px 8px; min-height: 26px; border-radius: 13px; font-size: 12px; }

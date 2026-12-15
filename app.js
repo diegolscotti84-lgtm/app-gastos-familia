@@ -4546,7 +4546,9 @@
     }
     // Lupa pequeña para buscar un gasto fijo (como en Gastos Extra).
     var hOpen = S.casaSearchOpen || !!hq;
-    html += '<div class="casa-search-row">' + (hOpen
+    // Cerrada, la lupa va en la línea de Casa, a la derecha de la i; abierta (o con el filtro de Balance), en su propia línea.
+    var lupaInCasa = !hOpen && !wf;
+    if (!lupaInCasa) html += '<div class="casa-search-row">' + (hOpen
       ? '<div class="extra-search"><input id="casa-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar gasto fijo o importe" value="' + esc(S.casaSearch || '') + '">' +
         (hq ? '<button type="button" class="btn mini" data-action="casa-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>' : '') +
       '<button type="button" class="btn mini search-toggle' + (hOpen ? ' primary' : '') + '" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button></div>';
@@ -4582,7 +4584,9 @@
       if ((g[0] === 'personal' || wf || hq) && !list.length && !na.length) return;
       // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
       html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + (g[0] === 'casa'
-        ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' : '') + '</h3>';
+        ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' +
+          (lupaInCasa ? '<button type="button" class="btn mini search-toggle grp-search" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' : '')
+        : '') + '</h3>';
       if (g[0] === 'casa' && S.infoCasa) {
         html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
       }
@@ -6068,7 +6072,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '123';
+  var APP_VERSION = '124';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
