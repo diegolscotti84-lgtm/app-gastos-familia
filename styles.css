@@ -973,3 +973,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 127: en modo oscuro, las líneas del To-Do en azul claro con texto blanco (antes casi negras) */
 [data-theme="dark"] .todo-row:not(.is-done) .todo-name { background: #2a74c6; }
 [data-theme="dark"] .todo-row:not(.is-done) .todo-name .item-title { color: #fff; }
+/* Versión 127: lista de la compra con dos desplegables, Supermercado y Extras */
+.shop-fold { margin: 0 0 10px; border: 2px solid var(--accent); border-radius: 14px; overflow: hidden; }
+.shop-fold-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border: 0; background: var(--accent); color: #fff; font-size: 1rem; font-weight: 700; letter-spacing: .03em; cursor: pointer; text-align: left; }
+.shop-fold-r { font-size: 13px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.shop-fold-arrow { margin-left: 4px; }
+.shop-fold-body { padding: 10px 10px 12px; }
