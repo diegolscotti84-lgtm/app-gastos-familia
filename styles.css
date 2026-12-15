@@ -1121,3 +1121,5 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .bal-caret { color: var(--muted); font-size: 12px; margin-left: auto; }
 .bal-head .bal-caret + .bal-info-btn { margin-left: 4px; }
 .bal-tile.wide { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; }
+.bal-tile.wide .bal-l { font-size: 14px; font-weight: 700; color: var(--accent); }
+.bal-tile.wide .bal-v { font-size: 1.3rem; }
