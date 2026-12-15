@@ -1009,3 +1009,61 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .extra-view-row .search-toggle { flex: 0 0 auto; padding: 2px 12px; }
 /* Supermercado (Gastos Fijos): presupuesto superado */
 .item-sub.over-budget, .item-sub .over-budget { color: var(--danger); }
+
+/* Versión 133: contador de pagados en cada grupo de Gastos Fijos */
+.grp-count { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+
+/* Versión 133: botones icono (deshacer pago, ticket, editar) a la derecha del cuadro de cada gasto fijo */
+.item-row { display: flex; align-items: stretch; gap: 6px; margin-bottom: 6px; }
+.item-row > .item { flex: 1 1 auto; min-width: 0; margin: 0; }
+.item-icons { flex: 0 0 auto; display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; gap: 4px; align-content: center; }
+.icon-btn.row-ic { width: 34px; height: 30px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); color: var(--ink); position: relative; }
+.icon-btn.row-ic svg { width: 17px; height: 17px; }
+.icon-btn.row-ic:active { background: var(--soft); }
+.icon-btn.row-ic.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.icon-btn.row-ic.has-ticket { color: var(--paid-line); border-color: var(--paid-line); }
+.icon-btn.row-ic.add-ticket::after { content: '+'; position: absolute; right: 2px; top: 0; font: 700 12px/1 system-ui, sans-serif; color: var(--accent); }
+.icon-btn.row-ic.eye-ic { font-size: 15px; line-height: 1; }
+
+/* Versión 133: tarjetas de Balance más modernas */
+.bal-card { border-radius: 16px; padding: 12px; }
+.bal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.bal-head h2 { margin: 0; font-size: 1.1rem; white-space: nowrap; }
+.bal-month { font-size: 11px; color: var(--muted); background: var(--soft); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.bal-head .bal-info-btn { margin: 0 0 0 auto; flex: 0 0 auto; }
+.bal-info-btn.on { background: var(--accent); color: #fff; }
+.bal-info { background: var(--soft); border-radius: 12px; padding: 8px 10px; margin-bottom: 10px; font-size: 12.5px; color: var(--muted); }
+.bal-info p { margin: 4px 0; }
+.bal-info b { color: var(--ink); }
+.bal-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.bal-kpi { background: var(--tile); border-radius: 12px; padding: 8px 10px; }
+.bal-kpi-l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.bal-kpi-v { font-size: 1.25rem; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bal-kpi-s { font-size: 11px; color: var(--muted); }
+.bal-card .share-table { background: transparent; font-variant-numeric: tabular-nums; }
+.bal-card .share-table th { font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; border-bottom: 1px solid var(--line); }
+.bal-card .share-table td { white-space: nowrap; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.bal-card .share-table .share-tot td { border: 0; background: var(--soft); }
+.bal-card .share-table .share-tot td:first-child { border-radius: 8px 0 0 8px; }
+.bal-card .share-table .share-tot td:last-child { border-radius: 0 8px 8px 0; }
+.bal-n { display: inline-block; min-width: 16px; padding: 0 5px; border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 10px; text-align: center; vertical-align: 1px; }
+.bal-period { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 10px; white-space: nowrap; }
+.bal-period-l { color: var(--muted); }
+.bal-period-v { font-weight: 600; }
+.bal-period .btn.mini { margin-left: auto; min-height: 26px; padding: 2px 10px; font-size: 12px; }
+.bal-who { margin-bottom: 10px; }
+.bal-who-row { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.bal-who-n { font-weight: 700; }
+.bal-who-v { margin-left: auto; font-variant-numeric: tabular-nums; }
+.bal-chip { font-size: 10.5px; font-weight: 700; border-radius: 999px; padding: 2px 7px; }
+.bal-chip.ok { background: var(--paid-bg); color: var(--paid-line); }
+.bal-chip.warn { background: var(--pend-bg); color: var(--pend-line); }
+.bal-bar { height: 5px; background: var(--soft); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+.bal-bar > div { height: 100%; border-radius: 3px; }
+.bal-bar > .ok { background: var(--paid-line); }
+.bal-bar > .warn { background: var(--pend-line); }
+.bal-saldo { background: var(--tile); border-radius: 12px; padding: 8px 10px; }
+.bal-saldo-row { display: flex; align-items: baseline; justify-content: space-between; font-size: 13px; }
+.bal-saldo-row b { font-size: 1.3rem; font-weight: 800; color: var(--paid-line); font-variant-numeric: tabular-nums; }
+.bal-saldo.neg .bal-saldo-row b { color: var(--danger); }
+.bal-saldo-s { font-size: 11px; color: var(--muted); white-space: nowrap; }

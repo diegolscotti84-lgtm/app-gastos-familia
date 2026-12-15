@@ -57,6 +57,7 @@
     debtLedger: [],
     transferOpen: false,
     infoCasa: false,
+    balInfo: {},
     debtForgiveness: [],
     transferPicks: [],
     ticketTargetId: null,
@@ -1301,7 +1302,8 @@
       if (pctA === 50) add('50', 'Casa 50 / 50', 1, amount, 50);
       else if (pctA === 100) add('pa', 'Personal ' + memberName(a), 4, amount, 100);
       else if (pctA === 0) add('pb', 'Personal ' + memberName(b), 5, amount, 0);
-      else add('r' + pctA, pctA + ' % ' + memberName(a) + ' / ' + (100 - pctA) + ' % ' + memberName(b), 2 + (pctA > 50 ? 0 : 0.5), amount, pctA);
+      // Corto para que quepa en una línea: el primer número es el % de la primera columna.
+      else add('r' + pctA, 'Reparto ' + pctA + ' / ' + (100 - pctA), 2 + (pctA > 50 ? 0 : 0.5), amount, pctA);
     }
     houseEntries(month).forEach(function (en) {
       var it = en.item;
@@ -1319,8 +1321,12 @@
       var pctA = x.split_pct === 50 ? 50 : (x.split_member === a ? x.split_pct : x.split_member === b ? 100 - x.split_pct : 50);
       addPct(x.amount_cents, pctA);
     });
-    var html = '<div class="card"><h2>Gasto de cada uno · ' + esc(monthLabel(month)) + '</h2>' +
-      '<p class="muted">Gastos fijos del mes (lo pagado o, si aún falta, lo previsto) y gastos extra de la cuenta común, repartidos según su reparto. Lo pagado con las tarjetas ING personales no cuenta.</p>';
+    var html = '<div class="card bal-card">' + balCardHead('Gasto de cada uno', month, 'share') +
+      (S.balInfo.share ? '<div class="bal-info">' +
+        '<p>Cuánto le toca pagar a cada uno este mes: los <b>gastos fijos</b> (lo pagado o, si aún falta, lo previsto) y los <b>gastos extra</b> de la cuenta común, repartidos según el reparto de cada gasto.</p>' +
+        '<p><b>50 / 50</b>: a medias. <b>Reparto 70 / 30</b>: ' + esc(memberName(a)) + ' paga el primer porcentaje y ' + esc(memberName(b)) + ' el segundo. ' +
+        '<b>Personal</b>: lo paga entero esa persona.</p>' +
+        '<p>El número pequeño al lado de cada reparto es cuántos gastos hay. Lo pagado con las tarjetas ING personales no cuenta aquí.</p></div>' : '');
     if (!order.length) return html + '<p class="empty">No hay gastos este mes.</p></div>';
     order.sort(function (x, y) { return groups[x].sort - groups[y].sort; });
     var ta = 0, tb = 0, tt = 0, tbd = 0;
@@ -1328,17 +1334,31 @@
       var g = groups[k];
       tt += g.total;
       if (k === 'tbd') tbd = g.total; else { ta += g.a; tb += g.b; }
-      return '<tr><td>' + esc(g.label) + ' <span class="muted">(' + g.n + ')</span></td>' +
+      return '<tr><td>' + esc(g.label) + ' <span class="bal-n">' + g.n + '</span></td>' +
         '<td class="num">' + (k === 'tbd' ? '—' : GF.formatCents(g.a)) + '</td>' +
         '<td class="num">' + (k === 'tbd' ? '—' : GF.formatCents(g.b)) + '</td>' +
         '<td class="num">' + GF.formatCents(g.total) + '</td></tr>';
     }).join('');
+    // Totales grandes de cada uno arriba y el detalle por reparto en la tabla.
+    var pctOf = function (v) { return tt ? Math.round(v * 100 / tt) : 0; };
+    html += '<div class="bal-kpis">' +
+      '<div class="bal-kpi"><div class="bal-kpi-l">' + esc(memberName(a)) + '</div><div class="bal-kpi-v">' + GF.formatCents(ta) + '</div>' +
+        '<div class="bal-kpi-s">' + pctOf(ta) + ' % del total</div></div>' +
+      '<div class="bal-kpi"><div class="bal-kpi-l">' + esc(memberName(b)) + '</div><div class="bal-kpi-v">' + GF.formatCents(tb) + '</div>' +
+        '<div class="bal-kpi-s">' + pctOf(tb) + ' % del total</div></div></div>';
     html += '<table class="table share-table"><thead><tr><th>Reparto</th><th class="num">' + esc(memberName(a)) + '</th><th class="num">' +
       esc(memberName(b)) + '</th><th class="num">Total</th></tr></thead><tbody>' + trs +
       '<tr class="share-tot"><td>Total</td><td class="num">' + GF.formatCents(ta) + '</td><td class="num">' + GF.formatCents(tb) +
       '</td><td class="num">' + GF.formatCents(tt) + '</td></tr></tbody></table>';
     if (tbd) html += '<p class="warn-txt">⚠ ' + GF.formatCents(tbd) + ' con reparto "a determinar" no se asignan a nadie. Ponles reparto para que cuenten.</p>';
     return html + '</div>';
+  }
+
+  // Cabecera de las tarjetas de Balance: título, mes en pequeño y la "i" que abre la explicación.
+  function balCardHead(title, month, key) {
+    return '<div class="bal-head"><h2>' + esc(title) + '</h2><span class="bal-month">' + esc(monthLabel(month)) + '</span>' +
+      '<button type="button" class="info-btn bal-info-btn' + (S.balInfo[key] ? ' on' : '') + '" data-action="toggle-bal-info" data-key="' + key +
+      '" aria-label="Qué significa" title="Qué significa">i</button></div>';
   }
 
   // Tarjetas personales del mes: cuánto ha puesto cada uno y quién debe a quién según el reparto de cada gasto.
@@ -1511,21 +1531,29 @@
       total[x.kind] += x.amount_cents;
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
-    var html = '<div class="card"><h2>Cuenta común · ' + esc(monthLabel(month)) + '</h2>' +
-      '<p class="muted">Periodo de gastos: del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) +
-      ' <button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></p>' +
+    var html = '<div class="card bal-card">' + balCardHead('Cuenta común', month, 'common') +
+      (S.balInfo.common ? '<div class="bal-info">' +
+        '<p><b>Periodo</b>: los días cuyos movimientos cuentan para este mes. Con "Cambiar" lo ajustas.</p>' +
+        '<p><b>Aportación</b>: lo que cada uno ha ingresado en la cuenta común frente a lo que le toca poner este mes (sale de "Lo que transfiero este mes", en Gastos Fijos).</p>' +
+        '<p><b>Saldo del mes</b>: ingresos menos salidas (gastos fijos y extra pagados desde la cuenta común). Si es positivo, sobra dinero en la cuenta; si es negativo, falta.</p></div>' : '') +
+      '<div class="bal-period"><span class="bal-period-l">Periodo</span><span class="bal-period-v">' + fmtDate(cycleStart(month)) + ' – ' + fmtDate(cycleEnd(month)) + '</span>' +
+      '<button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></div>' +
       (S.cycleEdit ? cycleFormHtml(month) : '');
     S.members.forEach(function (m) {
       // Lo que tiene que aportar cada uno sale de "Lo que transfiero este mes".
       var need = transferTotalFor(m.user_id, month);
       var have = ingresos[m.user_id] || 0;
       var miss = Math.max(0, need - have);
-      html += '<p>' + esc(m.display_name) + ': ingresado <b>' + GF.formatCents(have) + '</b> de ' +
-        GF.formatCents(need) + (miss > 0 ? ' · faltan <b>' + GF.formatCents(miss) + '</b>' : ' · completo') + '</p>';
+      var pct = need ? Math.min(100, Math.round(have * 100 / need)) : (have ? 100 : 0);
+      html += '<div class="bal-who"><div class="bal-who-row"><span class="bal-who-n">' + esc(m.display_name) + '</span>' +
+        '<span class="bal-who-v"><b>' + GF.formatCents(have) + '</b> <span class="muted">de ' + GF.formatCents(need) + '</span></span>' +
+        (miss > 0 ? '<span class="bal-chip warn">faltan ' + GF.formatCents(miss) + '</span>' : '<span class="bal-chip ok">✓ completo</span>') +
+        '</div><div class="bal-bar"><div class="' + (miss > 0 ? 'warn' : 'ok') + '" style="width:' + pct + '%"></div></div></div>';
     });
-    if (houseCommon) html += '<p class="muted">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa desde la cuenta común.</p>';
-    html += '<p>Saldo del mes: <b>' + GF.formatCents(total.ingreso - total.salida) + '</b> (ingresos ' +
-      GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + ')</p></div>';
+    var saldo = total.ingreso - total.salida;
+    html += '<div class="bal-saldo' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-saldo-row"><span>Saldo del mes</span><b>' + GF.formatCents(saldo) + '</b></div>' +
+      '<div class="bal-saldo-s">Ingresos ' + GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + '</div>' +
+      (houseCommon ? '<div class="bal-saldo-s">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa</div>' : '') + '</div></div>';
     // Recuadro aparte para la gestión de ingresos, para que no se mezcle con lo de arriba.
     var ins = S.movements.filter(function (x) { return x.kind === 'ingreso' && movementMonth(x) === month; });
     html += '<section class="card income-box"><h2>Ingresos · ' + esc(monthLabel(month)) + '</h2>' +
@@ -4548,6 +4576,22 @@
     return textMatches(q, it.name + ' ' + houseGroupLabel(it), cents);
   }
 
+  // Iconos de los botones de cada gasto fijo (mismo trazo que el lápiz de la lista de la compra).
+  var ICON_UNDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+  var ICON_TICKET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>';
+  var ICON_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+  var ICON_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+
+  // Un gasto fijo cuenta como pagado si tiene pago este mes; el súper (por tickets), si ya llegó a su presupuesto.
+  function houseEntryPaid(en, month, wf) {
+    var it = en.item;
+    if (it.tickets && !wf) {
+      var spent = ticketsOf(it.id, month).reduce(function (t, x) { return t + x.amount_cents; }, 0);
+      return spent >= it.amount_cents;
+    }
+    return !!(en.pay || housePaymentOf(it.id, month));
+  }
+
   function casaHtml() {
     var month = viewMonth();
     // Filtro que viene del aviso de Balance: solo gastos personales pagados con la cuenta común.
@@ -4571,7 +4615,7 @@
     if (wf) {
       html += '<div class="card warn-filter"><p class="warn-txt"><b>⚠ Solo gastos ' + (wf.who ? 'de ' + esc(wf.who) + ' ' : 'personales ') +
         'pagados con la cuenta común</b> (' + entries.length + (entries.length === 1 ? ' gasto' : ' gastos') + ' · ' + GF.formatCents(paid) + ')</p>' +
-        '<p class="muted">Para corregir uno: "Deshacer pago" y vuelve a marcarlo pagado poniendo quién lo pagó.</p>' +
+        '<p class="muted">Para corregir uno: pulsa ↩ (deshacer pago) y vuelve a marcarlo pagado poniendo quién lo pagó.</p>' +
         '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
       if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
     }
@@ -4584,6 +4628,8 @@
         (hq ? '<button type="button" class="btn mini" data-action="casa-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>' : '') +
       '<button type="button" class="btn mini search-toggle' + (hOpen ? ' primary' : '') + '" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button></div>';
     html += '<div id="casa-list">';
+    // Para el contador "X de Y gastos pagados" de cada grupo: cuenta todos los del mes, aunque haya búsqueda.
+    var allEntries = entries;
     if (hq) {
       entries = entries.filter(function (en) {
         var pay = en.pay || housePaymentOf(en.item.id, month);
@@ -4615,8 +4661,11 @@
       var na = notApplies.filter(function (it) { return inGroup(it, g); });
       // Los grupos personales solo salen si tienen algún gasto.
       if ((g[0] === 'personal' || wf || hq) && !list.length && !na.length) return;
+      var all = allEntries.filter(function (en) { return inGroup(en.item, g); });
+      var nPaid = all.filter(function (en) { return houseEntryPaid(en, month, wf); }).length;
+      var countTxt = all.length ? '<span class="grp-count">' + nPaid + ' de ' + all.length + (all.length === 1 ? ' gasto pagado' : ' gastos pagados') + '</span>' : '';
       // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
-      html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + (g[0] === 'casa'
+      html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + countTxt + (g[0] === 'casa'
         ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' +
           (lupaInCasa ? '<button type="button" class="btn mini search-toggle grp-search" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' : '')
         : '') + '</h3>';
@@ -4632,7 +4681,7 @@
           return;
         }
         var pay = en.pay || housePaymentOf(it.id, month);
-        html += '<div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
+        html += '<div class="item-row"><div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + (it.hidden ? ' ' + PRIVATE_TAG : '') + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
           (it.frequency === 'fraccionado' ? ' · fraccionado' : '') +
@@ -4643,22 +4692,26 @@
             esc(commonPaidPersonal(it, pay)) + (personalNoCommon(it, month) ? '. Desde enero los gastos personales no salen de la cuenta común' : '') +
             '</div>' : '') +
           '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
-        html += '<div class="item-actions">' +
+        // Deshacer pago, ticket y editar van como botones icono a la derecha del cuadro.
+        var editOpen = S.houseEditId === it.id;
+        html += '<div class="item-icons">' +
           (pay
-            ? '<button type="button" class="btn" data-action="undo-house" data-id="' + esc(pay.id) + '">Deshacer pago</button>' +
+            ? '<button type="button" class="icon-btn row-ic" data-action="undo-house" data-id="' + esc(pay.id) + '" aria-label="Deshacer pago" title="Deshacer pago">' + ICON_UNDO + '</button>' +
               (pay.receipt_path
-                ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '">Ticket</button>'
-                : ('receipt_path' in pay ? '<button type="button" class="btn" data-action="add-receipt" data-id="' + esc(pay.id) + '">+ Ticket</button>' : ''))
-            : '<button type="button" class="btn primary" data-action="pay-house" data-id="' + esc(it.id) + '">' +
-              (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button>') +
-          '<button type="button" class="btn" data-action="edit-house" data-id="' + esc(it.id) + '">' +
-            (S.houseEditId === it.id ? 'Cerrar' : 'Editar') + '</button>' +
-          (it.group_name === 'personal' && it.split_member === meId()
-            ? '<button type="button" class="btn eye-btn" data-action="toggle-house-hidden" data-id="' + esc(it.id) + '" title="' +
-              (it.hidden ? 'Oculto: solo lo ves tú. Pulsa para que lo vea ' + esc(partnerName()) : 'Lo ve ' + esc(partnerName()) + '. Pulsa para ocultarlo') + '">' +
-              (it.hidden ? '🙈 Oculto' : '👁 Visible') + '</button>'
+                ? '<button type="button" class="icon-btn row-ic has-ticket" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '" aria-label="Ver ticket" title="Ver ticket">' + ICON_TICKET + '</button>'
+                : ('receipt_path' in pay ? '<button type="button" class="icon-btn row-ic add-ticket" data-action="add-receipt" data-id="' + esc(pay.id) + '" aria-label="Añadir ticket" title="Añadir ticket">' + ICON_TICKET + '</button>' : ''))
             : '') +
-          '</div>';
+          '<button type="button" class="icon-btn row-ic' + (editOpen ? ' on' : '') + '" data-action="edit-house" data-id="' + esc(it.id) + '" aria-label="' +
+            (editOpen ? 'Cerrar' : 'Editar') + '" title="' + (editOpen ? 'Cerrar' : 'Editar') + '">' + (editOpen ? ICON_CLOSE : ICON_PENCIL) + '</button>' +
+          (it.group_name === 'personal' && it.split_member === meId()
+            ? '<button type="button" class="icon-btn row-ic eye-ic" data-action="toggle-house-hidden" data-id="' + esc(it.id) + '" aria-label="' +
+              (it.hidden ? 'Oculto' : 'Visible') + '" title="' +
+              (it.hidden ? 'Oculto: solo lo ves tú. Pulsa para que lo vea ' + esc(partnerName()) : 'Lo ve ' + esc(partnerName()) + '. Pulsa para ocultarlo') + '">' +
+              (it.hidden ? '🙈' : '👁') + '</button>'
+            : '') +
+          '</div></div>';
+        if (!pay) html += '<div class="item-actions"><button type="button" class="btn primary" data-action="pay-house" data-id="' + esc(it.id) + '">' +
+          (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button></div>';
         html += inlineEdit(it.id);
         if (!pay && S.housePayItem === it.id) {
           html += '<form id="house-pay-form" class="card form compact">' +
@@ -6450,7 +6503,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '132';
+  var APP_VERSION = '133';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6784,6 +6837,11 @@
       case 'toggle-info-week':
         S.infoWeek = !S.infoWeek;
         renderAgenda();
+        break;
+      case 'toggle-bal-info':
+        var bk = el.getAttribute('data-key');
+        S.balInfo[bk] = !S.balInfo[bk];
+        renderBalance();
         break;
       case 'toggle-info-casa':
         S.infoCasa = !S.infoCasa;
