@@ -3846,7 +3846,12 @@
     return it.group_name === 'ninos' ? 'ninos' : 'casa';
   }
   // Nombre que se ve: Casa, Niños o "Personal <nombre actual>".
+  // Gasto Personal cuya persona no es miembro del hogar (p. ej. un usuario antiguo).
+  function houseOrphan(it) {
+    return it.group_name === 'personal' && !S.members.some(function (m) { return m.user_id === it.split_member; });
+  }
   function houseGroupLabel(it) {
+    if (houseOrphan(it)) return 'Personal sin persona del hogar';
     if (it.group_name === 'personal') return 'Personal ' + memberName(it.split_member);
     return it.group_name === 'ninos' ? 'Niños' : 'Casa';
   }
@@ -4573,8 +4578,10 @@
     var groups = [['casa', 'Casa', null], ['ninos', 'Niños', null]];
     S.members.slice().sort(function (x, y) { return (x.user_id === meId() ? 0 : 1) - (y.user_id === meId() ? 0 : 1); })
       .forEach(function (m) { groups.push(['personal', 'Personal ' + m.display_name, m.user_id]); });
+    // Personal de alguien que ya no está en el hogar (o sin persona): antes no salía en la lista, solo en la tabla.
+    groups.push(['personal', 'Personal sin persona del hogar', 'orphan']);
     var inGroup = function (it, g) {
-      if (it.group_name === 'personal') return g[0] === 'personal' && it.split_member === g[2];
+      if (it.group_name === 'personal') return g[0] === 'personal' && (g[2] === 'orphan' ? houseOrphan(it) : it.split_member === g[2]);
       return houseGroupKey(it) === g[0];
     };
     groups.forEach(function (g) {
@@ -4591,6 +4598,7 @@
         html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
       }
       if (!list.length && !na.length) html += '<p class="empty">Nada este mes.</p>';
+      if (g[2] === 'orphan') html += '<p class="muted warn-txt">Estos gastos son "Personal" de una persona que no está en el hogar. Pulsa Editar y elige su grupo.</p>';
       list.forEach(function (en) {
         var it = en.item;
         if (it.tickets && !wf) {
