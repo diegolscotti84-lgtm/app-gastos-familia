@@ -1007,3 +1007,5 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .extra-totals .acc-totals { margin: 2px 0 0; }
 /* Por fecha · Por categoría · lupa en la misma línea */
 .extra-view-row .search-toggle { flex: 0 0 auto; padding: 2px 12px; }
+/* Supermercado (Gastos Fijos): presupuesto superado */
+.item-sub.over-budget, .item-sub .over-budget { color: var(--danger); }
