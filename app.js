@@ -5652,10 +5652,9 @@
           '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
       }
       return '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + '">' +
+        shopCheck(x, 'toggle-shop') +
         '<div class="shop-name" data-shop-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
         (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') + '</div>' +
-        '<button type="button" class="btn shop-toggle" data-action="toggle-shop" data-id="' + esc(x.id) + '">' +
-        (x.done ? 'Comprar 🛒' : '✓ Comprado') + '</button>' +
         '<button type="button" class="icon-btn" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
         '<button type="button" class="icon-btn" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
         '</div>';
@@ -5704,13 +5703,10 @@
         return;
       }
       var who = forName(x);
-      html += '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + '">' +
+      html += '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + (S.shopBuyId === x.id ? ' is-buying' : '') + '">' +
+        shopCheck(x, x.done ? 'undo-extra' : 'buy-extra') +
         '<div class="shop-name" data-shop-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
         '<div class="item-sub">Para ' + esc(who) + (x.done ? ' · comprado el ' + fmtDate(x.done_on) : '') + '</div></div>' +
-        (x.done
-          ? '<button type="button" class="btn shop-toggle" data-action="undo-extra" data-id="' + esc(x.id) + '">Comprar 🛒</button>'
-          : '<button type="button" class="btn shop-toggle" data-action="buy-extra" data-id="' + esc(x.id) + '">' +
-            (S.shopBuyId === x.id ? 'Cerrar' : '✓ Comprado') + '</button>') +
         '<button type="button" class="icon-btn" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
         '<button type="button" class="icon-btn" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
         '</div>';
@@ -5742,6 +5738,12 @@
       fold('extra', 'EXTRAS', extrasPend ? extrasPend + (extrasPend === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente', extrasHtml) +
       todoBlockHtml();
     $('listas-content').innerHTML = html;
+  }
+
+  // Casilla de color delante de cada producto (supermercado y extras): marcar = comprado.
+  function shopCheck(x, action) {
+    return '<button type="button" class="shop-check" data-action="' + action + '" data-id="' + esc(x.id) + '" role="checkbox" aria-checked="' + (x.done ? 'true' : 'false') + '" ' +
+      'aria-label="' + (x.done ? 'Volver a pendiente' : 'Marcar como comprado') + '" title="' + (x.done ? 'Volver a pendiente' : 'Comprado') + '">' + (x.done ? '✓' : '') + '</button>';
   }
 
   function addShopItem(kind) {
@@ -6362,7 +6364,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '129';
+  var APP_VERSION = '130';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

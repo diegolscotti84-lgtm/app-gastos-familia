@@ -985,3 +985,8 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .wel-kpis .wel-card { padding: 8px 6px; text-align: center; }
 .wel-kpis .wel-label { font-size: 10.5px; letter-spacing: .02em; }
 .wel-kpis .wel-big { font-size: 22px; margin: 2px 0 0; }
+
+/* Versión 130: casilla de color delante de cada producto en lugar del botón Comprado */
+.shop-check { flex: 0 0 auto; width: 30px; height: 30px; min-height: 0; padding: 0; border: 2px solid var(--pend-line); border-radius: 8px; background: var(--pend-bg); color: #fff; font-size: 17px; font-weight: 700; line-height: 1; cursor: pointer; }
+.shop-row.is-done .shop-check { background: var(--paid-line); border-color: var(--paid-line); }
+.shop-row.is-buying .shop-check { border-color: var(--accent); box-shadow: 0 0 0 2px var(--soft); }
