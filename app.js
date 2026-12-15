@@ -57,6 +57,8 @@
     debtLedger: [],
     transferOpen: false,
     infoCasa: false,
+    houseOpen: {},
+    movOpen: {},
     balInfo: {},
     debtForgiveness: [],
     transferPicks: [],
@@ -1469,21 +1471,34 @@
 
   // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
   function movementRowHtml(x) {
-    var sub = x.kind === 'ingreso'
-      ? 'Ingreso de ' + esc(memberName(x.member_id)) +
-        (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '')
-      : (forWhoText(x) ? '<b>' + esc(forWhoText(x)) + '</b> · ' : '') + accountTagHtml(x.member_id) + (isPrivateMovement(x) ? ' ' + PRIVATE_TAG : '') + ' · ' + esc(x.category) + ' · ' +
-        movSplitText(x);
-    var h = '<div class="item' + (x.kind === 'salida' && x.validated ? ' validated' : '') + '">' +
-      (x.kind === 'salida' ? validatedBoxHtml(x) : '') +
-      '<div class="item-main" data-action="edit-movement" data-id="' + esc(x.id) + '">' +
-      '<div class="item-title">' + esc(x.description) + '</div>' +
-      '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' + sub + '</div>' +
-      '</div><div class="item-amount">' + (x.kind === 'salida' ? '−' : '+') + GF.formatCents(x.amount_cents) + '</div>' +
-      '<button type="button" class="btn" data-action="edit-movement" data-id="' + esc(x.id) + '" aria-label="Editar">✎</button>' +
-      (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
-      trashBtnHtml('delete-movement', x.id) +
-      '</div>';
+    var out = x.kind === 'salida';
+    var open = !!S.movOpen[x.id];
+    var det = '';
+    if (open) {
+      det = out
+        ? '<div class="gx-line">' + (forWhoText(x) ? 'Para <b>' + esc(forWhoText(x)) + '</b> · ' : '') + accountTagHtml(x.member_id) +
+            (isPrivateMovement(x) ? ' ' + PRIVATE_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>' +
+          '<div class="gx-line">' + movSplitText(x) + '</div>'
+        : '<div class="gx-line">Ingreso de <b>' + esc(memberName(x.member_id)) + '</b>' +
+          (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>';
+      det += '<div class="gx-acts">' +
+        (x.receipt_path
+          ? '<button type="button" class="gx-pill" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">' + ICON_TICKET + 'Ver ticket</button>'
+          : out && 'receipt_path' in x ? '<button type="button" class="gx-pill" data-action="add-mov-receipt" data-id="' + esc(x.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
+        '<button type="button" class="gx-pill danger" data-action="delete-movement" data-id="' + esc(x.id) + '">' + TRASH_SVG + 'Borrar</button></div>';
+    }
+    var h = gxRowHtml({
+      cls: out ? (x.validated ? 'validated' : '') : 'income',
+      check: out ? validatedBoxHtml(x) : '',
+      toggle: 'toggle-mov-open', id: x.id, open: open,
+      title: esc(x.description || (out ? 'Gasto' : 'Ingreso')),
+      tag: out ? shortSplit(x) : '',
+      date: fmtDate(x.movement_date),
+      amount: (out ? '−' : '+') + GF.formatCents(x.amount_cents),
+      edit: '<button type="button" class="gx-pen' + (S.movementEditId === x.id ? ' on' : '') + '" data-action="edit-movement" data-id="' + esc(x.id) +
+        '" aria-label="Editar" title="Editar">' + (S.movementEditId === x.id ? ICON_CLOSE : ICON_PENCIL) + '</button>',
+      detail: det
+    });
     if (S.movementEditId === x.id) h += movementFormHtml(x.kind, x);
     return h;
   }
@@ -4582,6 +4597,51 @@
   var ICON_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
   var ICON_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
+  var ICON_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  // Fila compacta común a Gastos Fijos y Gastos Extra: casilla, concepto, reparto y fecha en pequeño,
+  // importe y lápiz. Al tocar la fila se despliega el detalle (cuenta, ticket, borrar...).
+  function gxRowHtml(o) {
+    return '<div class="gx-row ' + (o.cls || '') + (o.open ? ' open' : '') + '">' +
+      '<div class="gx-top">' + (o.check || '') +
+      '<div class="gx-main" data-action="' + o.toggle + '" data-id="' + esc(o.id) + '" role="button" aria-expanded="' + (o.open ? 'true' : 'false') + '">' +
+      '<div class="gx-title">' + o.title + '</div>' +
+      '<div class="gx-meta">' + (o.tag ? '<span class="gx-tag">' + esc(o.tag) + '</span>' : '') +
+      '<span class="gx-date' + (o.dateEst ? ' est' : '') + '">' + (o.dateEst ? 'previsto ' : '') + o.date + '</span></div></div>' +
+      '<div class="gx-amount" data-action="' + o.toggle + '" data-id="' + esc(o.id) + '">' + o.amount + '</div>' + (o.edit || '') + '</div>' +
+      (o.warn ? '<div class="gx-warn">' + o.warn + '</div>' : '') +
+      (o.open && o.detail ? '<div class="gx-detail">' + o.detail + '</div>' : '') +
+      '</div>';
+  }
+
+  // Reparto corto para la etiqueta: "70 / 30" es lo mío / lo de la pareja.
+  function shortSplit(x) {
+    if (x.split_tbd) return 'a determinar';
+    if (x.split_pct === 50 || x.split_pct == null) return '50 / 50';
+    var mine = x.split_member === meId() ? x.split_pct : 100 - x.split_pct;
+    if (mine === 100 || mine === 0) return '100 % ' + memberName(mine === 100 ? meId() : (partnerRow() || {}).user_id);
+    return mine + ' / ' + (100 - mine);
+  }
+
+  // Fecha prevista de pago de un gasto fijo en el mes que se ve (según "cuándo se paga").
+  function houseDueDate(it, month) {
+    var w = it.pay_when;
+    if (!w) return null;
+    var y = +month.slice(0, 4), m = +month.slice(5, 7);
+    var last = new Date(y, m, 0).getDate();
+    var d = w === 'inicio' ? 1 : w === 'mitad' ? 15 : w === 'final' ? last : Math.min(parseInt(w, 10) || 1, last);
+    return month + '-' + (d < 10 ? '0' : '') + d;
+  }
+
+  // Próximo pago previsto: el mismo día del mes siguiente al pago (dos meses si es bimestral).
+  function houseNextDate(it, pay) {
+    if (!pay || !pay.paid_on || it.frequency === 'fraccionado') return null;
+    var y = +pay.paid_on.slice(0, 4), m = +pay.paid_on.slice(5, 7) + (it.frequency === 'bimestral' ? 2 : 1), d = +pay.paid_on.slice(8, 10);
+    while (m > 12) { m -= 12; y++; }
+    d = Math.min(d, new Date(y, m, 0).getDate());
+    return y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d;
+  }
+
   // Un gasto fijo cuenta como pagado si tiene pago este mes; el súper (por tickets), si ya llegó a su presupuesto.
   function houseEntryPaid(en, month, wf) {
     var it = en.item;
@@ -4681,37 +4741,44 @@
           return;
         }
         var pay = en.pay || housePaymentOf(it.id, month);
-        html += '<div class="item-row"><div class="item house-' + (pay ? 'paid' : 'pending') + '"><div class="item-main">' +
-          '<div class="item-title">' + esc(it.name) + (it.hidden ? ' ' + PRIVATE_TAG : '') + '</div>' +
-          '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
-          (it.frequency === 'fraccionado' ? ' · fraccionado' : '') +
-          (it.pay_when ? ' · ' + esc(payWhenLabel(it).toLowerCase()) : '') + '</div>' +
-          (pay ? '<div class="item-sub">Pagado el ' + fmtDate(pay.paid_on) + ' por ' + esc(payerName(pay.paid_by)) +
-            (pay.payment_method ? ' con ' + esc(pay.payment_method) : '') + '</div>' : '') +
-          (commonPaidPersonal(it, pay) ? '<div class="item-sub warn-txt">⚠ Pagado con la cuenta común, pero es un gasto de ' +
-            esc(commonPaidPersonal(it, pay)) + (personalNoCommon(it, month) ? '. Desde enero los gastos personales no salen de la cuenta común' : '') +
-            '</div>' : '') +
-          '</div><div class="item-amount">' + GF.formatCents(pay ? pay.amount_cents : en.amount) + '</div></div>';
-        // Deshacer pago, ticket y editar van como botones icono a la derecha del cuadro.
-        var editOpen = S.houseEditId === it.id;
-        html += '<div class="item-icons">' +
-          (pay
-            ? '<button type="button" class="icon-btn row-ic" data-action="undo-house" data-id="' + esc(pay.id) + '" aria-label="Deshacer pago" title="Deshacer pago">' + ICON_UNDO + '</button>' +
-              (pay.receipt_path
-                ? '<button type="button" class="icon-btn row-ic has-ticket" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '" aria-label="Ver ticket" title="Ver ticket">' + ICON_TICKET + '</button>'
-                : ('receipt_path' in pay ? '<button type="button" class="icon-btn row-ic add-ticket" data-action="add-receipt" data-id="' + esc(pay.id) + '" aria-label="Añadir ticket" title="Añadir ticket">' + ICON_TICKET + '</button>' : ''))
-            : '') +
-          '<button type="button" class="icon-btn row-ic' + (editOpen ? ' on' : '') + '" data-action="edit-house" data-id="' + esc(it.id) + '" aria-label="' +
-            (editOpen ? 'Cerrar' : 'Editar') + '" title="' + (editOpen ? 'Cerrar' : 'Editar') + '">' + (editOpen ? ICON_CLOSE : ICON_PENCIL) + '</button>' +
-          (it.group_name === 'personal' && it.split_member === meId()
-            ? '<button type="button" class="icon-btn row-ic eye-ic" data-action="toggle-house-hidden" data-id="' + esc(it.id) + '" aria-label="' +
-              (it.hidden ? 'Oculto' : 'Visible') + '" title="' +
-              (it.hidden ? 'Oculto: solo lo ves tú. Pulsa para que lo vea ' + esc(partnerName()) : 'Lo ve ' + esc(partnerName()) + '. Pulsa para ocultarlo') + '">' +
-              (it.hidden ? '🙈' : '👁') + '</button>'
-            : '') +
-          '</div></div>';
-        if (!pay) html += '<div class="item-actions"><button type="button" class="btn primary" data-action="pay-house" data-id="' + esc(it.id) + '">' +
-          (S.housePayItem === it.id ? 'Cerrar' : 'Marcar pagado') + '</button></div>';
+        var warn = commonPaidPersonal(it, pay);
+        var open = !!S.houseOpen[it.id];
+        // Fila compacta (casilla, concepto, reparto, fecha, importe y lápiz); al tocarla se despliega el detalle.
+        var det = '';
+        if (open) {
+          det = '<div class="gx-line">' + (pay
+              ? accountTagHtml(pay.paid_by || null) + (pay.payment_method ? ' · ' + esc(pay.payment_method) : '')
+              : 'Sin pagar · pago previsto el <b>' + (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha') + '</b>') +
+            (it.frequency === 'bimestral' ? ' · bimestral' : it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
+            '<div class="gx-line">' + esc(splitLabel(it)) + '</div>' +
+            (pay && houseNextDate(it, pay) ? '<div class="gx-line">Próximo pago previsto: <b>' + fmtDate(houseNextDate(it, pay)) + '</b></div>' : '') +
+            '<div class="gx-acts">' +
+            (it.group_name === 'personal' && it.split_member === meId()
+              ? '<button type="button" class="gx-pill" data-action="toggle-house-hidden" data-id="' + esc(it.id) + '" title="' +
+                (it.hidden ? 'Oculto: solo lo ves tú. Pulsa para que lo vea ' + esc(partnerName()) : 'Lo ve ' + esc(partnerName()) + '. Pulsa para ocultarlo') + '">' +
+                (it.hidden ? '🙈 Oculto' : '👁 Visible') + '</button>' : '') +
+            (pay && pay.receipt_path
+              ? '<button type="button" class="gx-pill" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '">' + ICON_TICKET + 'Ver ticket</button>'
+              : pay && 'receipt_path' in pay ? '<button type="button" class="gx-pill" data-action="add-receipt" data-id="' + esc(pay.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
+            '<button type="button" class="gx-pill danger" data-action="delete-house" data-id="' + esc(it.id) + '">' + TRASH_SVG + 'Borrar</button>' +
+            '</div>';
+        }
+        html += gxRowHtml({
+          cls: 'house-' + (pay ? 'paid' : 'pending'),
+          check: '<button type="button" class="gx-check' + (pay ? ' on' : '') + '" data-action="' + (pay ? 'undo-house-ask' : 'pay-house') + '" data-id="' +
+            esc(pay ? pay.id : it.id) + '" role="checkbox" aria-checked="' + (pay ? 'true' : 'false') + '" aria-label="' + (pay ? 'Pagado' : 'Marcar pagado') + '">' + ICON_CHECK + '</button>',
+          toggle: 'toggle-house-open', id: it.id, open: open,
+          title: esc(it.name) + (it.hidden ? ' ' + PRIVATE_TAG : ''),
+          tag: shortSplit(it),
+          date: pay ? fmtDate(pay.paid_on) : (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha'),
+          dateEst: !pay,
+          warn: warn ? '⚠ Pagado con la cuenta común, pero es un gasto de ' + esc(warn) +
+            (personalNoCommon(it, month) ? '. Desde enero los gastos personales no salen de la cuenta común' : '') : '',
+          amount: GF.formatCents(pay ? pay.amount_cents : en.amount),
+          edit: '<button type="button" class="gx-pen' + (S.houseEditId === it.id ? ' on' : '') + '" data-action="edit-house" data-id="' + esc(it.id) +
+            '" aria-label="Editar" title="Editar">' + (S.houseEditId === it.id ? ICON_CLOSE : ICON_PENCIL) + '</button>',
+          detail: det
+        });
         html += inlineEdit(it.id);
         if (!pay && S.housePayItem === it.id) {
           html += '<form id="house-pay-form" class="card form compact">' +
@@ -6503,7 +6570,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '133';
+  var APP_VERSION = '134';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6761,6 +6828,17 @@
         renderCasa();
         break;
       case 'undo-house': undoHousePayment(id); break;
+      case 'undo-house-ask':
+        if (window.confirm('¿Deshacer el pago de este mes?')) undoHousePayment(id);
+        break;
+      case 'toggle-house-open':
+        S.houseOpen[id] = !S.houseOpen[id];
+        renderCasa();
+        break;
+      case 'toggle-mov-open':
+        S.movOpen[id] = !S.movOpen[id];
+        renderTab();
+        break;
       case 'month-prev':
         S.viewMonth = shiftMonth(viewMonth(), -1);
         renderTab();
@@ -7122,7 +7200,13 @@
       case 'refresh-app': refreshApp(); break;
       case 'reload-data': reloadData(); break;
       case 'check-gemini': checkGemini(); break;
+      case 'add-mov-receipt':
+        S.receiptMovId = id;
+        S.receiptPayId = null;
+        $('receipt-file').click();
+        break;
       case 'add-receipt':
+        S.receiptMovId = null;
         S.receiptPayId = id;
         $('receipt-file').click();
         break;
@@ -7234,6 +7318,23 @@
     if (ev.target.id === 'receipt-file') {
       var rf = ev.target.files && ev.target.files[0];
       ev.target.value = '';
+      if (rf && S.receiptMovId) {
+        // Ticket de un gasto extra ya guardado: misma carpeta y nombre que al crearlo con foto.
+        var mid = S.receiptMovId;
+        var mext = ((rf.name && rf.name.split('.').pop()) || 'jpg').toLowerCase();
+        var mpath = S.householdId + '/' + mid + '.' + mext;
+        toast('Subiendo ticket…');
+        sb.storage.from('tickets').upload(mpath, rf, { upsert: true, contentType: rf.type || 'image/jpeg' }).then(function (up) {
+          if (up.error) throw up.error;
+          return sb.from('account_movements').update({ receipt_path: mpath }).eq('id', mid);
+        }).then(function (r) {
+          if (r && r.error) throw r.error;
+          S.receiptMovId = null;
+          toast('Ticket guardado');
+          return loadAll();
+        }).then(function () { renderAll(); }).catch(function (e) { toast(errMsg(e), true); });
+        return;
+      }
       if (rf && S.receiptPayId) {
         toast('Subiendo ticket…');
         uploadPayReceipt(S.receiptPayId, rf).then(function () {
