@@ -2947,7 +2947,7 @@
       : fmtDate(e.start_date) + (e.end_date !== e.start_date ? ' a ' + fmtDate(e.end_date) : '');
     return '<div class="item"><div class="item-main"><div class="item-title">' + esc(eventLabel(e)) + '</div>' +
       '<div class="item-sub">' + esc(EVENT_KINDS[e.kind] || 'Evento') + ' · ' + when + '</div></div>' +
-      (isKids() ? '' : '<button type="button" class="btn danger" data-action="agenda-delete-event" data-id="' + esc(e.id) + '">Borrar</button>') + '</div>';
+      (isKids() ? '' : trashBtnHtml('agenda-delete-event', e.id)) + '</div>';
   }
 
   // Vista mensual: eventos, citas, festivos y cumpleaños de la app (sin horarios),
@@ -3659,7 +3659,7 @@
           html += '<div class="item"><div class="item-main"><div class="item-title">' + esc(eventLabel(e)) + '</div>' +
             '<div class="item-sub">' + EVENT_KINDS[e.kind] + ' · ' + fmtDate(e.start_date) +
             (e.end_date !== e.start_date ? ' a ' + fmtDate(e.end_date) : '') + '</div></div>' +
-            '<button type="button" class="btn danger" data-action="agenda-delete-event" data-id="' + esc(e.id) + '">Borrar</button></div>';
+            trashBtnHtml('agenda-delete-event', e.id) + '</div>';
         });
       }
     }
@@ -6544,7 +6544,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '134';
+  var APP_VERSION = '135';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
