@@ -43,6 +43,7 @@
     shopBuyId: null,
     shopEditId: null,
     shopOpen: { compra: false, extra: false },
+    shopFinishOpen: false,
     houseSchedule: [],
     houseEditId: null,
     houseDraft: null, // datos de un gasto extra copiado a Gastos fijos ("Copiar a Gastos fijos")
@@ -5685,6 +5686,21 @@
 
     // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes), sin desplegable.
     if (isKids()) { $('listas-content').innerHTML = html + todoBlockHtml(); return; }
+    // Finalizar compra: el total del ticket va a Gastos Fijos > Supermercado, como una línea más.
+    html += '<button type="button" class="btn primary block shop-finish" data-action="shop-finish">' +
+      (S.shopFinishOpen ? 'Cerrar' : '🛒 Finalizar compra') + '</button>';
+    if (S.shopFinishOpen) {
+      html += '<form id="shop-finish-form" class="card form compact">' +
+        '<label>Supermercado<input name="fstore" maxlength="80" required list="shop-stores" placeholder="Ej: Mercadona" autocomplete="off"></label>' +
+        '<datalist id="shop-stores">' + ['Mercadona', 'Lidl', 'Aldi', 'Carrefour', 'Dia', 'Ahorramás', 'Alcampo', 'Eroski', 'Consum', 'Hipercor']
+          .map(function (n) { return '<option value="' + n + '">'; }).join('') + '</datalist>' +
+        '<label>Total gastado (€)<input name="famount" inputmode="decimal" required placeholder="0,00"></label>' +
+        '<label>Fecha<input name="fdate" type="date" required value="' + todayIso() + '"></label>' +
+        '<label>Quién pagó<select name="fpaidby">' + payerOptions(null) + '</select></label>' +
+        '<label>Cómo pagaste<select name="fmethod">' + methodOptions(null) + '</select></label>' +
+        '<button type="submit" class="btn primary block">Guardar en Gastos Fijos</button>' +
+        '</form>';
+    }
     var compraHtml = html;
 
     // Extras: mismas líneas que el supermercado (botón comprar, lápiz y papelera).
@@ -5738,6 +5754,39 @@
       fold('extra', 'EXTRAS', extrasPend ? extrasPend + (extrasPend === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente', extrasHtml) +
       todoBlockHtml();
     $('listas-content').innerHTML = html;
+  }
+
+  // Guarda el total de la compra como una línea del gasto Supermercado de Casa (Gastos Fijos), igual que un ticket.
+  function saveShopFinish(form) {
+    var store = form.elements.fstore.value.trim();
+    if (!store) { toast('Escribe el supermercado', true); return; }
+    var cents = GF.parseEuros(form.elements.famount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.fdate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var item = null;
+    S.houseItems.forEach(function (x) { if (x.tickets) item = x; });
+    if (!item) { toast('No encuentro el gasto Supermercado en Gastos Fijos', true); return; }
+    setBusy(form, true);
+    sb.from('account_movements').insert({
+      household_id: S.householdId,
+      kind: 'salida',
+      amount_cents: cents,
+      movement_date: date,
+      member_id: form.elements.fpaidby.value || null,
+      description: store,
+      category: 'Alimentación',
+      split_pct: item.split_pct,
+      split_member: item.split_member,
+      payment_method: form.elements.fmethod.value || null,
+      house_item_id: item.id,
+      created_by: meId()
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      S.shopFinishOpen = false;
+      toast('Compra añadida a Gastos Fijos > ' + item.name);
+      return refreshListas();
+    }).catch(function (e) { failForm(form, e); });
   }
 
   // Casilla de color delante de cada producto (supermercado y extras): marcar = comprado.
@@ -6364,7 +6413,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '130';
+  var APP_VERSION = '131';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6846,6 +6895,10 @@
         var cc = $('casa-search'); if (cc) cc.focus();
         break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
+      case 'shop-finish':
+        S.shopFinishOpen = !S.shopFinishOpen;
+        renderListas();
+        break;
       case 'shop-fold':
         S.shopOpen[el.getAttribute('data-kind')] = !S.shopOpen[el.getAttribute('data-kind')];
         renderListas();
@@ -7006,6 +7059,7 @@
       case 'house-pay-form': saveHousePayment(f); break;
       case 'house-item-form': saveHouseItem(f); break;
       case 'ticket-form': saveTicket(f); break;
+      case 'shop-finish-form': saveShopFinish(f); break;
       case 'ticket-edit-form': saveTicketEdit(f); break;
       case 'ticket-confirm-form': saveTicketRead(f); break;
       case 'gemini-form': saveGeminiKey(f); break;

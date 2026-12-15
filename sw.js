@@ -1,6 +1,6 @@
 /* Service worker básico: cachea los archivos estáticos de la app.
  * Al desplegar cambios, sube CACHE (p. ej. 'gastos-familia-v2') para forzar la actualización. */
-var CACHE = 'gastos-familia-v130';
+var CACHE = 'gastos-familia-v131';
 var CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 var ASSETS = [
   './',

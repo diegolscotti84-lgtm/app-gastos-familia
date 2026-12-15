@@ -990,3 +990,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .shop-check { flex: 0 0 auto; width: 30px; height: 30px; min-height: 0; padding: 0; border: 2px solid var(--todo); border-radius: 8px; background: var(--card); color: #fff; font-size: 17px; font-weight: 700; line-height: 1; cursor: pointer; }
 .shop-row.is-done .shop-check { background: var(--paid-line); border-color: var(--paid-line); }
 .shop-row.is-buying .shop-check { border-color: var(--accent); box-shadow: 0 0 0 2px var(--soft); }
+
+/* Versión 131: botón Finalizar compra debajo de la lista del supermercado */
+.shop-finish { margin-top: 12px; }
