@@ -969,3 +969,10 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .cb-detail { grid-column: 2 / 4; color: var(--muted); font-size: 11px; margin-top: -2px; }
 .cb-total { border-top: 1px solid var(--line); border-radius: 0; cursor: default; font-weight: 700; margin-top: 4px; padding-top: 6px; }
 .chart-note { font-size: 12px; text-align: center; margin-top: 12px; }
+
+/* Versión 127: lista de la compra con dos desplegables, Supermercado y Extras */
+.shop-fold { margin: 0 0 10px; border: 2px solid var(--accent); border-radius: 14px; overflow: hidden; }
+.shop-fold-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border: 0; background: var(--accent); color: #fff; font-size: 1rem; font-weight: 700; letter-spacing: .03em; cursor: pointer; text-align: left; }
+.shop-fold-r { font-size: 13px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.shop-fold-arrow { margin-left: 4px; }
+.shop-fold-body { padding: 10px 10px 12px; }

@@ -42,6 +42,7 @@
     shoppingItems: [],
     shopBuyId: null,
     shopEditId: null,
+    shopOpen: { compra: false, extra: false },
     houseSchedule: [],
     houseEditId: null,
     houseDraft: null, // datos de un gasto extra copiado a Gastos fijos ("Copiar a Gastos fijos")
@@ -5633,6 +5634,8 @@
     var compra = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; })
       .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
     var extras = S.shoppingItems.filter(function (x) { return x.kind === 'extra'; });
+    var compraPend = compra.filter(function (x) { return !x.done; }).length;
+    var extrasPend = extras.filter(function (x) { return !x.done; }).length;
 
     html += '<div class="card shop-add"><div class="shop-add-row">' +
       '<input id="shop-compra-name" maxlength="80" placeholder="Añadir producto (ej: leche)" aria-label="Producto">' +
@@ -5652,6 +5655,8 @@
     if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
     if (onlyPend && !compra.length && doneN) html += '<p class="empty">Todo comprado. Quita "Solo pendientes" para ver lo comprado.</p>';
 
+    var trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+    var pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
     var byPend = function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); };
     var byName = function (x, y) { return String(x.name).localeCompare(String(y.name), 'es'); };
     var rowHtml = function (x) {
@@ -5662,8 +5667,6 @@
           '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
           '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
       }
-      var trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
-      var pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
       return '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + '">' +
         '<div class="shop-name" data-shop-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
         (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') + '</div>' +
@@ -5697,24 +5700,35 @@
       }
     });
 
-    // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes).
+    // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes), sin desplegable.
     if (isKids()) { $('listas-content').innerHTML = html; return; }
-    html += '<div class="card form"><h2>Extras</h2>' +
+    var compraHtml = html;
+
+    // Extras: mismas líneas que el supermercado (botón comprar, lápiz y papelera).
+    html = '<div class="card form">' +
       '<label>Qué hace falta<input id="shop-extra-name" maxlength="80" placeholder="Ej: abrigo, zapatillas"></label>' +
       '<label>Para quién<select id="shop-extra-for">' + forOptions('casa') + '</select></label>' +
       '<button type="button" class="btn primary block" data-action="add-shop" data-kind="extra">Añadir extra</button></div>';
     if (!extras.length) html += '<p class="empty">No hay extras pendientes.</p>';
     extras.forEach(function (x) {
+      if (S.shopEditId === x.id) {
+        html += '<form id="shop-edit-form" class="card form compact" data-id="' + esc(x.id) + '">' +
+          '<label>Nombre<input name="sname" maxlength="80" required value="' + esc(x.name) + '"></label>' +
+          '<label>Para quién<select name="sfor">' + forOptions(x.for_who || 'casa') + '</select></label>' +
+          '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
+          '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
+        return;
+      }
       var who = forName(x);
-      html += '<div class="item list-row' + (x.done ? ' house-paid' : ' house-pending') + '"><div class="item-main">' +
-        '<div class="item-title">' + esc(x.name) + '</div>' +
-        '<div class="item-sub">Para ' + esc(who) + (x.done ? ' · comprado el ' + fmtDate(x.done_on) : '') + '</div>' +
-        '</div>' +
+      html += '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + '">' +
+        '<div class="shop-name" data-shop-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
+        '<div class="item-sub">Para ' + esc(who) + (x.done ? ' · comprado el ' + fmtDate(x.done_on) : '') + '</div></div>' +
         (x.done
-          ? '<button type="button" class="btn" data-action="undo-extra" data-id="' + esc(x.id) + '">Deshacer</button>'
-          : '<button type="button" class="btn primary" data-action="buy-extra" data-id="' + esc(x.id) + '">' +
-            (S.shopBuyId === x.id ? 'Cerrar' : 'Comprado') + '</button>') +
-        '<button type="button" class="btn danger" data-action="delete-shop" data-id="' + esc(x.id) + '">Borrar</button>' +
+          ? '<button type="button" class="btn shop-toggle" data-action="undo-extra" data-id="' + esc(x.id) + '">Comprar 🛒</button>'
+          : '<button type="button" class="btn shop-toggle" data-action="buy-extra" data-id="' + esc(x.id) + '">' +
+            (S.shopBuyId === x.id ? 'Cerrar' : '✓ Comprado') + '</button>') +
+        '<button type="button" class="icon-btn" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
+        '<button type="button" class="icon-btn" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
         '</div>';
       if (!x.done && S.shopBuyId === x.id) {
         html += '<form id="extra-buy-form" class="card form compact">' +
@@ -5729,6 +5743,19 @@
           '</form>';
       }
     });
+    var extrasHtml = html;
+
+    // Al entrar solo se ven los dos botones; cada uno despliega su lista.
+    var fold = function (key, title, right, body) {
+      var open = !!S.shopOpen[key];
+      return '<div class="shop-fold' + (open ? ' is-open' : '') + '">' +
+        '<button type="button" class="shop-fold-head" data-action="shop-fold" data-kind="' + key + '" aria-expanded="' + open + '">' +
+        '<span>' + title + '</span><span class="shop-fold-r">' + right +
+        ' <span class="shop-fold-arrow">' + (open ? '▾' : '▸') + '</span></span></button>' +
+        (open ? '<div class="shop-fold-body">' + body + '</div>' : '') + '</div>';
+    };
+    html = fold('compra', 'SUPERMERCADO', compraPend ? compraPend + ' por comprar' : 'Nada por comprar', compraHtml) +
+      fold('extra', 'EXTRAS', extrasPend ? extrasPend + (extrasPend === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente', extrasHtml);
     $('listas-content').innerHTML = html;
   }
 
@@ -5753,8 +5780,10 @@
     var id = form.getAttribute('data-id');
     var name = form.elements.sname.value.trim();
     if (!name) { toast('Pon un nombre', true); return; }
-    var cat = form.elements.scat.value || categoryFor(name);
-    sb.from('shopping_items').update({ name: name, category: cat }).eq('id', id).then(function (r) {
+    var upd = form.elements.sfor
+      ? { name: name, for_who: form.elements.sfor.value || 'casa' }
+      : { name: name, category: form.elements.scat.value || categoryFor(name) };
+    sb.from('shopping_items').update(upd).eq('id', id).then(function (r) {
       if (r.error) throw r.error;
       S.shopEditId = null;
       return refreshListas();
@@ -5832,6 +5861,7 @@
     var item = null;
     S.shoppingItems.forEach(function (x) { if (x.id === id) item = x; });
     if (!item) return;
+    if (item.movement_id && !window.confirm('¿Volver a ponerlo pendiente? Se borrará el gasto que se registró al comprarlo.')) return;
     var chain = item.movement_id
       ? sb.from('account_movements').delete().eq('id', item.movement_id)
       : Promise.resolve({ error: null });
@@ -6346,7 +6376,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '126';
+  var APP_VERSION = '127';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6495,6 +6525,11 @@
     if (!el) return;
     // Los botones con data-action (p. ej. las tarjetas de bienvenida) se tratan abajo aunque lleven data-tab.
     if (el.hasAttribute('data-tab') && !el.hasAttribute('data-action')) {
+      // Al abrir la lista de compra, Supermercado y Extras empiezan plegados.
+      if (el.getAttribute('data-tab') === 'listas' && S.tab !== 'listas') {
+        S.shopOpen = { compra: false, extra: false };
+        renderListas();
+      }
       setTab(el.getAttribute('data-tab'));
       return;
     }
@@ -6822,6 +6857,10 @@
         var cc = $('casa-search'); if (cc) cc.focus();
         break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
+      case 'shop-fold':
+        S.shopOpen[el.getAttribute('data-kind')] = !S.shopOpen[el.getAttribute('data-kind')];
+        renderListas();
+        break;
       case 'edit-shop':
         S.shopEditId = id;
         renderListas();
