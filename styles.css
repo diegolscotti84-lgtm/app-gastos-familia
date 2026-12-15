@@ -1123,3 +1123,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .bal-tile.wide { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; }
 .bal-tile.wide .bal-l { font-size: 14px; font-weight: 700; color: var(--accent); }
 .bal-tile.wide .bal-v { font-size: 1.3rem; }
+
+/* Versión 135: lista de la compra (Supermercado y Extras) con las filas de Gastos Fijos y Gastos Extra */
+.shop-gx .gx-main { cursor: pointer; }
+.shop-gx .gx-pen svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.shop-gx.done .gx-title { color: var(--gx-muted); text-decoration: line-through; font-weight: 400; }
+.shop-gx .gx-top { gap: 8px; }
