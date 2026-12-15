@@ -5797,7 +5797,7 @@
     var onlyPend = shopOnlyPending();
     var doneN = compra.filter(function (x) { return x.done; }).length;
     html += '<label class="bal-switch shop-pend"><input type="checkbox" data-shop-pending' + (onlyPend ? ' checked' : '') + '>' +
-      '<span>Solo pendientes' + (onlyPend && doneN ? ' <span class="muted">(' + doneN + ' comprados ocultos)</span>' : '') + '</span></label>';
+      '<span>Solo pendientes</span></label>';
     if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
     if (onlyPend && !compra.length && doneN) html += '<p class="empty">Todo comprado. Quita "Solo pendientes" para ver lo comprado.</p>';
 
@@ -5813,13 +5813,7 @@
           '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
           '<button type="button" class="btn" data-action="cancel-shop-edit">Cancelar</button></div></form>';
       }
-      return '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + '">' +
-        shopCheck(x, 'toggle-shop') +
-        '<div class="shop-name" data-shop-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
-        (x.note ? '<div class="item-sub">' + esc(x.note) + '</div>' : '') + '</div>' +
-        '<button type="button" class="icon-btn" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
-        '<button type="button" class="icon-btn" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
-        '</div>';
+      return shopRowHtml(x, 'toggle-shop', x.note ? '<span class="gx-tag">' + esc(x.note) + '</span>' : '', pencil, trash);
     };
 
     if (view === 'alfabetico') {
@@ -5880,13 +5874,9 @@
         return;
       }
       var who = forName(x);
-      html += '<div class="shop-row' + (x.done ? ' is-done' : ' is-pending') + (S.shopBuyId === x.id ? ' is-buying' : '') + '">' +
-        shopCheck(x, x.done ? 'undo-extra' : 'buy-extra') +
-        '<div class="shop-name" data-shop-row="' + esc(x.id) + '"><div class="item-title">' + esc(x.name) + '</div>' +
-        '<div class="item-sub">Para ' + esc(who) + (x.done ? ' · comprado el ' + fmtDate(x.done_on) : '') + '</div></div>' +
-        '<button type="button" class="icon-btn" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
-        '<button type="button" class="icon-btn" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
-        '</div>';
+      html += shopRowHtml(x, x.done ? 'undo-extra' : 'buy-extra',
+        '<span class="gx-tag">Para ' + esc(who) + '</span>' + (x.done ? '<span class="gx-date">comprado el ' + fmtDate(x.done_on) + '</span>' : ''),
+        pencil, trash, S.shopBuyId === x.id);
       if (!x.done && S.shopBuyId === x.id) {
         html += '<form id="extra-buy-form" class="card form compact">' +
           '<input type="hidden" name="xid" value="' + esc(x.id) + '">' +
@@ -5951,9 +5941,20 @@
   }
 
   // Casilla de color delante de cada producto (supermercado y extras): marcar = comprado.
+  // Versión 135: mismo formato y colores que las filas de Gastos Fijos y Gastos Extra (gx-row).
   function shopCheck(x, action) {
-    return '<button type="button" class="shop-check" data-action="' + action + '" data-id="' + esc(x.id) + '" role="checkbox" aria-checked="' + (x.done ? 'true' : 'false') + '" ' +
-      'aria-label="' + (x.done ? 'Volver a pendiente' : 'Marcar como comprado') + '" title="' + (x.done ? 'Volver a pendiente' : 'Comprado') + '">' + (x.done ? '✓' : '') + '</button>';
+    return '<button type="button" class="gx-check' + (x.done ? ' on' : '') + '" data-action="' + action + '" data-id="' + esc(x.id) + '" role="checkbox" aria-checked="' + (x.done ? 'true' : 'false') + '" ' +
+      'aria-label="' + (x.done ? 'Volver a pendiente' : 'Marcar como comprado') + '" title="' + (x.done ? 'Volver a pendiente' : 'Comprado') + '">' + ICON_CHECK + '</button>';
+  }
+
+  function shopRowHtml(x, action, meta, pencil, trash, active) {
+    return '<div class="gx-row shop-gx' + (x.done ? ' done' : '') + '"><div class="gx-top">' +
+      shopCheck(x, action) +
+      '<div class="gx-main" data-shop-row="' + esc(x.id) + '"><div class="gx-title">' + esc(x.name) + '</div>' +
+      (meta ? '<div class="gx-meta">' + meta + '</div>' : '') + '</div>' +
+      '<button type="button" class="gx-pen' + (active || S.shopEditId === x.id ? ' on' : '') + '" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
+      '<button type="button" class="gx-pen" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
+      '</div></div>';
   }
 
   function addShopItem(kind) {
@@ -6574,7 +6575,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '134';
+  var APP_VERSION = '135';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
