@@ -3185,7 +3185,7 @@
     var open = !!S.todoOpen;
     var html = '<div id="todo-block" class="todo-block' + (open ? ' is-open' : '') + '">' +
       '<button type="button" class="todo-head" data-action="todo-fold" aria-expanded="' + open + '">' +
-      '<span>✔ TAREAS</span><span class="todo-head-r">' +
+      '<span>TAREAS</span><span class="todo-head-r">' +
       (pend.length ? pend.length + (pend.length === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente') +
       ' <span class="todo-arrow">' + (open ? '▾' : '▸') + '</span></span></button>';
     if (!open) return html + '</div>';
