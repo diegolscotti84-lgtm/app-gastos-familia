@@ -2970,10 +2970,28 @@
       var last = e.end_date < to ? e.end_date : to;
       for (var n = 0; d <= last && n < 62; d = addDays(d, 1), n++) (out[d] = out[d] || []).push(e);
     });
+    // Lo apuntado en una casilla de la agenda semanal para un día concreto, si lleva texto
+    // (p. ej. "Nochebuena" o "17:30 (dentista)"). Las casillas con solo horas son horarios y no salen.
+    var kids = {};
+    (S.children || []).forEach(function (c) { kids[c.id] = c.name; });
+    var rows = {};
+    (S.agendaRows || []).forEach(function (r) { rows[r.id] = r; });
+    (S.agendaCells || []).forEach(function (c) {
+      var day = c.cell_date;
+      if (!day || day < from || day > to || !rows[c.row_id]) return;
+      var note = parseDayText(c.text).note.replace(/^\((.*)\)$/, '$1').trim();
+      if (!note) return;
+      var r = rows[c.row_id];
+      (out[day] = out[day] || []).push({ cell: true, kind: 'nota', who: r.child_id ? (kids[r.child_id] || '') : '', title: note, text: c.text });
+    });
     return out;
   }
 
   function appEventItemHtml(e) {
+    if (e.cell) {
+      return '<div class="item"><div class="item-main"><div class="item-title">' + esc(eventLabel(e)) + '</div>' +
+        '<div class="item-sub">Agenda semanal · ' + esc(e.text) + '</div></div></div>';
+    }
     var when = e.kind === 'cumple' ? 'Cada año'
       : fmtDate(e.start_date) + (e.end_date !== e.start_date ? ' a ' + fmtDate(e.end_date) : '');
     return '<div class="item"><div class="item-main"><div class="item-title">' + esc(eventLabel(e)) + '</div>' +
@@ -3364,6 +3382,7 @@
   }
 
   function eventLabel(e) {
+    if (e.cell) return (e.who ? e.who + ': ' : '') + e.title;
     return (EVENT_ICON[e.kind] || '') + ' ' + (e.who && e.who !== 'Todos' ? e.who + ': ' : '') + (e.title || EVENT_KINDS[e.kind]);
   }
 
