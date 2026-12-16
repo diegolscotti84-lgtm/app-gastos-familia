@@ -1503,7 +1503,8 @@
       det += '<div class="gx-acts">' +
         (x.receipt_path
           ? '<button type="button" class="gx-pill" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">' + ICON_TICKET + 'Ver ticket</button>'
-          : out && 'receipt_path' in x ? '<button type="button" class="gx-pill" data-action="add-mov-receipt" data-id="' + esc(x.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
+          : out && 'receipt_path' in x ? '<button type="button" class="gx-pill" data-action="add-mov-receipt-cam" data-id="' + esc(x.id) + '">' + ICON_CAM + 'Foto</button>' +
+            '<button type="button" class="gx-pill" data-action="add-mov-receipt" data-id="' + esc(x.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
         '<button type="button" class="gx-pill danger" data-action="delete-movement" data-id="' + esc(x.id) + '">' + TRASH_SVG + 'Borrar</button></div>';
     }
     var h = gxRowHtml({
@@ -4152,22 +4153,36 @@
     // Al tocar el bloque se despliega o se pliega el listado de compras añadidas.
     var editingHere = list.some(function (x) { return x.id === S.ticketEditId; });
     var open = !!S.ticketListOpen[it.id] || editingHere;
-    var html = '<div class="item tk-head ' + (left > 0 ? 'house-pending' : 'house-paid') + '" data-action="toggle-ticket-list" data-id="' +
-      esc(it.id) + '" role="button" aria-expanded="' + (open ? 'true' : 'false') + '"><div class="item-main">' +
-      '<div class="item-title tk-title"><span>' + esc(it.name) + '</span><span class="tk-arrow">' +
-      (list.length ? list.length + (list.length === 1 ? ' compra ' : ' compras ') : '') + (open ? '▾' : '▸') + '</span></div>' +
-      // Si se supera el presupuesto del mes, el texto del cuadro sale en rojo (y el de quien se pasó de su parte).
-      '<div class="item-sub' + (left < 0 ? ' over-budget' : '') + '">Presupuesto ' + GF.formatCents(target) + ' · gastado <b>' + GF.formatCents(spent) + '</b> · ' +
-      (left >= 0 ? 'quedan <b>' + GF.formatCents(left) + '</b>' : '<b>te pasaste ' + GF.formatCents(-left) + '</b>') + '</div>' +
-      '<div class="item-sub' + (left < 0 ? ' over-budget' : '') + '"><span' + (mine > myTarget ? ' class="over-budget"' : '') + '>' +
-      esc(memberName(a)) + ': gastado ' + GF.formatCents(mine) + ' de ' + GF.formatCents(myTarget) + '</span>' +
-      (b ? ' · <span' + (pt > partnerTarget ? ' class="over-budget"' : '') + '>' + esc(memberName(b)) + ': gastado ' +
-        GF.formatCents(pt) + ' de ' + GF.formatCents(partnerTarget) + '</span>' : '') +
-      '</div></div></div>';
-    html += '<div class="item-actions"><button type="button" class="btn primary" data-action="add-ticket" data-id="' +
-      esc(it.id) + '">' + (S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto') + '</button>' +
-      '<button type="button" class="btn" data-action="scan-ticket" data-id="' + esc(it.id) + '">Hacer foto</button>' +
-      '<button type="button" class="btn" data-action="scan-ticket-gallery" data-id="' + esc(it.id) + '">Subir foto</button></div>';
+    // Fila compacta como el resto de gastos fijos: anillo con lo gastado, concepto, reparto y lo que queda,
+    // y a la derecha hacer foto, subir foto y añadir gasto. Al tocarla se despliegan las compras.
+    var pct = target ? Math.min(100, Math.round(spent * 100 / target)) : 0;
+    var C = 2 * Math.PI * 9;
+    var ring = '<span class="gx-ring' + (left < 0 ? ' over' : left === 0 ? ' done' : '') + '" title="' + pct + ' % gastado">' +
+      '<svg viewBox="0 0 22 22"><circle class="trk" cx="11" cy="11" r="9"/><circle class="val" cx="11" cy="11" r="9" stroke-dasharray="' +
+      (C * pct / 100).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 11 11)"/></svg></span>';
+    var det = '';
+    if (open) {
+      det = '<div class="gx-line">Gastado <b>' + GF.formatCents(spent) + '</b> de ' + GF.formatCents(target) + ' en ' + list.length +
+        (list.length === 1 ? ' compra' : ' compras') + ' · <span class="gx-tag">' + esc(shortSplit(it)) + '</span></div><div class="gx-line"><span' + (mine > myTarget ? ' class="over-budget"' : '') + '>' + esc(memberName(a)) + ': gastado <b>' +
+        GF.formatCents(mine) + '</b> de ' + GF.formatCents(myTarget) + '</span>' +
+        (b ? ' · <span' + (pt > partnerTarget ? ' class="over-budget"' : '') + '>' + esc(memberName(b)) + ': gastado <b>' +
+          GF.formatCents(pt) + '</b> de ' + GF.formatCents(partnerTarget) + '</span>' : '') + '</div>';
+      if (!list.length) det += '<div class="gx-line">Aún no hay compras este mes.</div>';
+    }
+    var icon = function (action, svg, label, on) {
+      return '<button type="button" class="gx-pen' + (on ? ' on' : '') + '" data-action="' + action + '" data-id="' + esc(it.id) +
+        '" aria-label="' + label + '" title="' + label + '">' + svg + '</button>';
+    };
+    var html = gxRowHtml({
+      cls: 'tk-row', check: ring, toggle: 'toggle-ticket-list', id: it.id, open: open,
+      title: esc(it.name),
+      tag: '',
+      date: '<span' + (left < 0 ? ' class="over-budget"' : '') + '>' + (left >= 0 ? 'quedan ' + GF.formatCents(left) : 'te pasaste ' + GF.formatCents(-left)) + '</span>',
+      amount: GF.formatCents(target),
+      edit: '<div class="gx-icons">' + icon('scan-ticket', ICON_CAM, 'Hacer foto del ticket') + icon('scan-ticket-gallery', ICON_TICKET, 'Subir foto del ticket') +
+        icon('add-ticket', S.ticketItemId === it.id ? ICON_CLOSE : ICON_PLUS, S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto', S.ticketItemId === it.id) + '</div>',
+      detail: det
+    });
     if (S.ticketItemId === it.id) {
       html += '<form id="ticket-form" class="card form compact">' +
         '<input type="hidden" name="tid" value="' + esc(it.id) + '">' +
@@ -4194,15 +4209,16 @@
           '<button type="button" class="btn" data-action="cancel-ticket-edit">Cancelar</button></div></form>';
         return;
       }
+      // Cada compra en una línea compacta: fecha, quién y cómo, importe, lápiz, ticket y papelera.
       var showDesc = x.description && x.description !== it.name;
-      html += '<div class="item"><div class="item-main">' +
-        (showDesc ? '<div class="item-title">' + esc(x.description) + '</div>' : '') +
-        '<div class="item-sub">' + fmtDate(x.movement_date) + ' · ' +
-        esc(payerName(x.member_id)) + (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
-        '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div>' +
-        '<button type="button" class="icon-btn mini-pencil" data-action="edit-ticket-line" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
-        (x.receipt_path ? '<button type="button" class="btn" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">Ticket</button>' : '') +
-        '<button type="button" class="btn danger" data-action="delete-movement" data-id="' + esc(x.id) + '">Borrar</button></div>';
+      html += '<div class="tk-line"><div class="tk-line-main">' +
+        (showDesc ? '<div class="tk-line-t">' + esc(x.description) + '</div>' : '') +
+        '<div class="tk-line-s">' + fmtDate(x.movement_date) + ' · ' + accountTagHtml(x.member_id) +
+        (x.payment_method ? ' · ' + esc(x.payment_method) : '') + '</div></div>' +
+        '<div class="tk-line-a">' + GF.formatCents(x.amount_cents) + '</div>' +
+        (x.receipt_path ? '<button type="button" class="gx-pen" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '" aria-label="Ver ticket" title="Ver ticket">' + ICON_TICKET + '</button>' : '') +
+        '<button type="button" class="gx-pen" data-action="edit-ticket-line" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
+        '<button type="button" class="gx-pen danger" data-action="delete-movement" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + TRASH_SVG + '</button></div>';
     });
     return html;
   }
@@ -4657,6 +4673,8 @@
   var ICON_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
   var ICON_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
+  var ICON_CAM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  var ICON_PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   var ICON_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
   // Fila compacta común a Gastos Fijos y Gastos Extra: casilla, concepto, reparto y fecha en pequeño,
@@ -4719,8 +4737,9 @@
     var entries = wf ? commonPersonalPays(month, wf.who) : houseEntries(month);
     // Pendientes arriba; los pagados bajan.
     entries.sort(function (x, y) {
-      var px = (x.item.tickets || housePaymentOf(x.item.id, month)) ? 1 : 0;
-      var py = housePaymentOf(y.item.id, month) ? 1 : 0;
+      // El súper cuenta como pendiente hasta que llega a su presupuesto, como el resto de gastos.
+      var px = houseEntryPaid(x, month, wf) ? 1 : 0;
+      var py = houseEntryPaid(y, month, wf) ? 1 : 0;
       return px - py;
     });
     var notApplies = wf ? [] : notAppliesItems(month, entries);
@@ -4818,7 +4837,8 @@
                 (it.hidden ? '🙈 Oculto' : '👁 Visible') + '</button>' : '') +
             (pay && pay.receipt_path
               ? '<button type="button" class="gx-pill" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '">' + ICON_TICKET + 'Ver ticket</button>'
-              : pay && 'receipt_path' in pay ? '<button type="button" class="gx-pill" data-action="add-receipt" data-id="' + esc(pay.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
+              : pay && 'receipt_path' in pay ? '<button type="button" class="gx-pill" data-action="add-receipt-cam" data-id="' + esc(pay.id) + '">' + ICON_CAM + 'Foto</button>' +
+                '<button type="button" class="gx-pill" data-action="add-receipt" data-id="' + esc(pay.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
             '<button type="button" class="gx-pill danger" data-action="delete-house" data-id="' + esc(it.id) + '">' + TRASH_SVG + 'Borrar</button>' +
             '</div>';
         }
@@ -6630,7 +6650,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '136';
+  var APP_VERSION = '137';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7264,14 +7284,16 @@
       case 'reload-data': reloadData(); break;
       case 'check-gemini': checkGemini(); break;
       case 'add-mov-receipt':
+      case 'add-mov-receipt-cam':
         S.receiptMovId = id;
         S.receiptPayId = null;
-        $('receipt-file').click();
+        $(el.getAttribute('data-action') === 'add-mov-receipt-cam' ? 'receipt-cam' : 'receipt-file').click();
         break;
       case 'add-receipt':
+      case 'add-receipt-cam':
         S.receiptMovId = null;
         S.receiptPayId = id;
-        $('receipt-file').click();
+        $(el.getAttribute('data-action') === 'add-receipt-cam' ? 'receipt-cam' : 'receipt-file').click();
         break;
       case 'close-welcome': $('welcome').classList.add('hidden'); break;
       case 'welcome-go':
@@ -7378,7 +7400,7 @@
       saveTransferPick(ev.target.getAttribute('data-xfer'), ev.target.getAttribute('data-month'), parseInt(ev.target.value, 10));
       return;
     }
-    if (ev.target.id === 'receipt-file') {
+    if (ev.target.id === 'receipt-file' || ev.target.id === 'receipt-cam') {
       var rf = ev.target.files && ev.target.files[0];
       ev.target.value = '';
       if (rf && S.receiptMovId) {
