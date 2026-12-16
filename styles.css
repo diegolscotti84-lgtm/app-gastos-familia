@@ -1187,3 +1187,25 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 
 /* Versión 138: en Gastos Fijos, el concepto de lo que aún no está pagado sale en rojo anaranjado */
 .gx-row.house-pending .gx-title { color: #FB7A4A; }
+
+/* Versión 136: Deudas más compacta (pendiente destacado, nº de cuotas en una línea y Añadir deuda desplegable) */
+.debt-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--tile); border: 1px solid var(--gx-acc); }
+.debt-total span { font-size: .9rem; font-weight: 700; color: var(--gx-muted); }
+.debt-total b { font-size: 1.6rem; font-weight: 800; color: var(--gx-acc); white-space: nowrap; }
+.inst-line { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--gx-line); border-radius: 12px; font-size: .9rem; color: var(--gx-ink); }
+.inst-line label { flex: 1 1 auto; margin: 0; font-weight: 600; }
+.inst-line input { flex: 0 0 72px; width: 72px; padding: 6px 8px; font-size: .95rem; text-align: center; min-height: 0; }
+.debt-add { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--accent); color: #fff; font-weight: 700; }
+.debt-add-caret { font-size: 11px; opacity: .85; }
+/* Resúmenes de Gastos Fijos y Gastos Extra: cada uno en una línea, con etiquetas de color */
+.extra-totals .sum-line .acc-tag { padding: 0 6px; }
+.extra-totals .sum-line { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0; }
+.acc-tag.t-fijo { background: #dff3ee; color: #12705a; }
+.acc-tag.t-extra { background: #e3edfb; color: #1f4f99; }
+.acc-tag.t-ok { background: #e4f5ea; color: #1f7a3c; }
+.acc-tag.t-pend { background: #fff0dc; color: #9a5a0c; }
+[data-theme="dark"] .acc-tag.t-fijo { background: #134a3e; color: #bff0e1; }
+[data-theme="dark"] .acc-tag.t-extra { background: #24406b; color: #cfe0ff; }
+[data-theme="dark"] .acc-tag.t-ok { background: #173a27; color: #b9f0c9; }
+[data-theme="dark"] .acc-tag.t-pend { background: #4a3714; color: #ffdca3; }
+@media (max-width: 380px) { .extra-totals { padding: 8px 8px; } .extra-totals .acc-totals { font-size: 11px; } .extra-totals .sum-line { font-size: 11px; } .extra-totals .sum-line .acc-tag { padding: 0 5px; } }
