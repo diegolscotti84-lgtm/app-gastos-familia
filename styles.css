@@ -1130,31 +1130,31 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .shop-gx.done .gx-title { color: var(--gx-muted); text-decoration: line-through; font-weight: 400; }
 .shop-gx .gx-top { gap: 8px; }
 
-/* Deudas: tarjeta plegable con anillo de progreso (v134) */
-.debt-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 10px; overflow: hidden; }
+/* Deudas: tarjeta plegable con anillo de progreso (misma paleta que Gastos Fijos y Extra) */
+.debt-card { background: var(--gx-card); border: 1px solid var(--gx-line); border-radius: 16px; margin-bottom: 10px; overflow: hidden; }
 .debt-card.done { opacity: .7; }
 .debt-head { display: flex; align-items: center; gap: 10px; padding: 12px; cursor: pointer; }
 .debt-head .item-title { font-size: 1.05rem; }
-.debt-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: .85rem; margin-top: 3px; }
-.debt-pill { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.debt-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--gx-muted); font-size: .85rem; margin-top: 3px; }
+.debt-pill { border: 1px solid var(--gx-line); border-radius: 999px; padding: 0 8px; }
 .debt-ok { background: var(--paid-bg); color: var(--paid-line); border-radius: 999px; padding: 0 8px; font-weight: 700; }
 .debt-amt { font-weight: 800; font-size: 1.05rem; text-align: right; white-space: nowrap; }
-.debt-amt small { display: block; font-weight: 500; font-size: .75rem; color: var(--muted); }
+.debt-amt small { display: block; font-weight: 500; font-size: .75rem; color: var(--gx-muted); }
 .debt-ring { flex: 0 0 42px; height: 42px; position: relative; }
 .debt-ring svg { width: 42px; height: 42px; display: block; }
 .debt-ring circle { fill: none; stroke-width: 4; }
 .debt-ring .trk { stroke: var(--soft); }
-.debt-ring .val { stroke: var(--accent); stroke-linecap: round; }
+.debt-ring .val { stroke: var(--gx-acc); stroke-linecap: round; }
 .debt-ring.done .val { stroke: var(--paid-line); }
 .debt-ring span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; letter-spacing: -.3px; font-weight: 800; }
-.icon-btn.debt-ic { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink); }
-.debt-body { border-top: 1px solid var(--line); margin: 0 12px; padding: 10px 0 12px; }
-.debt-info { margin: 0 0 8px; color: var(--muted); font-size: .9rem; }
-.debt-info b { color: var(--ink); }
-.debt-chip { background: var(--tile); color: var(--accent); border-radius: 999px; padding: 1px 9px; font-weight: 600; }
-.debt-body .card { box-shadow: none; border: 1px solid var(--line); }
+.icon-btn.debt-ic { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--gx-line); color: var(--gx-ink); }
+.debt-body { border-top: 1px solid var(--gx-line); margin: 0 12px; padding: 10px 0 12px; }
+.debt-info { margin: 0 0 8px; color: var(--gx-muted); font-size: .9rem; }
+.debt-info b { color: var(--gx-ink); }
+.debt-chip { background: var(--tile); color: var(--gx-acc); border-radius: 999px; padding: 1px 9px; font-weight: 600; }
+.debt-body .card { box-shadow: none; border: 1px solid var(--gx-line); }
 .debt-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.debt-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; background: transparent; padding: 7px 14px; font: inherit; font-size: .9rem; color: var(--ink); cursor: pointer; }
+.debt-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--gx-line); border-radius: 999px; background: transparent; padding: 7px 14px; font: inherit; font-size: .9rem; color: var(--gx-ink); cursor: pointer; }
 .debt-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .debt-btn.del { color: var(--danger); }
 [data-theme="dark"] .debt-btn.del { color: #f87171; }
