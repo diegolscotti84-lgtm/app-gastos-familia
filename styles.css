@@ -1081,3 +1081,51 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .bal-saldo-row b { font-size: 1.3rem; font-weight: 800; color: var(--paid-line); font-variant-numeric: tabular-nums; }
 .bal-saldo.neg .bal-saldo-row b { color: var(--danger); }
 .bal-saldo-s { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* Versión 134: filas compactas iguales en Gastos Fijos y Gastos Extra (azul noche, gris pizarra y casilla azul) */
+:root { --gx-card: #ffffff; --gx-line: #d3dcea; --gx-acc: #0ea5e9; --gx-ink: #1b2433; --gx-muted: #55627a; }
+[data-theme="dark"] { --gx-card: #1E293B; --gx-line: #334155; --gx-acc: #38BDF8; --gx-ink: #F8FAFC; --gx-muted: #94A3B8; }
+.gx-row { background: var(--gx-card); border: 1px solid var(--gx-line); border-radius: 12px; margin-bottom: 6px; padding: 7px 8px 7px 10px; color: var(--gx-ink); }
+.gx-top { display: flex; align-items: center; gap: 10px; }
+.gx-main { flex: 1 1 auto; min-width: 0; cursor: pointer; }
+.gx-title { font-weight: 600; font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-row.open .gx-title { white-space: normal; overflow-wrap: anywhere; }
+.gx-meta { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.gx-tag { font-size: 10.5px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--gx-line); color: var(--gx-muted); white-space: nowrap; }
+.gx-date { font-size: 10.5px; color: var(--gx-muted); white-space: nowrap; }
+.gx-date.est { font-style: italic; }
+.gx-amount { font-weight: 700; font-size: 0.98rem; white-space: nowrap; cursor: pointer; }
+.gx-pen { flex: 0 0 auto; width: 30px; height: 28px; min-height: 0; padding: 0; border-radius: 8px; border: 1px solid var(--gx-line); background: transparent; color: var(--gx-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.gx-pen.on { background: var(--gx-acc); border-color: var(--gx-acc); color: #0B1120; }
+.gx-pen svg, .gx-pill svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Casilla: botón en Gastos Fijos y casilla de "validado" en Gastos Extra, con el mismo aspecto */
+.gx-check { flex: 0 0 auto; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 6px; border: 1.5px solid var(--gx-line); background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: transparent; }
+.gx-check svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.gx-check.on { background: var(--gx-acc); border-color: var(--gx-acc); color: #0B1120; }
+.gx-row .val-chk input { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; border-radius: 6px; border: 1.5px solid var(--gx-line); background: transparent; display: grid; place-content: center; }
+.gx-row .val-chk input:checked { background: var(--gx-acc); border-color: var(--gx-acc); }
+.gx-row .val-chk input:checked::after { content: ''; width: 9px; height: 5px; border: solid #0B1120; border-width: 0 0 3px 3px; transform: rotate(-45deg) translate(1px, -1px); }
+.gx-row.validated { border-left: 1px solid var(--gx-line); }
+.gx-warn { margin: 6px 0 0 32px; font-size: 11.5px; color: var(--pend-line); }
+.gx-detail { margin: 7px 0 2px 32px; padding-top: 7px; border-top: 1px solid var(--gx-line); font-size: 12px; color: var(--gx-muted); line-height: 1.5; }
+.gx-detail b { color: var(--gx-ink); font-weight: 600; }
+.gx-row.income .gx-detail { margin-left: 0; }
+.gx-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.gx-pill { display: inline-flex; align-items: center; gap: 5px; min-height: 0; border: 1px solid var(--gx-line); background: transparent; color: var(--gx-ink); border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 500; cursor: pointer; }
+.gx-pill.danger { color: #f87171; }
+/* Barra de sección más fina */
+.grp-h { border-left-width: 3px; }
+/* Versión 134: tarjetas de Balance desplegables y saldo a todo el ancho */
+.bal-head[data-action] { cursor: pointer; margin-bottom: 0; }
+.bal-head.open { margin-bottom: 8px; }
+.bal-caret { color: var(--muted); font-size: 12px; margin-left: auto; }
+.bal-head .bal-caret + .bal-info-btn { margin-left: 4px; }
+.bal-tile.wide { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; }
+.bal-tile.wide .bal-l { font-size: 14px; font-weight: 700; color: var(--accent); }
+.bal-tile.wide .bal-v { font-size: 1.3rem; }
+
+/* Versión 135: lista de la compra (Supermercado y Extras) con las filas de Gastos Fijos y Gastos Extra */
+.shop-gx .gx-main { cursor: pointer; }
+.shop-gx .gx-pen svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.shop-gx.done .gx-title { color: var(--gx-muted); text-decoration: line-through; font-weight: 400; }
+.shop-gx .gx-top { gap: 8px; }
