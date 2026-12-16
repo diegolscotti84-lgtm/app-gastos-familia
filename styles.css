@@ -1220,3 +1220,8 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
   .wk-scroll { scroll-snap-type: x proximity; }
   .wk thead th.wk-day { scroll-snap-align: start; scroll-margin-left: 92px; }
 }
+
+/* Versión 141: el cuadro de añadir de la compra también busca */
+.shop-add-row .btn.mini { padding: 4px 10px; }
+.shop-found { font-size: 12px; margin: 2px 0 6px; }
+.shop-nomatch { margin: 6px 0; }

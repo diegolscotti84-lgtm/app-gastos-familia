@@ -155,3 +155,8 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/43_todo_semanal.sql
 
 Para poder guardar eventos de tipo **Cita** y **Cumpleaños** (los cumpleaños se repiten cada año), ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/44_agenda_citas_cumples.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 11. Categoría Charcutería en la lista de la compra (opcional)
+
+La app (versión 141) ya pasa sola a **Charcutería** el jamón, el jamón cocido y los fiambres que tengas en la lista. Si quieres hacerlo también desde Supabase, ejecuta una vez:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/45_categoria_charcuteria.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.

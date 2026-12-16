@@ -2061,6 +2061,17 @@
   // Al escribir en el buscador solo se repinta la lista, para no perder el foco del campo.
   function onExtraSearch(ev) {
     var t = ev.target;
+    if (t && t.id === 'shop-compra-name') {
+      // Lista de la compra: el cuadro de añadir filtra la lista mientras escribes.
+      S.shopQuery = t.value;
+      var compraAll = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; });
+      var sl = $('shop-list');
+      if (sl) sl.innerHTML = shopCompraListHtml(compraAll);
+      var sr = t.parentNode, sxb = sr.querySelector('[data-action="shop-search-clear"]');
+      if (t.value && !sxb) t.insertAdjacentHTML('afterend', '<button type="button" class="btn mini" data-action="shop-search-clear" aria-label="Borrar búsqueda">✕</button>');
+      if (!t.value && sxb) sxb.remove();
+      return;
+    }
     if (t && t.id === 'casa-search') {
       // Solo se repinta la lista de Gastos Fijos (el campo no pierde el foco).
       S.casaSearch = t.value;
@@ -5138,7 +5149,7 @@
 
   // ---------- listas: compra habitual y extras ----------
   // Categorías amplias, en el orden de los pasillos habituales.
-  var SHOP_CATEGORIES = ['Frutas y verduras', 'Panadería', 'Carnes', 'Pescado', 'Lácteos', 'Despensa',
+  var SHOP_CATEGORIES = ['Frutas y verduras', 'Panadería', 'Carnes', 'Charcutería', 'Pescado', 'Lácteos', 'Despensa',
     'Bebidas', 'Congelados', 'Limpieza', 'Higiene personal', 'Bebé y niños', 'Otros'];
 
   // Palabras clave por categoría. Se miran en este orden: la primera que coincide gana.
@@ -5147,8 +5158,9 @@
     ['Higiene personal', 'champú|champu|gel de ducha|jabón|jabon|dentífrico|dentifrico|pasta de dientes|desodorante|compresa|maquinilla|crema|colonia'],
     ['Bebé y niños', 'pañal|panal|toallitas|bebé|bebe|papilla'],
     ['Congelados', 'congelad|helado|croqueta'],
+    ['Charcutería', 'jamón|jamon|fiambre|salchichón|salchichon|fuet|mortadela|chopped|salami|charcut'],
     ['Pescado', 'pescado|merluza|salmón|salmon|atún|atun|gambas|pulpo|sardina|bacalao|mejillón|mejillon'],
-    ['Carnes', 'pollo|pavo|ternera|cerdo|carne|hamburguesa|chorizo|salchich|jamón|jamon|longaniza|bacon|filete|pechuga|picadillo|lomo|costilla'],
+    ['Carnes', 'pollo|pavo|ternera|cerdo|carne|hamburguesa|chorizo|salchicha|longaniza|bacon|filete|pechuga|picadillo|lomo|costilla'],
     ['Despensa', 'triturado|galleta|cereal|muesli|arroz|pasta|macarr|espagueti|harina|aceite|vinagre|sal |azúcar|azucar|legumbre|lenteja|garbanzo|alubia|conserva|cacao|salsa|mayonesa|ketchup|miel|mermelada|tortita|nuez|almendra|frutos secos|patatas fritas|snack|chocolate|colacao|ñoquis|noquis|sopa'],
     ['Lácteos', 'leche|yogur|yogurt|queso|mantequilla|nata|huevo|kéfir|kefir|requesón'],
     ['Bebidas', 'agua|zumo|refresco|cerveza|vino|yerba|té |infusión|tónica|tonica|cola|café|cafe|bebida|sidra|cava'],
@@ -5865,35 +5877,28 @@
     toast('Excel descargado: ' + name);
   }
 
-  function renderListas() {
+  var SHOP_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+  var SHOP_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+
+  // Lista del supermercado (solo las filas). Con texto en el buscador muestra lo que coincide,
+  // comprado o no, para poder quitar el tilde; sin texto respeta "Solo pendientes".
+  function shopCompraListHtml(compra) {
     var html = '';
-    // Pendientes arriba; los comprados bajan. Pulsar Comprar en un producto lo sube otra vez.
-    var compra = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; })
-      .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
-    var extras = S.shoppingItems.filter(function (x) { return x.kind === 'extra'; });
-    var compraPend = compra.filter(function (x) { return !x.done; }).length;
-    var extrasPend = extras.filter(function (x) { return !x.done; }).length;
-
-    html += '<div class="card shop-add"><div class="shop-add-row">' +
-      '<input id="shop-compra-name" maxlength="80" placeholder="Añadir producto (ej: leche)" aria-label="Producto">' +
-      '<button type="button" class="btn primary" data-action="add-shop" data-kind="compra">Añadir</button></div>' +
-      '<p class="muted">Doble toque en un producto para editarlo.</p></div>';
-    if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
-
-    // Vista elegida: por categorías (con cabeceras) o alfabética (una sola lista). Pendientes arriba en ambas.
     var view = shopView();
-    html += '<div class="shop-view">' +
-      '<button type="button" class="btn' + (view === 'categorias' ? ' primary' : '') + '" data-action="shop-view" data-view="categorias">Por categorías</button>' +
-      '<button type="button" class="btn' + (view === 'alfabetico' ? ' primary' : '') + '" data-action="shop-view" data-view="alfabetico">Alfabético</button></div>';
     var onlyPend = shopOnlyPending();
-    var doneN = compra.filter(function (x) { return x.done; }).length;
-    html += '<label class="bal-switch shop-pend"><input type="checkbox" data-shop-pending' + (onlyPend ? ' checked' : '') + '>' +
-      '<span>Solo pendientes</span></label>';
-    if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
-    if (onlyPend && !compra.length && doneN) html += '<p class="empty">Todo comprado. Quita "Solo pendientes" para ver lo comprado.</p>';
-
-    var trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
-    var pencil = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+    var q = normText(S.shopQuery || '');
+    if (q) {
+      compra = compra.filter(function (x) { return normText(x.name).indexOf(q) >= 0; });
+      if (!compra.length) {
+        return '<p class="empty shop-nomatch">"' + esc((S.shopQuery || '').trim()) + '" no está en la lista. Pulsa Añadir para crearlo.</p>';
+      }
+      html += '<p class="muted shop-found">' + compra.length + (compra.length === 1 ? ' producto coincide' : ' productos coinciden') + '. Toca la casilla para marcarlo o quitarle el tilde.</p>';
+    } else {
+      var doneN = compra.filter(function (x) { return x.done; }).length;
+      if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
+      if (onlyPend && !compra.length && doneN) html += '<p class="empty">Todo comprado. Quita "Solo pendientes" para ver lo comprado.</p>';
+    }
+    var trash = SHOP_TRASH, pencil = SHOP_PENCIL;
     var byPend = function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); };
     var byName = function (x, y) { return String(x.name).localeCompare(String(y.name), 'es'); };
     var rowHtml = function (x) {
@@ -5923,12 +5928,57 @@
       });
     }
 
+    return html;
+  }
+
+  function renderListas() {
+    var html = '';
+    // Pendientes arriba; los comprados bajan. Pulsar Comprar en un producto lo sube otra vez.
+    var compra = S.shoppingItems.filter(function (x) { return x.kind === 'compra'; })
+      .sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); });
+    var extras = S.shoppingItems.filter(function (x) { return x.kind === 'extra'; });
+    var compraPend = compra.filter(function (x) { return !x.done; }).length;
+    var extrasPend = extras.filter(function (x) { return !x.done; }).length;
+
+    // El cuadro de añadir también busca: al escribir, la lista de abajo se filtra (versión 141).
+    var q = S.shopQuery || '';
+    html += '<div class="card shop-add"><div class="shop-add-row">' +
+      '<input id="shop-compra-name" maxlength="80" placeholder="Buscar o añadir (ej: leche)" aria-label="Buscar o añadir producto" autocomplete="off" value="' + esc(q) + '">' +
+      (q ? '<button type="button" class="btn mini" data-action="shop-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') +
+      '<button type="button" class="btn primary" data-action="add-shop" data-kind="compra">Añadir</button></div>' +
+      '<p class="muted">Al escribir se busca en la lista. Si no está, pulsa Añadir. Doble toque en un producto para editarlo.</p></div>';
+    if (!compra.length) html += '<p class="empty">La lista de la compra está vacía.</p>';
+
+    // Vista elegida: por categorías (con cabeceras) o alfabética (una sola lista). Pendientes arriba en ambas.
+    var view = shopView();
+    html += '<div class="shop-view">' +
+      '<button type="button" class="btn' + (view === 'categorias' ? ' primary' : '') + '" data-action="shop-view" data-view="categorias">Por categorías</button>' +
+      '<button type="button" class="btn' + (view === 'alfabetico' ? ' primary' : '') + '" data-action="shop-view" data-view="alfabetico">Alfabético</button></div>';
+    var onlyPend = shopOnlyPending();
+    html += '<label class="bal-switch shop-pend"><input type="checkbox" data-shop-pending' + (onlyPend ? ' checked' : '') + '>' +
+      '<span>Solo pendientes</span></label>';
+    var shopListAt = html.length;
+
     // Productos sin categoría guardada: se guarda la calculada, una sola vez.
     compra.forEach(function (x) {
       if (!x.category) {
         sb.from('shopping_items').update({ category: categoryFor(x.name) }).eq('id', x.id).then(function () {});
       }
     });
+    // Versión 141: nueva categoría Charcutería. Jamón, jamón cocido y fiambres que estaban en Carnes
+    // pasan a Charcutería una sola vez (igual que supabase/45_categoria_charcuteria.sql).
+    var charcOk = false;
+    try { charcOk = localStorage.getItem('gf_shop_charcuteria') === '1'; } catch (e) { charcOk = true; }
+    if (!charcOk && compra.length) {
+      compra.forEach(function (x) {
+        if (x.category === 'Carnes' && categoryFor(x.name) === 'Charcutería') {
+          x.category = 'Charcutería';
+          sb.from('shopping_items').update({ category: 'Charcutería' }).eq('id', x.id).then(function () {});
+        }
+      });
+      try { localStorage.setItem('gf_shop_charcuteria', '1'); } catch (e) { /* ignorar */ }
+    }
+    html = html.slice(0, shopListAt) + '<div id="shop-list">' + shopCompraListHtml(compra) + '</div>' + html.slice(shopListAt);
 
     // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes), sin desplegable.
     if (isKids()) { $('listas-content').innerHTML = html + todoBlockHtml(); return; }
@@ -5950,6 +6000,7 @@
     var compraHtml = html;
 
     // Extras: mismas líneas que el supermercado (botón comprar, lápiz y papelera).
+    var trash = SHOP_TRASH, pencil = SHOP_PENCIL;
     html = '<div class="card form">' +
       '<label>Qué hace falta<input id="shop-extra-name" maxlength="80" placeholder="Ej: abrigo, zapatillas"></label>' +
       '<label>Para quién<select id="shop-extra-for">' + forOptions('casa') + '</select></label>' +
@@ -6052,12 +6103,25 @@
     var nameEl = kind === 'compra' ? $('shop-compra-name') : $('shop-extra-name');
     var name = nameEl.value.trim();
     if (!name) { toast('Escribe qué hace falta', true); return; }
+    if (kind === 'compra') {
+      // Si ya está en la lista (mismo nombre), no se duplica: si estaba comprado, vuelve a pendientes.
+      var same = null;
+      S.shoppingItems.forEach(function (x) { if (x.kind === 'compra' && normText(x.name) === normText(name)) same = x; });
+      if (same) {
+        S.shopQuery = '';
+        if (!same.done) { toast(same.name + ' ya está en la lista'); renderListas(); return; }
+        toast(same.name + ' vuelve a la lista');
+        toggleShop(same.id);
+        return;
+      }
+    }
     var payload = { household_id: S.householdId, kind: kind, name: name, created_by: meId() };
     if (kind === 'compra') payload.category = categoryFor(name);
     if (kind === 'extra') payload.for_who = $('shop-extra-for').value || 'casa';
     sb.from('shopping_items').insert(payload).then(function (r) {
       if (r.error) throw r.error;
       nameEl.value = '';
+      if (kind === 'compra') S.shopQuery = '';
       return loadAll();
     }).then(function () {
       renderAll();
@@ -6666,7 +6730,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '140';
+  var APP_VERSION = '141';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7184,6 +7248,11 @@
         var cc = $('casa-search'); if (cc) cc.focus();
         break;
       case 'shop-view': setShopView(el.getAttribute('data-view')); break;
+      case 'shop-search-clear':
+        S.shopQuery = '';
+        renderListas();
+        var sc = $('shop-compra-name'); if (sc) sc.focus();
+        break;
       case 'shop-finish':
         S.shopFinishOpen = !S.shopFinishOpen;
         renderListas();
@@ -7515,6 +7584,13 @@
     document.addEventListener('submit', onSubmit);
     document.addEventListener('change', onChange);
     document.addEventListener('input', onExtraSearch);
+    // Intro en el cuadro de la compra = Añadir.
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && ev.target && ev.target.id === 'shop-compra-name') {
+        ev.preventDefault();
+        addShopItem('compra');
+      }
+    });
     document.addEventListener('dblclick', function (ev) {
       var trow = ev.target.closest ? ev.target.closest('[data-todo-row]') : null;
       if (trow) { S.todoEditId = trow.getAttribute('data-todo-row'); renderListas(); return; }
