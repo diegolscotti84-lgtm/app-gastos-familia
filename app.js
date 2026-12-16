@@ -4174,7 +4174,7 @@
         '" aria-label="' + label + '" title="' + label + '">' + svg + '</button>';
     };
     var html = gxRowHtml({
-      cls: 'tk-row', check: ring, toggle: 'toggle-ticket-list', id: it.id, open: open,
+      cls: 'tk-row' + (left > 0 ? ' house-pending' : ''), check: ring, toggle: 'toggle-ticket-list', id: it.id, open: open,
       title: esc(it.name),
       tag: '',
       date: '<span' + (left < 0 ? ' class="over-budget"' : '') + '>' + (left >= 0 ? 'quedan ' + GF.formatCents(left) : 'te pasaste ' + GF.formatCents(-left)) + '</span>',
