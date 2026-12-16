@@ -2016,10 +2016,7 @@
     var forOpts = extraForOpts();
     S.extraShown = list;
     // Bloque de totales: las 3 líneas juntas (cuotas de Gastos Fijos, gastos extra y reparto por cuenta).
-    var pp = casaPaidPending(month);
     html += '<div id="extra-totals" class="extra-totals">' +
-      '<p class="casa-paid sum-line"><span class="acc-tag t-ok">Fijos pagado</span> <b>' + GF.formatCents(pp.paid) +
-      '</b> · <span class="acc-tag t-pend">Pendiente</span> <b>' + GF.formatCents(pp.pending) + '</b></p>' +
       '<p class="extra-total sum-line"><span class="acc-tag t-extra">' + list.length + ' extra</span> total <b>' +
       GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b>' +
       (list.length ? ' · <span class="acc-tag t-ok">✔ ' + list.filter(function (x) { return x.validated; }).length + '/' + list.length + ' validados</span>' : '') + '</p>';
