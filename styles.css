@@ -1212,3 +1212,11 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 139: el resumen de Gastos Extra en una sola línea, sin cortar el texto */
 .extra-totals .extra-total.sum-line { white-space: nowrap; overflow: visible; text-overflow: clip; font-size: 11.5px; }
 @media (max-width: 360px) { .extra-totals .extra-total.sum-line { font-size: 10.5px; } }
+/* Móvil en vertical: la columna de nombres queda fija y los días se deslizan a lo ancho */
+@media (orientation: portrait) and (max-width: 600px) {
+  .wk th.wk-lab { position: sticky; left: 0; z-index: 2; width: 86px; box-shadow: -4px 0 0 var(--bg), 4px 0 0 var(--bg); }
+  .wk thead th.wk-lab { background: var(--bg); z-index: 3; }
+  .wk .wk-hidden-row th.wk-lab { position: static; box-shadow: none; }
+  .wk-scroll { scroll-snap-type: x proximity; }
+  .wk thead th.wk-day { scroll-snap-align: start; scroll-margin-left: 92px; }
+}
