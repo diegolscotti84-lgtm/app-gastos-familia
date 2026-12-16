@@ -1184,3 +1184,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .gx-meta { overflow: hidden; }
 .tk-row .gx-date { overflow: hidden; text-overflow: ellipsis; }
 .tk-line-s { white-space: normal; }
+
+/* Versión 138: en Gastos Fijos, el concepto de lo que aún no está pagado sale en rojo anaranjado */
+.gx-row.house-pending .gx-title { color: #FB7A4A; }
