@@ -1209,3 +1209,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 [data-theme="dark"] .acc-tag.t-ok { background: #173a27; color: #b9f0c9; }
 [data-theme="dark"] .acc-tag.t-pend { background: #4a3714; color: #ffdca3; }
 @media (max-width: 380px) { .extra-totals { padding: 8px 8px; } .extra-totals .acc-totals { font-size: 11px; } .extra-totals .sum-line { font-size: 11px; } .extra-totals .sum-line .acc-tag { padding: 0 5px; } }
+/* Versión 139: cada línea del gasto en una sola línea (también desplegado) */
+.gx-row.open .gx-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-detail .gx-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
