@@ -1160,9 +1160,9 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 [data-theme="dark"] .debt-btn.del { color: #f87171; }
 
 /* Versión 136: Deudas más compacta (pendiente destacado, nº de cuotas en una línea y Añadir deuda desplegable) */
-.debt-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--tile); border: 1px solid var(--gx-acc); }
+.debt-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--pend-bg); border: 1px solid var(--pend-line); }
 .debt-total span { font-size: .9rem; font-weight: 700; color: var(--gx-muted); }
-.debt-total b { font-size: 1.6rem; font-weight: 800; color: var(--gx-acc); white-space: nowrap; }
+.debt-total b { font-size: 1.6rem; font-weight: 800; color: var(--pend-line); white-space: nowrap; }
 .inst-line { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--gx-line); border-radius: 12px; font-size: .9rem; color: var(--gx-ink); }
 .inst-line label { flex: 1 1 auto; margin: 0; font-weight: 600; }
 .inst-line input { flex: 0 0 72px; width: 72px; padding: 6px 8px; font-size: .95rem; text-align: center; min-height: 0; }
