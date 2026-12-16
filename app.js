@@ -6730,7 +6730,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '141';
+  var APP_VERSION = '142';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -6760,6 +6760,11 @@
   }
   applyTheme();
   checkUpdateResult();
+  checkPendingUpdate();
+  setInterval(checkPendingUpdate, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') checkPendingUpdate();
+  });
 
   // Pantalla de carga: logo estático, y el GIF animado si carga; se oculta a los 1,5 s como máximo.
   (function () {
@@ -6819,6 +6824,22 @@
       : 'No se pudo actualizar: sigue instalada la versión ' + APP_VERSION + ' y la última es la ' + expect +
         '. Prueba a borrar datos del sitio en el navegador.';
     try { localStorage.setItem('gf_update_msg', msg); } catch (e) { /* ignorar */ }
+  }
+
+  // Aviso "hay actualización pendiente": compara la versión cargada con version.json del servidor (sin caché).
+  // Se muestra solo si el servidor tiene una versión más nueva; al tocarlo (o al recargar) se aplica.
+  function checkPendingUpdate() {
+    if (!window.fetch) return;
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var el = document.getElementById('update-pending');
+        if (!el || !j) return;
+        var remote = String(j.version);
+        var newer = remote !== APP_VERSION && !(Number(remote) < Number(APP_VERSION));
+        el.classList.toggle('hidden', !newer);
+      })
+      .catch(function () { /* sin conexión: no se avisa */ });
   }
 
   function refreshApp() {
