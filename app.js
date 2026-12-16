@@ -3174,7 +3174,7 @@
     var open = !!S.todoOpen;
     var html = '<div id="todo-block" class="todo-block' + (open ? ' is-open' : '') + '">' +
       '<button type="button" class="todo-head" data-action="todo-fold" aria-expanded="' + open + '">' +
-      '<span>✔ TAREAS</span><span class="todo-head-r">' +
+      '<span>TAREAS</span><span class="todo-head-r">' +
       (pend.length ? pend.length + (pend.length === 1 ? ' pendiente' : ' pendientes') : 'Nada pendiente') +
       ' <span class="todo-arrow">' + (open ? '▾' : '▸') + '</span></span></button>';
     if (!open) return html + '</div>';
@@ -6666,7 +6666,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '140';
+  var APP_VERSION = '141';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
