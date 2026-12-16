@@ -896,12 +896,13 @@
       partnerRem += rem - mine;
     });
 
-    html += '<div class="card">' + monthNavHtml(month) + '<p class="big">Pendiente total: ' + GF.formatCents(totalRem) + '</p>' +
+    html += '<div class="card">' + monthNavHtml(month) +
+      '<div class="debt-total"><span>Pendiente total</span><b>' + GF.formatCents(totalRem) + '</b></div>' +
       '<p>Cuotas de este mes (' + esc(monthLabel(month)) + '): <b>' + GF.formatCents(monthDue) + '</b></p>' +
       '<p>Tú debes: <b>' + GF.formatCents(myRem) + '</b>' +
       (p ? ' · ' + esc(partnerName()) + ' debe: <b>' + GF.formatCents(partnerRem) + '</b>' : '') + '</p></div>';
 
-    if (!S.debts.length) html += '<p class="empty">Todavía no hay deudas. Añade la primera abajo.</p>';
+    if (!S.debts.length) html += '<p class="empty">Todavía no hay deudas. Pulsa Añadir deuda.</p>';
 
     S.debts.forEach(function (d) {
       var st = GF.debtStatus(d, [], a, b);
@@ -934,10 +935,10 @@
           '<label>Cómo<select id="pay-how-' + esc(d.id) + '">' + methodOptions(null) + '</select></label>' +
           payOptionsHtml(d, cuotas, rem) +
           '</div>' +
-          '<div class="card compact inst-edit"><label>Número de cuotas de esta deuda' +
-          '<input id="inst-n-' + esc(d.id) + '" type="number" min="1" max="360" inputmode="numeric" value="' + d.installments + '"></label>' +
-          '<button type="button" class="btn block" data-action="set-installments" data-id="' + esc(d.id) + '">Cambiar número de cuotas</button>' +
-          '<p class="muted">Las cuotas se vuelven a calcular. No se puede cambiar si ya hay cuotas pagadas.</p></div>' +
+          '<div class="inst-line" title="Las cuotas se vuelven a calcular. No se puede cambiar si ya hay cuotas pagadas.">' +
+          '<label for="inst-n-' + esc(d.id) + '">Número de cuotas</label>' +
+          '<input id="inst-n-' + esc(d.id) + '" type="number" min="1" max="360" inputmode="numeric" value="' + d.installments + '">' +
+          '<button type="button" class="icon-btn debt-ic" data-action="set-installments" data-id="' + esc(d.id) + '" aria-label="Guardar número de cuotas" title="Guardar">' + ICON_SAVE + '</button></div>' +
           (FEATURE_PERDON ? forgivenessHtml(d) : '');
         cuotas.forEach(function (x) {
           var isPaid = !!x.paid_on;
@@ -964,7 +965,10 @@
 
     var editing = null;
     S.debts.forEach(function (d) { if (d.id === S.editingDebtId) editing = d; });
-    html += '<form id="debt-form" class="card form">' +
+    var addOpen = !!editing || S.debtAddOpen;
+    html += '<button type="button" class="btn block debt-add' + (addOpen ? ' open' : '') + '" data-action="toggle-debt-add" aria-expanded="' + (addOpen ? 'true' : 'false') + '">' +
+      (editing ? 'Editar deuda' : 'Añadir deuda') + ' <span class="debt-add-caret">' + (addOpen ? '▲' : '▼') + '</span></button>';
+    if (addOpen) html += '<form id="debt-form" class="card form">' +
       '<h2>' + (editing ? 'Editar deuda' : 'Nueva deuda') + '</h2>' +
       '<label>Nombre de la partida<input name="dname" maxlength="120" required value="' +
       esc(editing ? editing.name : '') + '"></label>' +
@@ -993,17 +997,10 @@
       .sort(function (x, y) { return x.number - y.number; });
     if (!pend.length) return '';
     var uniform = pend.every(function (x) { return x.amount_cents === pend[0].amount_cents; });
-    var two = pend.length > 1 ? pend[0].amount_cents + pend[1].amount_cents : 0;
     var s = '<p class="muted">Te quedan <b>' + pend.length + '</b> cuotas' +
       (uniform ? ' de ' + GF.formatCents(pend[0].amount_cents) : ' (importes distintos)') +
       ' · pendiente real <b>' + GF.formatCents(rem) + '</b></p>';
-    s += '<button type="button" class="btn primary block" data-action="pay-next" data-n="1" data-id="' + esc(d.id) +
-      '">Saldar la próxima cuota (' + esc(monthLabel(pend[0].due_month)) + ', ' + GF.formatCents(pend[0].amount_cents) + ')</button>';
-    if (pend.length > 1) {
-      s += '<button type="button" class="btn primary block" data-action="pay-next" data-n="2" data-id="' + esc(d.id) +
-        '">Saldar las 2 próximas (' + GF.formatCents(two) + ')</button>';
-    }
-    s += '<button type="button" class="btn block" data-action="pay-all" data-id="' + esc(d.id) +
+    s += '<button type="button" class="btn primary block" data-action="pay-all" data-id="' + esc(d.id) +
       '">Saldar todas las pendientes (' + pend.length + ' · ' + GF.formatCents(rem) + ')</button>';
     return s;
   }
@@ -2020,10 +2017,11 @@
     // Bloque de totales: las 3 líneas juntas (cuotas de Gastos Fijos, gastos extra y reparto por cuenta).
     var pp = casaPaidPending(month);
     html += '<div id="extra-totals" class="extra-totals">' +
-      '<p class="casa-paid">Gastos fijos · Pagado: <b>' + GF.formatCents(pp.paid) + '</b> · Pendiente: <b>' + GF.formatCents(pp.pending) + '</b></p>' +
-      '<p class="extra-total">' + list.length + (list.length === 1 ? ' gasto extra' : ' gastos extra') + ' · total <b>' +
+      '<p class="casa-paid sum-line"><span class="acc-tag t-ok">Fijos pagado</span> <b>' + GF.formatCents(pp.paid) +
+      '</b> · <span class="acc-tag t-pend">Pendiente</span> <b>' + GF.formatCents(pp.pending) + '</b></p>' +
+      '<p class="extra-total sum-line"><span class="acc-tag t-extra">' + list.length + ' extra</span> total <b>' +
       GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b>' +
-      (list.length ? ' · ✔ ' + list.filter(function (x) { return x.validated; }).length + ' de ' + list.length + ' validados' : '') + '</p>';
+      (list.length ? ' · <span class="acc-tag t-ok">✔ ' + list.filter(function (x) { return x.validated; }).length + '/' + list.length + ' validados</span>' : '') + '</p>';
     if (!acc && !q && Object.keys(byAcc).length > 1) {
       html += '<p class="acc-totals">' + Object.keys(byAcc).map(function (k) {
         return accountTagHtml(k || null) + ' <b>' + GF.formatCents(byAcc[k]) + '</b>';
@@ -2597,6 +2595,7 @@
     req.then(function (r) {
       if (r.error) throw r.error;
       S.editingDebtId = null;
+      S.debtAddOpen = false;
       toast('Deuda guardada');
       return loadAll();
     }).then(function () {
@@ -4654,6 +4653,7 @@
   // Iconos de los botones de cada gasto fijo (mismo trazo que el lápiz de la lista de la compra).
   var ICON_UNDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
   var ICON_TICKET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>';
+  var ICON_SAVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg>';
   var ICON_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
   var ICON_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
@@ -6814,8 +6814,15 @@
         renderDeudas();
         scrollToForm('debt-form');
         break;
+      case 'toggle-debt-add':
+        if (S.editingDebtId) { S.editingDebtId = null; S.debtAddOpen = false; }
+        else S.debtAddOpen = !S.debtAddOpen;
+        renderDeudas();
+        if (S.debtAddOpen) scrollToForm('debt-form');
+        break;
       case 'cancel-debt-edit':
         S.editingDebtId = null;
+        S.debtAddOpen = false;
         renderDeudas();
         break;
       case 'delete-debt': deleteDebt(id); break;
