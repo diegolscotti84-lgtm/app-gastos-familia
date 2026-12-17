@@ -39,7 +39,6 @@
     houseItems: [],
     housePayments: [],
     housePayItem: null,
-    housePayEdit: null,
     shoppingItems: [],
     shopBuyId: null,
     shopEditId: null,
@@ -4825,7 +4824,7 @@
     var inlineEdit = function (id) {
       if (S.houseEditId !== id) return '';
       editShown = true;
-      return houseFormHtml(id);
+      return houseFormHtml(id, housePaymentOf(id, month));
     };
 
     // Grupos: Casa, Niños y uno "Personal <nombre>" por cada miembro (yo primero).
@@ -4882,7 +4881,6 @@
               ? '<button type="button" class="gx-pill" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '">' + ICON_TICKET + 'Ver ticket</button>'
               : pay && 'receipt_path' in pay ? '<button type="button" class="gx-pill" data-action="add-receipt-cam" data-id="' + esc(pay.id) + '">' + ICON_CAM + 'Foto</button>' +
                 '<button type="button" class="gx-pill" data-action="add-receipt" data-id="' + esc(pay.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
-            (pay && pay.id ? '<button type="button" class="gx-pill" data-action="edit-house-pay" data-id="' + esc(pay.id) + '">' + ICON_PENCIL + 'Editar pago</button>' : '') +
             '<button type="button" class="gx-pill danger" data-action="delete-house" data-id="' + esc(it.id) + '">' + TRASH_SVG + 'Borrar</button>' +
             '</div>';
         }
@@ -4903,20 +4901,6 @@
           detail: det
         });
         html += inlineEdit(it.id);
-        if (pay && pay.id && S.housePayEdit === pay.id) {
-          // Corregir un pago ya registrado: quién lo pagó, cómo, importe y fecha.
-          html += '<form id="house-payedit-form" class="card form compact">' +
-            '<input type="hidden" name="hpay" value="' + esc(pay.id) + '">' +
-            '<input type="hidden" name="hitem" value="' + esc(it.id) + '">' +
-            '<label>Importe (€)<input name="hamount" inputmode="decimal" required value="' + GF.centsToInput(pay.amount_cents) + '"></label>' +
-            '<label>Fecha<input name="hdate" type="date" required value="' + esc(pay.paid_on || todayIso()) + '"></label>' +
-            '<label>Quién pagó<select name="hpaidby">' + payerOptions(pay.paid_by || null) + '</select></label>' +
-            '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
-            '<label>Cómo<select name="hmethod">' + methodOptions(pay.payment_method || null) + '</select></label>' +
-            '<button type="submit" class="btn primary block">Guardar cambios del pago</button>' +
-            '<button type="button" class="btn block" data-action="cancel-house-pay-edit">Cancelar</button>' +
-            '</form>';
-        }
         if (!pay && S.housePayItem === it.id) {
           html += '<form id="house-pay-form" class="card form compact">' +
             '<input type="hidden" name="hitem" value="' + esc(it.id) + '">' +
@@ -4964,7 +4948,8 @@
     return html;
   }
 
-  function houseFormHtml(id) {
+  // pay: el pago de este gasto en el mes que se está viendo (si ya está pagado), para corregirlo desde el mismo lápiz.
+  function houseFormHtml(id, pay) {
     var it = null;
     if (id !== 'new') S.houseItems.forEach(function (x) { if (x.id === id) it = x; });
     var d = !it && id === 'new' ? S.houseDraft : null;
@@ -5005,6 +4990,15 @@
       esc(it && it.end_month ? it.end_month : '') + '"></label>' +
       '<label>Pagos en meses concretos: una línea por pago, "AAAA-MM importe" (ej: 2027-01 94,00)' +
       '<textarea name="hlines" rows="4">' + esc(lines) + '</textarea></label>' +
+      (it && pay && pay.id
+        ? '<h3>Pago de ' + esc(monthLabel(pay.due_month)) + '</h3>' +
+          '<input type="hidden" name="ppay" value="' + esc(pay.id) + '">' +
+          '<label>Importe pagado (€)<input name="pamount" inputmode="decimal" required value="' + GF.centsToInput(pay.amount_cents) + '"></label>' +
+          '<label>Fecha del pago<input name="pdate" type="date" required value="' + esc(pay.paid_on || todayIso()) + '"></label>' +
+          '<label>Quién pagó<select name="ppaidby">' + payerOptions(pay.paid_by || null) + '</select></label>' +
+          '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
+          '<label>Cómo<select name="pmethod">' + methodOptions(pay.payment_method || null) + '</select></label>'
+        : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
       (it ? '<button type="button" class="btn danger block" data-action="delete-house" data-id="' + esc(it.id) + '">Borrar gasto</button>' : '') +
       '<button type="button" class="btn block" data-action="cancel-house">Cancelar</button>' +
@@ -5014,6 +5008,8 @@
   function saveHouseItem(form) {
     var name = form.elements.hname.value.trim();
     if (!name) { toast('Pon un nombre', true); return; }
+    var payEdit = housePayEditFromForm(form);
+    if (payEdit === false) return;
     var freq = form.elements.hfreq.value;
     var group = form.elements.hgroup.value;
     var sp = splitPayload(form.elements.hsplit.value);
@@ -5081,6 +5077,8 @@
           return itemId;
         });
       });
+    }).then(function (itemId) {
+      if (payEdit) return replaceHousePayment(payEdit.old, payEdit.row, itemId || id);
     }).then(function () {
       S.houseEditId = null;
       S.houseDraft = null;
@@ -5168,53 +5166,46 @@
     });
   }
 
-  // Edita un pago ya registrado. Se crea el pago corregido y se borra el anterior, para que la
-  // diferencia entre los dos (debt_ledger, enlazada al pago) se rehaga con los datos nuevos.
-  function saveHousePaymentEdit(form) {
-    var cents = GF.parseEuros(form.elements.hamount.value);
-    if (cents === null || cents < 0) { toast('Importe no válido', true); return; }
-    var date = form.elements.hdate.value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
-    var oldId = form.elements.hpay.value;
-    var itemId = form.elements.hitem.value;
-    var old = S.housePayments.filter(function (x) { return x.id === oldId; })[0];
-    if (!old) { toast('No encuentro el pago', true); return; }
+  // Lee del editor del gasto los datos del pago del mes. null = no hay pago o no cambió nada;
+  // false = dato no válido (ya avisado).
+  function housePayEditFromForm(form) {
+    var el = form.elements;
+    if (!el.ppay) return null;
+    var old = S.housePayments.filter(function (x) { return x.id === el.ppay.value; })[0];
+    if (!old) return null;
+    var cents = GF.parseEuros(el.pamount.value);
+    if (cents === null || cents < 0) { toast('Importe del pago no válido', true); return false; }
+    var date = el.pdate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha del pago no válida', true); return false; }
+    var paidBy = el.ppaidby.value || null;
+    var method = el.pmethod.value || null;
+    if (cents === old.amount_cents && date === old.paid_on && paidBy === (old.paid_by || null) &&
+        method === (old.payment_method || null)) return null;
     var row = {
-      household_id: S.householdId,
-      item_id: itemId,
-      due_month: old.due_month,
-      amount_cents: cents,
-      paid_on: date,
-      paid_by: form.elements.hpaidby.value || null,
-      payment_method: form.elements.hmethod.value || null
+      household_id: S.householdId, item_id: old.item_id, due_month: old.due_month,
+      amount_cents: cents, paid_on: date, paid_by: paidBy, payment_method: method
     };
     if (old.receipt_path) row.receipt_path = old.receipt_path;
-    setBusy(form, true);
-    var created;
-    // Solo puede haber un pago por gasto y mes: primero se borra el anterior (con su diferencia en
-    // Deudas) y luego se crea el corregido. Si falla, se vuelve a poner el pago anterior tal cual.
+    return { old: old, row: row };
+  }
+
+  // Corrige un pago ya registrado. Solo puede haber un pago por gasto y mes: primero se borra el
+  // anterior (con su diferencia en Deudas) y luego se crea el corregido. Si falla, se repone el anterior.
+  function replaceHousePayment(old, row, itemId) {
     var restore = {};
     ['household_id', 'item_id', 'due_month', 'amount_cents', 'paid_on', 'paid_by', 'payment_method', 'receipt_path'].forEach(function (k) {
       if (k in old) restore[k] = old[k];
     });
-    sb.from('house_payments').delete().eq('id', oldId).then(function (d) {
+    return sb.from('house_payments').delete().eq('id', old.id).then(function (d) {
       if (d.error) throw d.error;
       return sb.from('house_payments').insert(row).select().single().then(function (r) {
-        if (!r.error) { created = r.data; return; }
+        if (!r.error) { addHouseLedger(r.data, itemId); return; }
         return sb.from('house_payments').insert(restore).select().single().then(function (back) {
           if (!back.error) addHouseLedger(back.data, itemId);
           throw r.error;
         });
       });
-    }).then(function () {
-      S.housePayEdit = null;
-      addHouseLedger(created, itemId);
-      toast('Pago corregido');
-      return loadAll();
-    }).then(function () {
-      renderAll();
-      setTab('casa');
-    }).catch(function (e) { failForm(form, e); });
+    });
   }
 
   function undoHousePayment(id) {
@@ -6833,7 +6824,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '145';
+  var APP_VERSION = '146';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7140,14 +7131,6 @@
         renderCasa();
         break;
       case 'undo-house': undoHousePayment(id); break;
-      case 'edit-house-pay':
-        S.housePayEdit = S.housePayEdit === id ? null : id;
-        renderCasa();
-        break;
-      case 'cancel-house-pay-edit':
-        S.housePayEdit = null;
-        renderCasa();
-        break;
       case 'undo-house-ask':
         if (window.confirm('¿Deshacer el pago de este mes?')) undoHousePayment(id);
         break;
@@ -7571,7 +7554,6 @@
       case 'debt-form': saveDebt(f); break;
       case 'movement-form': saveMovement(f); break;
       case 'house-pay-form': saveHousePayment(f); break;
-      case 'house-payedit-form': saveHousePaymentEdit(f); break;
       case 'house-item-form': saveHouseItem(f); break;
       case 'ticket-form': saveTicket(f); break;
       case 'shop-finish-form': saveShopFinish(f); break;
