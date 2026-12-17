@@ -4350,7 +4350,7 @@
     });
   }
 
-  // Pide a Google la lista de modelos de esta clave y elige uno de visión que sirva para generateContent.
+  // Pide a Google la lista de modelos de esta clave y elige los de visión que sirvan para generateContent.
   function pickGeminiModels(key, cb, signal) {
     if (S.geminiModels) { cb(null, S.geminiModels); return; }
     fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key),
@@ -4367,16 +4367,10 @@
             var methods = m.supportedGenerationMethods || [];
             var name = String(m.name || '').replace('models/', '');
             // Solo modelos estables (sin preview ni experimental) de uso general, que no sean de audio, imagen o voz.
-            return methods.indexOf('generateContent') >= 0 && /gemini/.test(name) &&
+            return methods.indexOf('generateContent') >= 0 && /^gemini-\d/.test(name) &&
               /flash/.test(name) && !/preview|exp|tts|image|embedding|live|audio|thinking/.test(name);
           }).map(function (m) { return String(m.name).replace('models/', ''); });
-          // Orden: versión más nueva primero; a igual versión, flash antes que flash-lite.
-          list.sort(function (a, b) {
-            var va = (a.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1];
-            var vb = (b.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1];
-            if (parseFloat(vb) !== parseFloat(va)) return parseFloat(vb) - parseFloat(va);
-            return /lite/.test(a) - /lite/.test(b);
-          });
+          list = sortGeminiModels(list);
           if (!list.length) { cb(new Error('Tu clave no tiene ningún modelo de Gemini con visión disponible.')); return; }
           S.geminiModels = list;
           cb(null, list);
@@ -4384,39 +4378,106 @@
       }).catch(function (e) { cb(new Error('Sin conexión con Gemini: ' + errMsg(e))); });
   }
 
-  // Llama a Gemini con el primer modelo de la lista que responda; si uno da 404, pasa al siguiente.
-  // Si un modelo va saturado (503) o sin cuota (429), se prueba el siguiente; si todos fallan, se espera 2,5 s y se reintenta una vez.
+  // Primero los modelos estables y probados para leer tickets; luego el resto, del más nuevo al más antiguo.
+  var GEMINI_PREFERRED = ['gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+  function sortGeminiModels(list) {
+    var ver = function (n) { return parseFloat((n.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1]); };
+    return list.slice().sort(function (a, b) {
+      var pa = GEMINI_PREFERRED.indexOf(a), pb = GEMINI_PREFERRED.indexOf(b);
+      if (pa < 0) pa = 99;
+      if (pb < 0) pb = 99;
+      if (pa !== pb) return pa - pb;
+      if (/lite/.test(a) !== /lite/.test(b)) return /lite/.test(a) ? 1 : -1;
+      return ver(b) - ver(a);
+    });
+  }
+
+  // Forma fija de la respuesta: así Gemini no se enrolla ni se queda generando espacios sin fin.
+  var TICKET_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      store: { type: 'STRING', nullable: true },
+      date: { type: 'STRING', nullable: true },
+      total_eur: { type: 'NUMBER', nullable: true },
+      card_last4: { type: 'STRING', nullable: true },
+      lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+        name: { type: 'STRING' }, qty: { type: 'NUMBER', nullable: true }, price_eur: { type: 'NUMBER', nullable: true }
+      } } }
+    }
+  };
+
+  // plain: petición mínima, por si un modelo no acepta el esquema o el ajuste de razonamiento.
+  function geminiRequestBody(model, b64, plain) {
+    var gc = { responseMimeType: 'application/json', maxOutputTokens: 8192 };
+    if (!plain) {
+      gc.responseSchema = TICKET_SCHEMA;
+      // Razonamiento corto: leer un ticket no necesita pensar mucho y así tarda segundos, no minutos.
+      if (/^gemini-2\.5-flash/.test(model)) gc.thinkingConfig = { thinkingBudget: 0 };
+      else if (/^gemini-([3-9]|\d\d)/.test(model)) gc.thinkingConfig = { thinkingLevel: 'low' };
+    }
+    return JSON.stringify({
+      contents: [{ parts: [{ text: TICKET_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
+      generationConfig: gc
+    });
+  }
+
+  // Saca el JSON del ticket de la respuesta de Gemini (ignora las partes de "pensamiento").
+  function parseGeminiTicket(json) {
+    var cand = (json.candidates || [])[0] || {};
+    var text = ((cand.content || {}).parts || []).filter(function (p) { return p.text && !p.thought; })
+      .map(function (p) { return p.text; }).join('');
+    if (!text) throw new Error('respuesta vacía' + (cand.finishReason ? ' (' + cand.finishReason + ')' : ''));
+    return JSON.parse(text.replace(/^\s*```(json)?\s*|\s*```\s*$/g, '').trim());
+  }
+
+  var GEMINI_MODEL_TIMEOUT_S = 35;
+
+  // Llama a Gemini con el primer modelo de la lista que responda. Si un modelo no existe (404), va saturado
+  // (503/429) o tarda más de GEMINI_MODEL_TIMEOUT_S segundos, se prueba el siguiente.
   // signal: permite cancelar la lectura (botón Cancelar o tiempo máximo agotado).
-  function askGemini(key, b64, idx, cb, retried, signal) {
+  // onStep: avisa de qué modelo se está probando, para mostrarlo en pantalla.
+  function askGemini(key, b64, idx, cb, retried, signal, onStep, plain) {
     if (signal && signal.aborted) return;
     if (!S.geminiModels) {
       pickGeminiModels(key, function (err) {
         if (err) { cb(err); return; }
-        askGemini(key, b64, 0, cb, false, signal);
+        askGemini(key, b64, 0, cb, false, signal, onStep);
       }, signal);
       return;
     }
     var models = S.geminiModels;
-    if (idx >= models.length) { cb(new Error('Ningún modelo de Gemini respondió. Prueba más tarde.')); return; }
+    if (idx >= models.length) { cb(new Error('Ningún modelo de Gemini respondió a tiempo. Prueba más tarde.')); return; }
     var model = models[idx];
+    var next = function () { askGemini(key, b64, idx + 1, cb, retried, signal, onStep); };
+    if (onStep) onStep(model);
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timedOut = false;
+    var timer = setTimeout(function () { timedOut = true; if (ctrl) ctrl.abort(); }, GEMINI_MODEL_TIMEOUT_S * 1000);
+    var onOuterAbort = function () { if (ctrl) ctrl.abort(); };
+    if (signal && signal.addEventListener) signal.addEventListener('abort', onOuterAbort);
+    var cleanup = function () {
+      clearTimeout(timer);
+      if (signal && signal.removeEventListener) signal.removeEventListener('abort', onOuterAbort);
+    };
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model +
       ':generateContent?key=' + encodeURIComponent(key);
     fetch(url, {
       method: 'POST',
-      signal: signal,
+      signal: ctrl ? ctrl.signal : undefined,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: TICKET_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
-        generationConfig: { responseMimeType: 'application/json' }
-      })
+      body: geminiRequestBody(model, b64, plain)
     }).then(function (res) {
       return res.text().then(function (body) {
+        cleanup();
+        if (signal && signal.aborted) return;
         var busy = res.status === 503 || res.status === 429;
-        if ((res.status === 404 || busy) && idx + 1 < models.length) {
-          return askGemini(key, b64, idx + 1, cb, retried, signal);
+        if (res.status === 400 && !plain) {
+          // El modelo no acepta algún ajuste: se repite la petición sin esquema ni razonamiento.
+          return askGemini(key, b64, idx, cb, retried, signal, onStep, true);
         }
+        if ((res.status === 404 || busy) && idx + 1 < models.length) return next();
         if (busy && !retried) {
-          return setTimeout(function () { askGemini(key, b64, 0, cb, true, signal); }, 2500);
+          return setTimeout(function () { askGemini(key, b64, 0, cb, true, signal, onStep); }, 2500);
         }
         if (!res.ok) {
           var detail = '';
@@ -4424,16 +4485,25 @@
           cb(new Error('Gemini (modelo ' + model + ', app versión ' + APP_VERSION + ') respondió error ' + res.status + ': ' + detail));
           return;
         }
+        var data;
         try {
-          var json = JSON.parse(body);
-          var text = json.candidates[0].content.parts[0].text;
-          toast('Ticket leído con el modelo ' + model);
-          cb(null, JSON.parse(text.replace(/^```json\s*|```$/g, '').trim()));
+          data = parseGeminiTicket(JSON.parse(body));
         } catch (e) {
-          cb(new Error('No pude leer la respuesta de Gemini (modelo ' + model + ')'));
+          if (idx + 1 < models.length) return next();
+          cb(new Error('No pude leer la respuesta de Gemini (modelo ' + model + '): ' + errMsg(e)));
+          return;
         }
+        toast('Ticket leído con el modelo ' + model);
+        cb(null, data);
       });
     }).catch(function (e) {
+      cleanup();
+      if (signal && signal.aborted) return;
+      if (timedOut) {
+        if (idx + 1 < models.length) return next();
+        cb(new Error('Gemini (modelo ' + model + ') no respondió en ' + GEMINI_MODEL_TIMEOUT_S + ' segundos.'));
+        return;
+      }
       cb(new Error('Sin conexión con Gemini: ' + errMsg(e)));
     });
   }
@@ -4447,13 +4517,14 @@
         // Si algo falla al reducir la foto, se avisa en vez de quedarse esperando para siempre.
         var b64;
         try {
-          var max = 1280;
-          var scale = Math.min(1, max / Math.max(img.width, img.height));
+          // Hasta ~3 megapíxeles y 4096 px de lado: los tickets largos (capturas de la app del súper)
+          // seguían siendo ilegibles al reducirlos a 1280 px de alto.
+          var scale = Math.min(1, Math.sqrt(3000000 / (img.width * img.height)), 4096 / Math.max(img.width, img.height));
           var canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(img.width * scale));
           canvas.height = Math.max(1, Math.round(img.height * scale));
           canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          b64 = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+          b64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
         } catch (e) {
           cb(new Error('No se pudo preparar la foto: ' + errMsg(e)));
           return;
@@ -4494,7 +4565,7 @@
   }
 
   // Lectura en curso: se puede cancelar y tiene un tiempo máximo, para que nunca se quede colgada.
-  var TICKET_TIMEOUT_S = 60;
+  var TICKET_TIMEOUT_S = 90;
   var ticketJob = null;
 
   function stopTicketJob() {
@@ -4519,7 +4590,8 @@
     box.innerHTML = '<div class="ticket-reading-card">' +
       '<div class="ticket-reading-spin" aria-hidden="true"></div>' +
       '<p class="ticket-reading-title">Leyendo el ticket…</p>' +
-      '<p class="ticket-reading-sub muted" id="ticket-reading-sub">Suele tardar entre 5 y 20 segundos</p>' +
+      '<p class="ticket-reading-sub muted" id="ticket-reading-sub">Preparando la foto</p>' +
+      '<p class="ticket-reading-hint muted">Suele tardar entre 5 y 20 segundos</p>' +
       '<button type="button" class="btn block" id="ticket-reading-cancel">Cancelar lectura</button></div>';
     document.body.appendChild(box);
     document.getElementById('ticket-reading-cancel').onclick = cancelTicketRead;
@@ -4527,8 +4599,8 @@
       var sub = document.getElementById('ticket-reading-sub');
       if (!sub) return;
       var secs = Math.round((Date.now() - job.started) / 1000);
-      sub.textContent = secs < 20 ? 'Suele tardar entre 5 y 20 segundos · ' + secs + ' s' :
-        'Está tardando más de lo normal · ' + secs + ' s (se para sola a los ' + TICKET_TIMEOUT_S + ' s)';
+      sub.textContent = (job.step ? job.step + ' · ' : '') + secs + ' s' +
+        (secs < 25 ? '' : ' · tarda más de lo normal (se para sola a los ' + TICKET_TIMEOUT_S + ' s)');
     }, 1000);
   }
 
@@ -4558,7 +4630,8 @@
     S.ticketTargetId = null;
     var job = {
       started: Date.now(),
-      ctrl: typeof AbortController !== 'undefined' ? new AbortController() : null
+      ctrl: typeof AbortController !== 'undefined' ? new AbortController() : null,
+      step: 'Preparando la foto'
     };
     ticketJob = job;
     S.ticketRead = { status: 'loading', file: file, fromSuper: fromSuper };
@@ -4573,15 +4646,20 @@
       scrollToTicketResult();
     };
     job.timer = setTimeout(function () {
-      finish(new Error('La lectura del ticket tardó más de ' + TICKET_TIMEOUT_S + ' segundos y se ha parado. ' +
-        'Revisa la conexión y prueba otra vez, mejor con la foto recta y bien iluminada.'));
+      finish(new Error('La lectura del ticket tardó más de ' + TICKET_TIMEOUT_S + ' segundos y se ha parado ' +
+        '(se quedó en: ' + job.step + '; app versión ' + APP_VERSION + '). Revisa la conexión y prueba otra vez.'));
     }, TICKET_TIMEOUT_S * 1000);
     imageToBase64(file, function (err, b64) {
       if (ticketJob !== job) return;
       if (err) { finish(err); return; }
       var signal = job.ctrl ? job.ctrl.signal : null;
-      if (key) askGemini(key, b64, 0, finish, false, signal);
-      else askServer(b64, finish, signal);
+      if (key) {
+        job.step = 'Preguntando a Gemini';
+        askGemini(key, b64, 0, finish, false, signal, function (model) { job.step = 'Preguntando a Gemini (' + model + ')'; });
+      } else {
+        job.step = 'Esperando al servidor';
+        askServer(b64, finish, signal);
+      }
     });
   }
 
@@ -4607,12 +4685,15 @@
     box.id = 'camera-box';
     box.className = 'camera-box';
     box.innerHTML = '<video id="camera-video" autoplay playsinline muted></video>' +
-      '<div class="camera-actions"><button type="button" class="btn primary" id="camera-shot">Disparar</button>' +
+      '<div class="camera-actions"><button type="button" class="btn primary" id="camera-shot">Tomar foto</button>' +
       '<button type="button" class="btn" id="camera-cancel">Cancelar</button></div>';
     document.body.appendChild(box);
     document.getElementById('camera-cancel').onclick = closeCamera;
     document.getElementById('camera-shot').onclick = takeShot;
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+    // Se pide la máxima resolución de la cámara trasera (antes salía a la resolución por defecto, unos 640x480).
+    navigator.mediaDevices.getUserMedia({ video: {
+      facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 2160 }
+    }, audio: false })
       .then(function (stream) {
         camStream = stream;
         document.getElementById('camera-video').srcObject = stream;
@@ -4623,19 +4704,39 @@
       });
   }
 
-  function takeShot() {
-    var video = document.getElementById('camera-video');
-    if (!video || !video.videoWidth) { toast('Espera un segundo a que se vea la imagen', true); return; }
+  // Pasa la foto hecha a la lectura del ticket.
+  function useShot(blob) {
+    closeCamera();
+    if (!blob) { toast('No se pudo hacer la foto', true); return; }
+    blob.name = 'ticket-' + Date.now() + '.jpg';
+    readTicketFile(blob);
+  }
+
+  // Foto a partir de la imagen de la vista previa (plan B si el móvil no deja hacer foto a resolución completa).
+  function shotFromVideo(video) {
     var canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(function (blob) {
-      closeCamera();
-      if (!blob) { toast('No se pudo hacer la foto', true); return; }
-      blob.name = 'ticket-' + Date.now() + '.jpg';
-      readTicketFile(blob);
-    }, 'image/jpeg', 0.9);
+    canvas.toBlob(useShot, 'image/jpeg', 0.92);
+  }
+
+  function takeShot() {
+    var video = document.getElementById('camera-video');
+    if (!video || !video.videoWidth) { toast('Espera un segundo a que se vea la imagen', true); return; }
+    var btn = document.getElementById('camera-shot');
+    if (btn) { btn.disabled = true; btn.textContent = 'Tomando foto…'; }
+    var track = camStream && camStream.getVideoTracks()[0];
+    // Foto de verdad a la resolución completa del sensor (con enfoque), donde el navegador lo permite (Chrome en Android).
+    if (track && typeof window.ImageCapture === 'function') {
+      try {
+        new window.ImageCapture(track).takePhoto().then(function (blob) {
+          if (blob && blob.size) useShot(blob); else shotFromVideo(video);
+        }).catch(function () { shotFromVideo(video); });
+        return;
+      } catch (e) { /* plan B abajo */ }
+    }
+    shotFromVideo(video);
   }
 
   // Tarjeta por sus últimos 4 dígitos.
@@ -6982,7 +7083,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '151';
+  var APP_VERSION = '152';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

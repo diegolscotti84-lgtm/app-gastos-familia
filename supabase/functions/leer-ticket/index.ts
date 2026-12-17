@@ -32,6 +32,49 @@ function publicKey(): string {
 
 let modelsCache: string[] | null = null;
 
+const PREFERRED = ['gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+
+// Forma fija de la respuesta: así Gemini no se enrolla ni se queda generando espacios sin fin.
+const SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    store: { type: 'STRING', nullable: true },
+    date: { type: 'STRING', nullable: true },
+    total_eur: { type: 'NUMBER', nullable: true },
+    card_last4: { type: 'STRING', nullable: true },
+    lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+      name: { type: 'STRING' }, qty: { type: 'NUMBER', nullable: true }, price_eur: { type: 'NUMBER', nullable: true },
+    } } },
+  },
+};
+
+// plain: petición mínima, por si un modelo no acepta el esquema o el ajuste de razonamiento.
+function requestBody(model: string, image: string, mime: string, plain: boolean): string {
+  const gc: Record<string, unknown> = { responseMimeType: 'application/json', maxOutputTokens: 8192 };
+  if (!plain) {
+    gc.responseSchema = SCHEMA;
+    // Razonamiento corto: leer un ticket no necesita pensar mucho y así tarda segundos, no minutos.
+    if (/^gemini-2\.5-flash/.test(model)) gc.thinkingConfig = { thinkingBudget: 0 };
+    else if (/^gemini-([3-9]|\d\d)/.test(model)) gc.thinkingConfig = { thinkingLevel: 'low' };
+  }
+  return JSON.stringify({
+    contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: mime, data: image } }] }],
+    generationConfig: gc,
+  });
+}
+
+// Saca el JSON del ticket de la respuesta de Gemini (ignora las partes de "pensamiento").
+function parseTicket(body: string): unknown {
+  const cand = (JSON.parse(body).candidates || [])[0] || {};
+  const text = ((cand.content || {}).parts || []).filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join('');
+  if (!text) throw new Error('respuesta vacía' + (cand.finishReason ? ' (' + cand.finishReason + ')' : ''));
+  return JSON.parse(text.replace(/^\s*```(json)?\s*|\s*```\s*$/g, '').trim());
+}
+
+// Cada modelo tiene como mucho 30 s; en total, 75 s (la app deja de esperar a los 90 s).
+const MODEL_TIMEOUT_MS = 30_000;
+const TOTAL_MS = 75_000;
+
 // Modelos flash estables con visión, del más nuevo al más antiguo (igual que hacía la app).
 async function pickModels(key: string): Promise<string[]> {
   if (modelsCache) return modelsCache;
@@ -41,14 +84,20 @@ async function pickModels(key: string): Promise<string[]> {
   const list = ((await res.json()).models || [])
     .filter((m: any) => {
       const name = String(m.name || '').replace('models/', '');
-      return (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(name) &&
+      return (m.supportedGenerationMethods || []).includes('generateContent') && /^gemini-\d/.test(name) &&
         /flash/.test(name) && !/preview|exp|tts|image|embedding|live|audio|thinking/.test(name);
     })
     .map((m: any) => String(m.name).replace('models/', ''))
     .sort((a: string, b: string) => {
+      // Primero los modelos estables y probados para tickets; luego el resto, del más nuevo al más antiguo.
+      const pa = PREFERRED.includes(a) ? PREFERRED.indexOf(a) : 99;
+      const pb = PREFERRED.includes(b) ? PREFERRED.indexOf(b) : 99;
+      if (pa !== pb) return pa - pb;
+      const la = Number(/lite/.test(a)), lb = Number(/lite/.test(b));
+      if (la !== lb) return la - lb;
       const va = parseFloat((a.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1] as string);
       const vb = parseFloat((b.match(/gemini-(\d+(\.\d+)?)/) || [0, '0'])[1] as string);
-      return vb !== va ? vb - va : Number(/lite/.test(a)) - Number(/lite/.test(b));
+      return vb - va;
     });
   modelsCache = forced ? [forced, ...list.filter((m: string) => m !== forced)] : list;
   if (!modelsCache.length) throw new Error('La clave del servidor no tiene modelos de Gemini con visión');
@@ -91,28 +140,40 @@ Deno.serve(async (req) => {
   let models: string[];
   try { models = await pickModels(key); } catch (e) { return json({ error: (e as Error).message }, 502); }
 
+  const started = Date.now();
+  const mime = body.mime || 'image/jpeg';
+  let lastProblem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     for (const model of models) {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model +
-        ':generateContent?key=' + encodeURIComponent(key), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: PROMPT }, { inline_data: { mime_type: body.mime || 'image/jpeg', data: image } }] }],
-          generationConfig: { responseMimeType: 'application/json' },
-        }),
-      });
-      if (res.status === 404 || res.status === 429 || res.status === 503) continue;
-      const text = await res.text();
-      if (!res.ok) return json({ error: 'Gemini respondió error ' + res.status, model }, 502);
-      try {
-        const out = JSON.parse(text).candidates[0].content.parts[0].text;
-        return json({ model, data: JSON.parse(out.replace(/^```json\s*|```$/g, '').trim()) });
-      } catch {
-        return json({ error: 'No pude leer la respuesta de Gemini', model }, 502);
+      for (const plain of [false, true]) {
+        const left = TOTAL_MS - (Date.now() - started);
+        if (left < 5_000) return json({ error: 'Gemini no respondió a tiempo (' + lastProblem + '). Prueba otra vez.' }, 504);
+        let res: Response;
+        try {
+          res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model +
+            ':generateContent?key=' + encodeURIComponent(key), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: requestBody(model, image, mime, plain),
+            signal: AbortSignal.timeout(Math.min(MODEL_TIMEOUT_MS, left)),
+          });
+        } catch {
+          lastProblem = model + ' tardó demasiado';
+          break; // siguiente modelo
+        }
+        const text = await res.text();
+        if (res.status === 400 && !plain) { lastProblem = model + ' error 400'; continue; } // sin esquema ni razonamiento
+        if (res.status === 404 || res.status === 429 || res.status === 503) { lastProblem = model + ' error ' + res.status; break; }
+        if (!res.ok) return json({ error: 'Gemini respondió error ' + res.status, model }, 502);
+        try {
+          return json({ model, data: parseTicket(text) });
+        } catch (e) {
+          lastProblem = model + ': ' + (e as Error).message;
+          break;
+        }
       }
     }
     await new Promise((r) => setTimeout(r, 2500));
   }
-  return json({ error: 'Ningún modelo de Gemini respondió. Prueba más tarde.' }, 503);
+  return json({ error: 'Ningún modelo de Gemini respondió (' + lastProblem + '). Prueba más tarde.' }, 503);
 });
