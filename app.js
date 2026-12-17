@@ -4320,10 +4320,30 @@
   // ---------- lectura de tickets con Gemini ----------
   var GEMINI_KEY = 'gf_gemini_key';
   // Sin nombres fijos de modelo: el modelo sale siempre de la lista que Google devuelve para tu clave.
-  var TICKET_PROMPT = 'Eres un lector de tickets de compra de España. Devuelve SOLO JSON con: ' +
-    'store (nombre del comercio), date (YYYY-MM-DD), total_eur (total pagado, número con punto decimal), ' +
-    'card_last4 (últimos 4 dígitos de la tarjeta si aparecen, si no null), ' +
-    'lines (lista de {name, qty, price_eur}). Si no ves un dato, pon null.';
+  // Solo 4 datos (el resto se rellena a mano): así la respuesta es mínima y llega en pocos segundos.
+  var TICKET_PROMPT = 'Lee este ticket de compra de España y devuelve SOLO un JSON con 4 campos: ' +
+    'store (nombre de la cadena o comercio, por ejemplo Lidl, Ahorramas, Mercadona), ' +
+    'date (fecha de la compra en formato YYYY-MM-DD), ' +
+    'total_eur (importe TOTAL pagado, número con punto decimal), ' +
+    'card_last4 (últimos 4 dígitos de la tarjeta si aparecen, por ejemplo de ************3939 sería 3939; si no, null). ' +
+    'No incluyas las líneas de productos. Si no ves un dato, pon null.';
+
+  // "LIDL SUPERMERCADOS S.A.U" -> "Supermercado Lidl".
+  var SUPER_CHAINS = [['lidl', 'Lidl'], ['ahorramas', 'Ahorramas'], ['mercadona', 'Mercadona'], ['carrefour', 'Carrefour'],
+    ['aldi', 'Aldi'], ['alcampo', 'Alcampo'], ['eroski', 'Eroski'], ['hipercor', 'Hipercor'], ['supercor', 'Supercor'],
+    ['consum', 'Consum'], ['dia', 'Dia'], ['bm supermercados', 'BM'], ['simply', 'Simply'], ['coviran', 'Covirán'],
+    ['gadis', 'Gadis'], ['froiz', 'Froiz'], ['condis', 'Condis'], ['caprabo', 'Caprabo'], ['bonpreu', 'Bonpreu'],
+    ['spar', 'Spar'], ['masymas', 'Masymas'], ['hiperusera', 'Hiperusera'], ['family cash', 'Family Cash']];
+  function storeName(raw) {
+    var s = String(raw || '').trim();
+    var low = s.toLowerCase().normalize ? s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') : s.toLowerCase();
+    for (var i = 0; i < SUPER_CHAINS.length; i++) {
+      if (new RegExp('(^|[^a-z])' + SUPER_CHAINS[i][0].replace(' ', '\\s*') + '([^a-z]|$)').test(low.replace(/\s+/g, ' '))) {
+        return 'Supermercado ' + SUPER_CHAINS[i][1];
+      }
+    }
+    return s;
+  }
 
   function geminiKey() {
     try { return localStorage.getItem(GEMINI_KEY) || ''; } catch (e) { return ''; }
@@ -4399,16 +4419,13 @@
       store: { type: 'STRING', nullable: true },
       date: { type: 'STRING', nullable: true },
       total_eur: { type: 'NUMBER', nullable: true },
-      card_last4: { type: 'STRING', nullable: true },
-      lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
-        name: { type: 'STRING' }, qty: { type: 'NUMBER', nullable: true }, price_eur: { type: 'NUMBER', nullable: true }
-      } } }
+      card_last4: { type: 'STRING', nullable: true }
     }
   };
 
   // plain: petición mínima, por si un modelo no acepta el esquema o el ajuste de razonamiento.
   function geminiRequestBody(model, b64, plain) {
-    var gc = { responseMimeType: 'application/json', maxOutputTokens: 8192 };
+    var gc = { responseMimeType: 'application/json', maxOutputTokens: 4096 };
     if (!plain) {
       gc.responseSchema = TICKET_SCHEMA;
       // Razonamiento corto: leer un ticket no necesita pensar mucho y así tarda segundos, no minutos.
@@ -4439,6 +4456,7 @@
   function askGemini(key, b64, idx, cb, retried, signal, onStep, plain) {
     if (signal && signal.aborted) return;
     if (!S.geminiModels) {
+      if (onStep) onStep('buscando modelos', 0);
       pickGeminiModels(key, function (err) {
         if (err) { cb(err); return; }
         askGemini(key, b64, 0, cb, false, signal, onStep);
@@ -4449,7 +4467,7 @@
     if (idx >= models.length) { cb(new Error('Ningún modelo de Gemini respondió a tiempo. Prueba más tarde.')); return; }
     var model = models[idx];
     var next = function () { askGemini(key, b64, idx + 1, cb, retried, signal, onStep); };
-    if (onStep) onStep(model);
+    if (onStep) onStep(model, idx + 1);
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timedOut = false;
     var timer = setTimeout(function () { timedOut = true; if (ctrl) ctrl.abort(); }, GEMINI_MODEL_TIMEOUT_S * 1000);
@@ -4493,8 +4511,7 @@
           cb(new Error('No pude leer la respuesta de Gemini (modelo ' + model + '): ' + errMsg(e)));
           return;
         }
-        toast('Ticket leído con el modelo ' + model);
-        cb(null, data);
+        cb(null, data, model);
       });
     }).catch(function (e) {
       cleanup();
@@ -4540,28 +4557,66 @@
   }
 
   // Sin clave propia en el móvil, el ticket se lee en el servidor (función "leer-ticket" de Supabase).
-  function askServer(b64, cb, signal) {
-    var opts = { body: { image: b64, mime: 'image/jpeg' } };
+  // Modelos que se piden al servidor, uno por llamada, para poder enseñar cuál se está probando.
+  var SERVER_MODELS = ['gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+
+  // Llama a la función del servidor con un modelo concreto. cb(err, data, model, retry):
+  // retry = true si conviene probar con el siguiente modelo.
+  function askServerOnce(b64, model, attempt, signal, cb) {
+    var done = false;
+    var finish = function (err, data, used, retry) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      cb(err, data, used, retry);
+    };
+    var timer = setTimeout(function () {
+      finish(new Error(model + ': sin respuesta en ' + GEMINI_MODEL_TIMEOUT_S + ' s'), null, model, true);
+    }, GEMINI_MODEL_TIMEOUT_S * 1000);
+    var opts = { body: { image: b64, mime: 'image/jpeg', model: model, attempt: attempt } };
     if (signal) opts.signal = signal;
+    var off = 'Esta instalación no tiene lectura de tickets en el servidor. Pon tu propia clave de Gemini en Ajustes > Lectura de tickets.';
     sb.functions.invoke('leer-ticket', opts).then(function (r) {
       if (!r.error) {
-        if (r.data && r.data.model) toast('Ticket leído con el modelo ' + r.data.model);
-        cb(null, r.data && r.data.data);
+        var d = r.data || {};
+        if (!d.data) { finish(new Error(model + ': respuesta vacía del servidor'), null, d.model || model, true); return; }
+        finish(null, d.data, d.model || model);
         return;
       }
       var ctx = r.error.context;
-      var off = 'Esta instalación no tiene lectura de tickets en el servidor. Pon tu propia clave de Gemini en Ajustes > Lectura de tickets.';
-      if (ctx && ctx.status === 404) { cb(new Error(off)); return; }
+      if (ctx && ctx.status === 404) { finish(new Error(off)); return; }
       if (ctx && ctx.json) {
+        var status = ctx.status;
         ctx.json().then(function (j) {
           var m = (j && j.error) || r.error.message;
-          if (/GEMINI_API_KEY/.test(m)) m = off;
-          cb(new Error(m));
-        }, function () { cb(new Error(r.error.message)); });
+          if (/GEMINI_API_KEY/.test(m)) { finish(new Error(off)); return; }
+          var retry = !!(j && j.retry) || status === 502 || status === 503 || status === 504;
+          finish(new Error(((j && j.model) || model) + ': ' + m), null, model, retry);
+        }, function () { finish(new Error(model + ': ' + r.error.message), null, model, true); });
         return;
       }
-      cb(new Error(/Failed to send/.test(r.error.message) ? off : r.error.message));
-    }).catch(function (e) { cb(new Error(errMsg(e))); });
+      finish(new Error(/Failed to send/.test(r.error.message) ? off : model + ': ' + r.error.message));
+    }).catch(function (e) { finish(new Error(model + ': ' + errMsg(e)), null, model, true); });
+  }
+
+  // Sin clave propia en el móvil, el ticket se lee en el servidor (función "leer-ticket" de Supabase).
+  function askServer(b64, cb, signal, onStep) {
+    var tries = [];
+    var go = function (i) {
+      if (signal && signal.aborted) return;
+      if (i >= SERVER_MODELS.length) {
+        cb(new Error('Ningún modelo pudo leer el ticket. ' + tries.join(' · ')));
+        return;
+      }
+      if (onStep) onStep(SERVER_MODELS[i], i + 1);
+      askServerOnce(b64, SERVER_MODELS[i], i + 1, signal, function (err, data, used, retry) {
+        if (signal && signal.aborted) return;
+        if (!err) { cb(null, data, used); return; }
+        tries.push(err.message);
+        if (retry) go(i + 1); else cb(err);
+      });
+    };
+    go(0);
   }
 
   // Lectura en curso: se puede cancelar y tiene un tiempo máximo, para que nunca se quede colgada.
@@ -4592,6 +4647,7 @@
       '<p class="ticket-reading-title">Leyendo el ticket…</p>' +
       '<p class="ticket-reading-sub muted" id="ticket-reading-sub">Preparando la foto</p>' +
       '<p class="ticket-reading-hint muted">Suele tardar entre 5 y 20 segundos</p>' +
+      '<p class="ticket-reading-model muted" id="ticket-reading-model"></p>' +
       '<button type="button" class="btn block" id="ticket-reading-cancel">Cancelar lectura</button></div>';
     document.body.appendChild(box);
     document.getElementById('ticket-reading-cancel').onclick = cancelTicketRead;
@@ -4601,6 +4657,9 @@
       var secs = Math.round((Date.now() - job.started) / 1000);
       sub.textContent = (job.step ? job.step + ' · ' : '') + secs + ' s' +
         (secs < 25 ? '' : ' · tarda más de lo normal (se para sola a los ' + TICKET_TIMEOUT_S + ' s)');
+      var mod = document.getElementById('ticket-reading-model');
+      if (mod) mod.textContent = job.model ? 'Modelo: ' + job.model + (job.attempt > 1 ? ' (intento ' + job.attempt + ')' : '') +
+        ' · ' + job.via + ' · ' + Math.round((Date.now() - job.modelSince) / 1000) + ' s' : '';
     }, 1000);
   }
 
@@ -4637,28 +4696,36 @@
     S.ticketRead = { status: 'loading', file: file, fromSuper: fromSuper };
     renderTab();
     showTicketReading(job);
-    var finish = function (err, data) {
+    var finish = function (err, data, model) {
       if (ticketJob !== job) return; // ya cancelada o caducada: se ignora la respuesta tardía
       stopTicketJob();
-      S.ticketRead = err ? { status: 'error', message: err.message } :
-        { status: 'ok', data: data || {}, file: file, fromSuper: fromSuper };
+      var secs = Math.round((Date.now() - job.started) / 1000);
+      S.ticketRead = err ? { status: 'error', message: err.message, info: job.via + ' · ' + secs + ' s · app ' + APP_VERSION } :
+        { status: 'ok', data: data || {}, file: file, fromSuper: fromSuper,
+          info: 'Leído con ' + (model || '?') + ' · ' + job.via + ' · ' + secs + ' s' };
       renderTab();
       scrollToTicketResult();
     };
     job.timer = setTimeout(function () {
       finish(new Error('La lectura del ticket tardó más de ' + TICKET_TIMEOUT_S + ' segundos y se ha parado ' +
-        '(se quedó en: ' + job.step + '; app versión ' + APP_VERSION + '). Revisa la conexión y prueba otra vez.'));
+        '(se quedó en: ' + job.step + (job.model ? ', modelo ' + job.model : '') + '). Revisa la conexión y prueba otra vez.'));
     }, TICKET_TIMEOUT_S * 1000);
     imageToBase64(file, function (err, b64) {
       if (ticketJob !== job) return;
       if (err) { finish(err); return; }
       var signal = job.ctrl ? job.ctrl.signal : null;
+      var onStep = function (model, attempt) {
+        job.model = model;
+        job.attempt = attempt;
+        job.modelSince = Date.now();
+      };
+      job.step = 'Leyendo con Gemini';
       if (key) {
-        job.step = 'Preguntando a Gemini';
-        askGemini(key, b64, 0, finish, false, signal, function (model) { job.step = 'Preguntando a Gemini (' + model + ')'; });
+        job.via = 'con tu clave';
+        askGemini(key, b64, 0, finish, false, signal, onStep);
       } else {
-        job.step = 'Esperando al servidor';
-        askServer(b64, finish, signal);
+        job.via = 'vía servidor';
+        askServer(b64, finish, signal, onStep);
       }
     });
   }
@@ -4757,12 +4824,15 @@
     // Mientras lee, el aviso con "Cancelar lectura" va fijo en pantalla (showTicketReading).
     if (r.status === 'loading') return '';
     if (r.status === 'error') return '<div class="card ticket-result"><p>' + esc(r.message) + '</p>' +
+      (r.info ? '<p class="muted ticket-info">' + esc(r.info) + '</p>' : '') +
       '<button type="button" class="btn block" data-action="close-ticket">Cerrar</button></div>';
     var d = r.data || {};
-    var card = cardInfo(d.card_last4 ? String(d.card_last4) : '');
-    var store = String(d.store || '');
-    var isSuper = r.fromSuper || /lidl|mercadona|carrefour|aldi|dia|supermerc/i.test(store);
-    var amount = typeof d.total_eur === 'number' ? GF.centsToInput(Math.round(d.total_eur * 100)) : '';
+    var last4 = d.card_last4 ? String(d.card_last4).replace(/\D/g, '').slice(-4) : '';
+    var card = cardInfo(last4.length === 4 ? last4 : '');
+    var store = storeName(d.store);
+    var isSuper = r.fromSuper || /^Supermercado /.test(store) || /supermerc/i.test(store);
+    var total = typeof d.total_eur === 'string' ? parseFloat(d.total_eur.replace(/[^\d,.-]/g, '').replace(',', '.')) : d.total_eur;
+    var amount = typeof total === 'number' && isFinite(total) ? GF.centsToInput(Math.round(total * 100)) : '';
     var me = meId();
     var p = partnerRow();
     return '<form id="ticket-confirm-form" class="card form compact ticket-result">' +
@@ -4779,7 +4849,9 @@
       GF.CATEGORIES.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('') +
       '</select>' +
       '<select name="tcsplit" aria-label="Reparto">' + splitOptionsHtml(true, '50|') + '</select></div></div>' +
-      '<p class="muted">Líneas leídas: ' + ((d.lines || []).length) + '. Revisa el importe antes de guardar.</p>' +
+      '<p class="muted">Revisa el importe antes de guardar.' +
+      (last4.length === 4 ? ' Tarjeta terminada en ' + esc(last4) + '.' : '') + '</p>' +
+      (r.info ? '<p class="muted ticket-info">' + esc(r.info) + '</p>' : '') +
       '<button type="submit" class="btn primary block">Guardar gasto</button>' +
       '<button type="button" class="btn block" data-action="close-ticket">Cancelar</button>' +
       '</form>';
@@ -7083,7 +7155,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '152';
+  var APP_VERSION = '153';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

@@ -11,10 +11,13 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const PROMPT = 'Eres un lector de tickets de compra de España. Devuelve SOLO JSON con: ' +
-  'store (nombre del comercio), date (YYYY-MM-DD), total_eur (total pagado, número con punto decimal), ' +
-  'card_last4 (últimos 4 dígitos de la tarjeta si aparecen, si no null), ' +
-  'lines (lista de {name, qty, price_eur}). Si no ves un dato, pon null.';
+// Solo 4 datos (el resto se rellena a mano): así la respuesta es mínima y llega en pocos segundos.
+const PROMPT = 'Lee este ticket de compra de España y devuelve SOLO un JSON con 4 campos: ' +
+  'store (nombre de la cadena o comercio, por ejemplo Lidl, Ahorramas, Mercadona), ' +
+  'date (fecha de la compra en formato YYYY-MM-DD), ' +
+  'total_eur (importe TOTAL pagado, número con punto decimal), ' +
+  'card_last4 (últimos 4 dígitos de la tarjeta si aparecen, por ejemplo de ************3939 sería 3939; si no, null). ' +
+  'No incluyas las líneas de productos. Si no ves un dato, pon null.';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -42,15 +45,12 @@ const SCHEMA = {
     date: { type: 'STRING', nullable: true },
     total_eur: { type: 'NUMBER', nullable: true },
     card_last4: { type: 'STRING', nullable: true },
-    lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
-      name: { type: 'STRING' }, qty: { type: 'NUMBER', nullable: true }, price_eur: { type: 'NUMBER', nullable: true },
-    } } },
   },
 };
 
 // plain: petición mínima, por si un modelo no acepta el esquema o el ajuste de razonamiento.
 function requestBody(model: string, image: string, mime: string, plain: boolean): string {
-  const gc: Record<string, unknown> = { responseMimeType: 'application/json', maxOutputTokens: 8192 };
+  const gc: Record<string, unknown> = { responseMimeType: 'application/json', maxOutputTokens: 4096 };
   if (!plain) {
     gc.responseSchema = SCHEMA;
     // Razonamiento corto: leer un ticket no necesita pensar mucho y así tarda segundos, no minutos.
@@ -130,18 +130,55 @@ Deno.serve(async (req) => {
     .eq('household_id', member.household_id).gte('created_at', since);
   if ((count || 0) >= limit) return json({ error: 'Límite de ' + limit + ' tickets en 24 horas alcanzado. Prueba mañana.' }, 429);
 
-  let body: { image?: string; mime?: string };
+  let body: { image?: string; mime?: string; model?: string; attempt?: number };
   try { body = await req.json(); } catch { return json({ error: 'Petición no válida' }, 400); }
   const image = body.image || '';
   if (!image || image.length > 8_000_000) return json({ error: 'Foto vacía o demasiado grande' }, 400);
 
-  await sb.from('ticket_reads').insert({ household_id: member.household_id, user_id: user.id });
+  // Un ticket cuenta una vez aunque la app pruebe varios modelos.
+  if (!body.attempt || body.attempt <= 1) {
+    await sb.from('ticket_reads').insert({ household_id: member.household_id, user_id: user.id });
+  }
+
+  const mime = body.mime || 'image/jpeg';
+
+  // La app pide un modelo concreto (para enseñar cuál prueba): se intenta solo ese, con 30 s como máximo.
+  const asked = String(body.model || '');
+  if (/^gemini-[\w.-]*flash[\w.-]*$/.test(asked)) {
+    let lastProblem = '';
+    for (const plain of [false, true]) {
+      let res: Response;
+      try {
+        res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + asked +
+          ':generateContent?key=' + encodeURIComponent(key), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody(asked, image, mime, plain),
+          signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+        });
+      } catch {
+        return json({ error: 'sin respuesta de Gemini en 30 s', model: asked, retry: true }, 504);
+      }
+      const text = await res.text();
+      if (res.status === 400 && !plain) { lastProblem = 'error 400'; continue; }
+      if (!res.ok) {
+        let detail = '';
+        try { detail = JSON.parse(text).error.message; } catch { detail = text.slice(0, 160); }
+        return json({ error: 'Gemini respondió error ' + res.status + ': ' + detail, model: asked, retry: true }, 502);
+      }
+      try {
+        return json({ model: asked, data: parseTicket(text) });
+      } catch (e) {
+        return json({ error: 'respuesta no válida: ' + (e as Error).message, model: asked, retry: true }, 502);
+      }
+    }
+    return json({ error: lastProblem || 'no respondió', model: asked, retry: true }, 502);
+  }
 
   let models: string[];
   try { models = await pickModels(key); } catch (e) { return json({ error: (e as Error).message }, 502); }
 
   const started = Date.now();
-  const mime = body.mime || 'image/jpeg';
   let lastProblem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     for (const model of models) {

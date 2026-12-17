@@ -116,8 +116,8 @@ Si no ves un cambio reciente, pulsa **↻ Actualizar** arriba en la app. No cier
    - Error 401 / "Invalid JWT": en **Edge Functions**, abre `leer-ticket`, pestaña **Details**, desactiva **Verify JWT with legacy secret** (o "Enforce JWT verification") y guarda. Es seguro: la función comprueba ella misma que hay sesión y que eres del hogar.
    - Para ver el detalle: **Edge Functions**, `leer-ticket`, pestaña **Logs**.
 
-### Actualizar la función (versión 152, una vez)
-La versión 152 arregla que la lectura se quedara pensando sin terminar. Para que el arreglo llegue también a la función del servidor:
+### Actualizar la función (versión 153, una vez)
+La versión 153 arregla que la lectura se quedara pensando sin terminar y lee solo comercio, fecha, total y tarjeta. Para que el arreglo llegue también a la función del servidor:
 1. Supabase, menú izquierdo: **Edge Functions**, abre `leer-ticket` y entra en la pestaña **Code**.
 2. Borra todo el código. Abre en GitHub `supabase/functions/leer-ticket/index.ts`, pulsa **Copy raw file** y pégalo.
 3. Pulsa **Deploy updates** (abajo a la derecha). Tarda entre 10 y 30 segundos.
