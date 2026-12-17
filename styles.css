@@ -1303,3 +1303,5 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .title-kids { font-size: 17px; font-weight: 700; color: var(--kids); }
 #view-main .topbar .top-version { position: absolute; right: 10px; bottom: 4px; color: var(--muted); }
 body.top-hidden #view-main { padding-top: calc(var(--top-h) + var(--safe-top)); }
+.acc-tag.card { background: #efe3fb; color: #5b2a91; }
+[data-theme="dark"] .acc-tag.card { background: #3d2a5c; color: #e6d6ff; }

@@ -202,6 +202,7 @@
     S.housePayments.forEach(function (hp) {
       // Se cuenta en el mes en que se pagó (fecha de pago), igual que el filtro de Gastos.
       if (month && cycleMonthOf(hp.paid_on) !== month) return;
+      if (houseOnCard(hp)) return; // con tarjeta de crédito: se reparte cuando se pague la deuda
       var it = S.houseItems.filter(function (i) { return i.id === hp.item_id; })[0];
       if (!it) return;
       out.push({
@@ -795,6 +796,13 @@
     return S.debts.filter(function (d) { return d.id === m.debt_id; })[0] || null;
   }
   function houseOnCard(hp) { return !!(hp && cardDebtFor(hp.payment_method, hp.paid_on)); }
+  // Etiqueta "→ deuda <nombre>" para lo pagado con una tarjeta de crédito que suma a una deuda.
+  function cardTagHtml(methodName, dateIso) {
+    var d = cardDebtFor(methodName, dateIso);
+    return d ? '<span class="acc-tag card" title="No es un gasto de este mes: se pagará con la deuda">→ ' + esc(d.name) + '</span>' : '';
+  }
+  // El pago de un gasto fijo en un mes va a la tarjeta de crédito (deuda), no a este mes.
+  function houseMonthOnCard(itemId, month) { return houseOnCard(housePaymentOf(itemId, month)); }
   function movOnCard(x) { return !!(x && x.kind === 'salida' && cardDebtFor(x.payment_method, x.movement_date)); }
 
   // Mantiene los cargos de tarjeta en su deuda: uno por cada gasto fijo pagado o gasto extra hecho con una
@@ -1395,6 +1403,7 @@
       var it = en.item;
       if (it.tickets) return; // el súper se cuenta por sus tickets (gastos extra)
       var pay = housePaymentOf(it.id, month);
+      if (houseOnCard(pay)) return; // tarjeta de crédito: va a su deuda
       var amount = pay ? pay.amount_cents : en.amount;
       if (!amount) return;
       if (it.split_tbd) { addPct(amount, null); return; }
@@ -1564,7 +1573,8 @@
     var det = '';
     if (open) {
       det = out
-        ? '<div class="gx-line">' + (forWhoText(x) ? 'Para <b>' + esc(forWhoText(x)) + '</b> · ' : '') + accountTagHtml(x.member_id) +
+        ? '<div class="gx-line">' + (forWhoText(x) ? 'Para <b>' + esc(forWhoText(x)) + '</b> · ' : '') +
+            (movOnCard(x) ? cardTagHtml(x.payment_method, x.movement_date) : accountTagHtml(x.member_id)) +
             (isPrivateMovement(x) ? ' ' + PRIVATE_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
         : '<div class="gx-line">Ingreso de <b>' + esc(memberName(x.member_id)) + '</b>' +
           (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>';
@@ -2080,7 +2090,7 @@
     var acc = S.extraAcc || '';
     // Totales por cuenta (con el filtro Para quién, antes del filtro de cuenta).
     var byAcc = { '': 0 };
-    list.forEach(function (x) { var k = x.member_id || ''; byAcc[k] = (byAcc[k] || 0) + x.amount_cents; });
+    list.forEach(function (x) { var k = movOnCard(x) ? 'card' : (x.member_id || ''); byAcc[k] = (byAcc[k] || 0) + x.amount_cents; });
     if (acc) list = list.filter(function (x) { return (acc === 'comun' ? '' : acc) === (x.member_id || ''); });
     var q = (S.extraSearch || '').trim();
     if (q) list = list.filter(function (x) { return extraMatches(x, q); });
@@ -2089,11 +2099,11 @@
     // Bloque de totales: las 3 líneas juntas (cuotas de Gastos Fijos, gastos extra y reparto por cuenta).
     html += '<div id="extra-totals" class="extra-totals">' +
       '<p class="extra-total sum-line"><span class="acc-tag t-extra">' + list.length + ' extra</span> total <b>' +
-      GF.formatCents(list.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '</b>' +
+      GF.formatCents(list.reduce(function (t, x) { return t + (movOnCard(x) ? 0 : x.amount_cents); }, 0)) + '</b>' +
       (list.length ? ' · <span class="acc-tag t-ok">✔ ' + list.filter(function (x) { return x.validated; }).length + '/' + list.length + ' validados</span>' : '') + '</p>';
     if (!acc && !q && Object.keys(byAcc).length > 1) {
       html += '<p class="acc-totals">' + Object.keys(byAcc).map(function (k) {
-        return accountTagHtml(k || null) + ' <b>' + GF.formatCents(byAcc[k]) + '</b>';
+        return (k === 'card' ? '<span class="acc-tag card">Tarjeta crédito (deuda)</span>' : accountTagHtml(k || null)) + ' <b>' + GF.formatCents(byAcc[k]) + '</b>';
       }).join(' · ') + '</p>';
     }
     html += '</div>';
@@ -2222,6 +2232,7 @@
   function transferTotalFor(uid, month) {
     var total = 0;
     houseEntries(month).forEach(function (en) {
+      if (houseMonthOnCard(en.item.id, month)) return;
       var pct = pickFor(en.item.id, month, uid);
       if (pct === null) pct = defaultPctFor(en.item, uid);
       total += Math.round(en.amount * pct / 100);
@@ -2287,7 +2298,7 @@
 
   // Cuánto transfiero yo este mes desde mi cuenta personal a la común.
   function transferBlockHtml(month) {
-    var entries = houseEntries(month);
+    var entries = houseEntries(month).filter(function (en) { return !houseMonthOnCard(en.item.id, month); });
     var total = 0;
     var byStage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
     var groups = { casa: [], otros: [] };
@@ -4071,7 +4082,7 @@
   // Aviso: el pago salió de la cuenta común (sin "quién pagó") pero el gasto es de una sola persona.
   // Devuelve el nombre de esa persona, o null si no hay nada que avisar.
   function commonPaidPersonal(item, pay) {
-    if (!pay || pay.paid_by) return null;
+    if (!pay || pay.paid_by || houseOnCard(pay)) return null;
     var owner = soleOwnerOf(item);
     return owner ? memberName(owner) : null;
   }
@@ -5236,7 +5247,8 @@
         var det = '';
         if (open) {
           det = '<div class="gx-line">' + (pay
-              ? accountTagHtml(pay.paid_by || null) + (pay.payment_method ? ' · ' + esc(pay.payment_method) : '')
+              ? (houseOnCard(pay) ? cardTagHtml(pay.payment_method, pay.paid_on) : accountTagHtml(pay.paid_by || null)) +
+                (pay.payment_method ? ' · ' + esc(pay.payment_method) : '')
               : 'Sin pagar · pago previsto el <b>' + (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha') + '</b>') +
             houseFreqTag(it) + '</div>' +
             (pay && houseNextDate(it, pay) ? '<div class="gx-line">Próximo pago previsto: <b>' + fmtDate(houseNextDate(it, pay)) + '</b></div>' : '') +
@@ -7244,7 +7256,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '154';
+  var APP_VERSION = '155';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
