@@ -53,7 +53,10 @@ self.addEventListener('fetch', function (event) {
   // Red primero: así llega siempre la última versión. Sin red, se usa la copia guardada.
   event.respondWith(
     caches.open(CACHE).then(function (cache) {
-      return fetch(req).then(function (res) {
+      // Los archivos de la app se piden siempre comprobando con el servidor (sin la copia del navegador),
+      // para no cargar una versión antigua al abrir la app o al volver con el botón Atrás.
+      var netReq = sameOrigin ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req);
+      return netReq.then(function (res) {
         if (res && (res.ok || res.type === 'opaque')) {
           cache.put(req.url, res.clone());
         }

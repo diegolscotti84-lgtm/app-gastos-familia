@@ -6785,6 +6785,15 @@
   checkUpdateResult();
   checkPendingUpdate();
   setInterval(checkPendingUpdate, 10 * 60 * 1000);
+  // Botón Atrás de Android: el navegador puede devolver una copia vieja de la app guardada en memoria
+  // (de antes de actualizar). Si vuelve así y en el servidor hay otra versión, se recarga la buena.
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) reloadIfOutdated();
+  });
+  // Quita ?force=...&v=... de la dirección tras actualizar, para que no se quede una dirección vieja.
+  if (/[?&](force|v)=/.test(location.search) && window.history && history.replaceState) {
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') checkPendingUpdate();
   });
@@ -6863,6 +6872,17 @@
         el.classList.toggle('hidden', !newer);
       })
       .catch(function () { /* sin conexión: no se avisa */ });
+  }
+
+  // Si la versión cargada no es la del servidor, recarga la página (la red manda, ver sw.js).
+  function reloadIfOutdated() {
+    if (!window.fetch) return;
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (j && String(j.version) !== APP_VERSION) window.location.reload();
+      })
+      .catch(function () { /* sin conexión: se queda como está */ });
   }
 
   function refreshApp() {
