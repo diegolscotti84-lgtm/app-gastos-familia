@@ -1315,7 +1315,8 @@ body.top-hidden #view-main { padding-top: calc(var(--top-h) + var(--safe-top)); 
 
 /* Versión 158: en Listas los bloques usan todo el ancho de la pantalla para dejar más sitio al texto */
 body.on-listas #view-main { max-width: none; padding-left: 0; padding-right: 0; }
-body.on-listas main { max-width: none; padding-left: 4px; padding-right: 4px; }
+/* Versión 160: un 5 % más estrecho que la pantalla, centrado */
+body.on-listas main { max-width: none; width: 95%; margin: 0 auto; padding-left: 0; padding-right: 0; }
 body.on-listas .shop-fold { margin-left: 0; margin-right: 0; }
 body.on-listas .shop-fold-body { padding: 8px 4px 10px; }
 body.on-listas .shop-gx { padding: 6px 4px 6px 6px; }
