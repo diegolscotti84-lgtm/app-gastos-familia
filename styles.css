@@ -1235,3 +1235,14 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .casa-hide-paid { margin: 0 2px 8px; }
 .form label.check-line { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 600; }
 .form label.check-line input[type=checkbox] { width: 20px; height: 20px; min-height: 0; margin: 0; flex: 0 0 auto; }
+
+/* Gasto fijo: desplegable de meses (v148) */
+.form .field-label { font-weight: 600; margin-bottom: 14px; }
+.month-pick { margin-top: 6px; border: 1px solid var(--field-line); border-radius: 12px; background: var(--card); color: var(--ink); }
+.month-pick > summary { min-height: 56px; padding: 0 14px; display: flex; align-items: center; font-size: 1.1rem; font-weight: 400; cursor: pointer; list-style: none; }
+.month-pick > summary::-webkit-details-marker { display: none; }
+.month-pick > summary::after { content: '▾'; margin-left: auto; color: var(--muted); }
+.month-pick[open] > summary::after { content: '▴'; }
+.month-pick-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 4px 14px 12px; border-top: 1px solid var(--line); }
+.month-pick-list label.check-line { margin: 0; min-height: 40px; font-weight: 400; }
+.month-pick-list label.check-line:first-child { grid-column: 1 / -1; font-weight: 600; }

@@ -160,3 +160,8 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/44_agenda_citas_cum
 
 La app (versión 141) ya pasa sola a **Charcutería** el jamón, el jamón cocido y los fiambres que tengas en la lista. Si quieres hacerlo también desde Supabase, ejecuta una vez:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/45_categoria_charcuteria.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 12. Meses concretos en Gastos fijos
+
+Para poder marcar en qué meses se paga cada gasto fijo (desplegable **Meses en que se paga**), ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/46_meses_gastos_fijos.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.

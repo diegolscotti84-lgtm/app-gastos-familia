@@ -3950,9 +3950,33 @@
     return parseInt(ym.slice(0, 4), 10) * 12 + parseInt(ym.slice(5, 7), 10) - 1;
   }
 
+  // Meses del año (1-12) en que toca un gasto fijo (house_items.months, SQL 46). null = todos.
+  function houseMonthsOf(it) {
+    var ms = it && Array.isArray(it.months) ? it.months.map(Number).filter(function (n) { return n >= 1 && n <= 12; }) : [];
+    return ms.length && ms.length < 12 ? ms.sort(function (a, b) { return a - b; }) : null;
+  }
+
+  function monthAllowed(it, month) {
+    var ms = houseMonthsOf(it);
+    return !ms || ms.indexOf(parseInt(month.slice(5, 7), 10)) !== -1;
+  }
+
+  // Texto corto de los meses elegidos: "ene, abr, jul, oct".
+  function houseMonthsLabel(ms) {
+    return ms ? ms.map(function (n) { return MESES[n - 1].slice(0, 3); }).join(', ') : 'Todos los meses';
+  }
+
+  // Etiqueta de frecuencia en la lista: " · bimestral", " · ene, jul"...
+  function houseFreqTag(it) {
+    var ms = houseMonthsOf(it);
+    return (it.frequency === 'bimestral' ? ' · bimestral' : it.frequency === 'fraccionado' ? ' · fraccionado' : '') +
+      (ms && it.frequency !== 'fraccionado' ? ' · ' + houseMonthsLabel(ms) : '');
+  }
+
   function isDue(item, month) {
     if (month < item.start_month) return false;
     if (item.end_month && month > item.end_month) return false;
+    if (!monthAllowed(item, month)) return false;
     if (item.frequency === 'mensual') return true;
     return (monthIndex(month) - monthIndex(item.start_month)) % 2 === 0;
   }
@@ -4743,8 +4767,15 @@
   // Próximo pago previsto: el mismo día del mes siguiente al pago (dos meses si es bimestral).
   function houseNextDate(it, pay) {
     if (!pay || !pay.paid_on || it.frequency === 'fraccionado') return null;
-    var y = +pay.paid_on.slice(0, 4), m = +pay.paid_on.slice(5, 7) + (it.frequency === 'bimestral' ? 2 : 1), d = +pay.paid_on.slice(8, 10);
+    var step = it.frequency === 'bimestral' ? 2 : 1;
+    var y = +pay.paid_on.slice(0, 4), m = +pay.paid_on.slice(5, 7) + step, d = +pay.paid_on.slice(8, 10);
     while (m > 12) { m -= 12; y++; }
+    // Con meses concretos, el siguiente mes elegido.
+    var ms = houseMonthsOf(it);
+    for (var guard = 0; ms && ms.indexOf(m) === -1 && guard < 24; guard++) {
+      m += step;
+      while (m > 12) { m -= 12; y++; }
+    }
     d = Math.min(d, new Date(y, m, 0).getDate());
     return y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d;
   }
@@ -4871,7 +4902,7 @@
           det = '<div class="gx-line">' + (pay
               ? accountTagHtml(pay.paid_by || null) + (pay.payment_method ? ' · ' + esc(pay.payment_method) : '')
               : 'Sin pagar · pago previsto el <b>' + (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha') + '</b>') +
-            (it.frequency === 'bimestral' ? ' · bimestral' : it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
+            houseFreqTag(it) + '</div>' +
             (pay && houseNextDate(it, pay) ? '<div class="gx-line">Próximo pago previsto: <b>' + fmtDate(houseNextDate(it, pay)) + '</b></div>' : '') +
             '<div class="gx-acts">' +
             (it.group_name === 'personal' && it.split_member === meId()
@@ -4920,8 +4951,7 @@
       na.forEach(function (it) {
         html += '<div class="item house-na"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
-          '<div class="item-sub">' + splitLabel(it) + (it.frequency === 'bimestral' ? ' · bimestral' : '') +
-          (it.frequency === 'fraccionado' ? ' · fraccionado' : '') + '</div>' +
+          '<div class="item-sub">' + splitLabel(it) + houseFreqTag(it) + '</div>' +
           '</div><div class="item-amount">No aplica</div></div>';
       });
     });
@@ -4959,11 +4989,30 @@
     var p = partnerRow();
     var curSplit = it ? splitSelOf(it) : d ? d.split : '50|';
     var dGroup = d ? d.group : 'casa';
-    var lines = '';
+    // Meses elegidos. Un gasto antiguo "fraccionado" (líneas AAAA-MM importe) se pasa al desplegable:
+    // sus meses, el importe del primer pago y como primer/último mes el primero/último de sus pagos.
+    var selMonths = houseMonthsOf(it);
+    var amountCents = it ? it.amount_cents : d ? d.amount_cents : null;
+    var startVal = it && it.start_month ? it.start_month : d ? d.start_month : '';
+    var endVal = it && it.end_month ? it.end_month : '';
+    var freqVal = it ? it.frequency : 'mensual';
+    var legacyNote = '';
     if (it && it.frequency === 'fraccionado') {
-      S.houseSchedule.forEach(function (sc) {
-        if (sc.item_id === it.id) lines += sc.due_month + ' ' + GF.centsToInput(sc.amount_cents) + '\n';
-      });
+      var sched = S.houseSchedule.filter(function (sc) { return sc.item_id === it.id; })
+        .sort(function (a, b) { return a.due_month.localeCompare(b.due_month); });
+      freqVal = 'mensual';
+      if (sched.length) {
+        var nums = {};
+        sched.forEach(function (sc) { nums[parseInt(sc.due_month.slice(5, 7), 10)] = true; });
+        selMonths = houseMonthsOf({ months: Object.keys(nums) });
+        amountCents = sched[0].amount_cents;
+        startVal = sched[0].due_month;
+        endVal = sched[sched.length - 1].due_month;
+        var diff = sched.some(function (sc) { return sc.amount_cents !== sched[0].amount_cents; });
+        legacyNote = '<p class="muted">Este gasto tenía pagos con fecha y importe sueltos (' +
+          esc(sched.map(function (sc) { return sc.due_month + ' ' + GF.centsToInput(sc.amount_cents); }).join(' · ')) +
+          '). Al guardar pasa a los meses marcados' + (diff ? ', con el mismo importe cada mes' : '') + '.</p>';
+      }
     }
     return '<form id="house-item-form" class="card form">' +
       '<h2>' + (it ? 'Editar gasto' : 'Nuevo gasto') + '</h2>' +
@@ -4978,25 +5027,23 @@
       }).join('') + '</select></label>' +
       '<p class="muted">Personal = es de esa persona al 100 % (el reparto se pone solo).</p>' +
       '<label>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
-      (it ? GF.centsToInput(it.amount_cents) : d ? GF.centsToInput(d.amount_cents) : '') + '"></label>' +
+      (amountCents != null ? GF.centsToInput(amountCents) : '') + '"></label>' +
       '<label>Reparto<select name="hsplit">' + splitOptionsHtml(true, curSplit) + '</select></label>' +
       '<label>Frecuencia<select name="hfreq">' +
-      ['mensual', 'bimestral', 'fraccionado'].map(function (f) {
-        var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses', fraccionado: 'Pagos en meses concretos' }[f];
-        return '<option value="' + f + '"' + (it && it.frequency === f ? ' selected' : '') + '>' + t + '</option>';
+      ['mensual', 'bimestral'].map(function (f) {
+        var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses' }[f];
+        return '<option value="' + f + '"' + (freqVal === f ? ' selected' : '') + '>' + t + '</option>';
       }).join('') + '</select></label>' +
+      houseMonthsPickerHtml(selMonths) + legacyNote +
       '<label>Cuándo se suele pagar (aprox.)<select name="hwhen">' + payWhenOptions(it ? it.pay_when : d ? d.pay_when : '') + '</select></label>' +
       '<label>Primer mes (AAAA-MM, vacío si aún no se sabe)<input name="hstart" type="month" value="' +
-      esc(it && it.start_month ? it.start_month : d ? d.start_month : '') + '"></label>' +
+      esc(startVal || '') + '"></label>' +
       '<label>Último mes (opcional)<input name="hend" type="month" value="' +
-      esc(it && it.end_month ? it.end_month : '') + '"></label>' +
-      '<label>Pagos en meses concretos: una línea por pago, "AAAA-MM importe" (ej: 2027-01 94,00)' +
-      '<textarea name="hlines" rows="4">' + esc(lines) + '</textarea></label>' +
-      (it && !(pay && pay.id) && due && !it.tickets ? houseNewPayFieldsHtml(it, due) : '') +
+      esc(endVal || '') + '"></label>' +
       (it && pay && pay.id
         ? '<h3>Pago de ' + esc(monthLabel(pay.due_month)) + '</h3>' +
           '<input type="hidden" name="ppay" value="' + esc(pay.id) + '">' +
-          '<label>Importe pagado (€)<input name="pamount" inputmode="decimal" required value="' + GF.centsToInput(pay.amount_cents) + '"></label>' +
+          '<label>Importe pagado este mes (€)<input name="pamount" inputmode="decimal" required value="' + GF.centsToInput(pay.amount_cents) + '"></label>' +
           '<label>Fecha del pago<input name="pdate" type="date" required value="' + esc(pay.paid_on || todayIso()) + '"></label>' +
           '<label>Quién pagó<select name="ppaidby">' + payerOptions(pay.paid_by || null) + '</select></label>' +
           '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
@@ -5008,20 +5055,39 @@
       '</form>';
   }
 
-  // Sección "Pago de <mes>" para un mes aún sin pagar: casilla para marcarlo pagado y los mismos campos.
-  // Quién pagó y cómo se proponen como en el último pago de este gasto.
-  function houseNewPayFieldsHtml(it, due) {
-    var last = S.housePayments.filter(function (x) { return x.item_id === it.id; })
-      .sort(function (a, b) { return (b.paid_on || '').localeCompare(a.paid_on || ''); })[0];
-    var who = last ? (last.paid_by || null) : (personalNoCommon(it, due.month) ? it.split_member : null);
-    return '<h3>Pago de ' + esc(monthLabel(due.month)) + '</h3>' +
-      '<label class="check-line"><input type="checkbox" name="pnew" value="1"> Marcar como pagado</label>' +
-      '<input type="hidden" name="pmonth" value="' + esc(due.month) + '">' +
-      '<label>Importe pagado (€)<input name="pamount" inputmode="decimal" value="' + GF.centsToInput(due.amount) + '"></label>' +
-      '<label>Fecha del pago<input name="pdate" type="date" value="' + todayIso() + '"></label>' +
-      '<label>Quién pagó<select name="ppaidby">' + payerOptions(who) + '</select></label>' +
-      '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
-      '<label>Cómo<select name="pmethod">' + methodOptions(last ? last.payment_method : null) + '</select></label>';
+  // Desplegable de meses del gasto: "Todos" (por defecto) o los meses que se marquen.
+  function houseMonthsPickerHtml(sel) {
+    var all = !sel;
+    return '<div class="field-label">Meses en que se paga' +
+      '<details class="month-pick"><summary data-month-sum>' + esc(houseMonthsLabel(sel)) + '</summary>' +
+      '<div class="month-pick-list">' +
+      '<label class="check-line"><input type="checkbox" data-month-all' + (all ? ' checked' : '') + '> Todos</label>' +
+      MESES.map(function (n, i) {
+        var on = all || sel.indexOf(i + 1) !== -1;
+        return '<label class="check-line"><input type="checkbox" name="hmonth" value="' + (i + 1) + '"' + (on ? ' checked' : '') + '> ' +
+          n.charAt(0).toUpperCase() + n.slice(1) + '</label>';
+      }).join('') +
+      '</div></details></div>';
+  }
+
+  // Meses marcados en el formulario (null = todos).
+  function houseMonthsFromForm(form) {
+    var ms = Array.prototype.filter.call(form.querySelectorAll('input[name=hmonth]'), function (x) { return x.checked; })
+      .map(function (x) { return parseInt(x.value, 10); });
+    return ms.length === 12 ? null : ms;
+  }
+
+  // Al tocar una casilla del desplegable: "Todos" marca o quita todas; el resumen se actualiza.
+  function syncMonthsPicker(box, fromAll) {
+    var pick = box.closest('.month-pick');
+    if (!pick) return;
+    var boxes = pick.querySelectorAll('input[name=hmonth]');
+    var allBox = pick.querySelector('[data-month-all]');
+    if (fromAll) Array.prototype.forEach.call(boxes, function (x) { x.checked = allBox.checked; });
+    var ms = Array.prototype.filter.call(boxes, function (x) { return x.checked; }).map(function (x) { return parseInt(x.value, 10); });
+    allBox.checked = ms.length === 12;
+    var sum = pick.querySelector('[data-month-sum]');
+    if (sum) sum.textContent = ms.length === 12 ? 'Todos los meses' : ms.length ? houseMonthsLabel(ms) : 'Ningún mes';
   }
 
   function saveHouseItem(form) {
@@ -5043,23 +5109,10 @@
     var end = form.elements.hend.value || null;
     var schedule = [];
     var amount = GF.parseEuros(form.elements.hamount.value);
-    if (freq === 'fraccionado') {
-      var raw = form.elements.hlines.value.split('\n');
-      var total = 0;
-      for (var i = 0; i < raw.length; i++) {
-        var line = raw[i].trim();
-        if (!line) continue;
-        var m = /^(\d{4}-\d{2})\s+([\d.,]+)$/.exec(line);
-        var c = m ? GF.parseEuros(m[2]) : null;
-        if (!m || c === null) { toast('Revisa esta línea: ' + line, true); return; }
-        schedule.push({ due_month: m[1], amount_cents: c });
-        total += c;
-      }
-      if (!schedule.length) { toast('Pon al menos un pago con su mes', true); return; }
-      amount = total;
-    }
+    var months = houseMonthsFromForm(form);
+    if (months && !months.length) { toast('Marca al menos un mes', true); return; }
     if (amount === null || amount < 0) { toast('Importe no válido', true); return; }
-    if (freq !== 'fraccionado' && !start) start = null;
+    if (!start) start = null;
     var payload = {
       name: name,
       group_name: group,
@@ -5071,6 +5124,8 @@
       end_month: end
     };
     if (sp.split_tbd || S.houseItems.some(function (x) { return 'split_tbd' in x; })) payload.split_tbd = sp.split_tbd;
+    // months existe tras el SQL 46: solo se envía si ya está la columna o si se eligieron meses.
+    if (months || S.houseItems.some(function (x) { return 'months' in x; })) payload.months = months;
     // pay_when existe tras el SQL 22: solo se envía si ya está la columna o si se eligió una fecha.
     var when = form.elements.hwhen ? form.elements.hwhen.value : '';
     if (when || S.houseItems.some(function (x) { return 'pay_when' in x; })) payload.pay_when = when || null;
@@ -5107,7 +5162,10 @@
       renderAll();
       if (S.sheetEditId) { S.sheetEditId = null; renderTab(); openSheet(true); return; }
       setTab('casa');
-    }).catch(function (e) { failForm(form, e); });
+    }).catch(function (e) {
+      if (/months/.test(errMsg(e))) { setBusy(form, false); toast('Para elegir meses falta ejecutar el SQL 46 en Supabase', true); return; }
+      failForm(form, e);
+    });
   }
 
   function deleteHouseItem(id) {
@@ -5189,16 +5247,6 @@
   // false = dato no válido (ya avisado).
   function housePayEditFromForm(form) {
     var el = form.elements;
-    if (el.pnew) {
-      if (!el.pnew.checked) return null;
-      var nc = GF.parseEuros(el.pamount.value);
-      if (nc === null || nc < 0) { toast('Importe del pago no válido', true); return false; }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(el.pdate.value)) { toast('Fecha del pago no válida', true); return false; }
-      return { old: null, row: {
-        household_id: S.householdId, item_id: el.hid.value, due_month: el.pmonth.value,
-        amount_cents: nc, paid_on: el.pdate.value, paid_by: el.ppaidby.value || null, payment_method: el.pmethod.value || null
-      } };
-    }
     if (!el.ppay) return null;
     var old = S.housePayments.filter(function (x) { return x.id === el.ppay.value; })[0];
     if (!old) return null;
@@ -6859,7 +6907,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '147';
+  var APP_VERSION = '148';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7619,6 +7667,10 @@
   }
 
   function onChange(ev) {
+    if (ev.target.getAttribute && (ev.target.name === 'hmonth' || ev.target.hasAttribute('data-month-all'))) {
+      syncMonthsPicker(ev.target, ev.target.hasAttribute('data-month-all'));
+      return;
+    }
     if (ev.target.getAttribute && ev.target.hasAttribute('data-shop-pending')) {
       try { localStorage.setItem('gf_shop_pending', ev.target.checked ? '1' : '0'); } catch (e) { /* ignorar */ }
       renderListas();
