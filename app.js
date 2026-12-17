@@ -4369,9 +4369,10 @@
   }
 
   // Pide a Google la lista de modelos de esta clave y elige uno de visión que sirva para generateContent.
-  function pickGeminiModels(key, cb) {
+  function pickGeminiModels(key, cb, signal) {
     if (S.geminiModels) { cb(null, S.geminiModels); return; }
-    fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key))
+    fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key),
+      signal ? { signal: signal } : undefined)
       .then(function (res) {
         return res.text().then(function (body) {
           if (!res.ok) {
@@ -4403,12 +4404,14 @@
 
   // Llama a Gemini con el primer modelo de la lista que responda; si uno da 404, pasa al siguiente.
   // Si un modelo va saturado (503) o sin cuota (429), se prueba el siguiente; si todos fallan, se espera 2,5 s y se reintenta una vez.
-  function askGemini(key, b64, idx, cb, retried) {
+  // signal: permite cancelar la lectura (botón Cancelar o tiempo máximo agotado).
+  function askGemini(key, b64, idx, cb, retried, signal) {
+    if (signal && signal.aborted) return;
     if (!S.geminiModels) {
       pickGeminiModels(key, function (err) {
         if (err) { cb(err); return; }
-        askGemini(key, b64, 0, cb, false);
-      });
+        askGemini(key, b64, 0, cb, false, signal);
+      }, signal);
       return;
     }
     var models = S.geminiModels;
@@ -4418,6 +4421,7 @@
       ':generateContent?key=' + encodeURIComponent(key);
     fetch(url, {
       method: 'POST',
+      signal: signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: TICKET_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }],
@@ -4427,10 +4431,10 @@
       return res.text().then(function (body) {
         var busy = res.status === 503 || res.status === 429;
         if ((res.status === 404 || busy) && idx + 1 < models.length) {
-          return askGemini(key, b64, idx + 1, cb, retried);
+          return askGemini(key, b64, idx + 1, cb, retried, signal);
         }
         if (busy && !retried) {
-          return setTimeout(function () { askGemini(key, b64, 0, cb, true); }, 2500);
+          return setTimeout(function () { askGemini(key, b64, 0, cb, true, signal); }, 2500);
         }
         if (!res.ok) {
           var detail = '';
@@ -4458,13 +4462,22 @@
     reader.onload = function () {
       var img = new Image();
       img.onload = function () {
-        var max = 1280;
-        var scale = Math.min(1, max / Math.max(img.width, img.height));
-        var canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        cb(null, canvas.toDataURL('image/jpeg', 0.8).split(',')[1]);
+        // Si algo falla al reducir la foto, se avisa en vez de quedarse esperando para siempre.
+        var b64;
+        try {
+          var max = 1280;
+          var scale = Math.min(1, max / Math.max(img.width, img.height));
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          b64 = canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+        } catch (e) {
+          cb(new Error('No se pudo preparar la foto: ' + errMsg(e)));
+          return;
+        }
+        if (!b64) { cb(new Error('No se pudo preparar la foto')); return; }
+        cb(null, b64);
       };
       img.onerror = function () { cb(new Error('No se pudo abrir la foto')); };
       img.src = reader.result;
@@ -4474,8 +4487,10 @@
   }
 
   // Sin clave propia en el móvil, el ticket se lee en el servidor (función "leer-ticket" de Supabase).
-  function askServer(b64, cb) {
-    sb.functions.invoke('leer-ticket', { body: { image: b64, mime: 'image/jpeg' } }).then(function (r) {
+  function askServer(b64, cb, signal) {
+    var opts = { body: { image: b64, mime: 'image/jpeg' } };
+    if (signal) opts.signal = signal;
+    sb.functions.invoke('leer-ticket', opts).then(function (r) {
       if (!r.error) {
         if (r.data && r.data.model) toast('Ticket leído con el modelo ' + r.data.model);
         cb(null, r.data && r.data.data);
@@ -4496,19 +4511,95 @@
     }).catch(function (e) { cb(new Error(errMsg(e))); });
   }
 
+  // Lectura en curso: se puede cancelar y tiene un tiempo máximo, para que nunca se quede colgada.
+  var TICKET_TIMEOUT_S = 60;
+  var ticketJob = null;
+
+  function stopTicketJob() {
+    var job = ticketJob;
+    ticketJob = null;
+    if (job) {
+      clearTimeout(job.timer);
+      clearInterval(job.tick);
+      if (job.ctrl) { try { job.ctrl.abort(); } catch (e) {} }
+    }
+    var box = document.getElementById('ticket-reading');
+    if (box) box.parentNode.removeChild(box);
+  }
+
+  // Aviso fijo en el centro de la pantalla: se ve aunque estés más abajo en la página.
+  function showTicketReading(job) {
+    var box = document.createElement('div');
+    box.id = 'ticket-reading';
+    box.className = 'ticket-reading';
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-live', 'polite');
+    box.innerHTML = '<div class="ticket-reading-card">' +
+      '<div class="ticket-reading-spin" aria-hidden="true"></div>' +
+      '<p class="ticket-reading-title">Leyendo el ticket…</p>' +
+      '<p class="ticket-reading-sub muted" id="ticket-reading-sub">Suele tardar entre 5 y 20 segundos</p>' +
+      '<button type="button" class="btn block" id="ticket-reading-cancel">Cancelar lectura</button></div>';
+    document.body.appendChild(box);
+    document.getElementById('ticket-reading-cancel').onclick = cancelTicketRead;
+    job.tick = setInterval(function () {
+      var sub = document.getElementById('ticket-reading-sub');
+      if (!sub) return;
+      var secs = Math.round((Date.now() - job.started) / 1000);
+      sub.textContent = secs < 20 ? 'Suele tardar entre 5 y 20 segundos · ' + secs + ' s' :
+        'Está tardando más de lo normal · ' + secs + ' s (se para sola a los ' + TICKET_TIMEOUT_S + ' s)';
+    }, 1000);
+  }
+
+  function cancelTicketRead() {
+    if (!ticketJob) return;
+    stopTicketJob();
+    S.ticketRead = null;
+    renderTab();
+    toast('Lectura del ticket cancelada');
+  }
+
+  // Lleva la pantalla hasta la tarjeta con el resultado (o el error), que está arriba de la pestaña.
+  function scrollToTicketResult() {
+    var list = document.querySelectorAll('.ticket-result');
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].offsetParent !== null) {
+        list[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+    }
+  }
+
   function readTicketFile(file) {
+    stopTicketJob();
     var key = geminiKey();
     var fromSuper = !!S.ticketTargetId;
     S.ticketTargetId = null;
+    var job = {
+      started: Date.now(),
+      ctrl: typeof AbortController !== 'undefined' ? new AbortController() : null
+    };
+    ticketJob = job;
     S.ticketRead = { status: 'loading', file: file, fromSuper: fromSuper };
     renderTab();
+    showTicketReading(job);
+    var finish = function (err, data) {
+      if (ticketJob !== job) return; // ya cancelada o caducada: se ignora la respuesta tardía
+      stopTicketJob();
+      S.ticketRead = err ? { status: 'error', message: err.message } :
+        { status: 'ok', data: data || {}, file: file, fromSuper: fromSuper };
+      renderTab();
+      scrollToTicketResult();
+    };
+    job.timer = setTimeout(function () {
+      finish(new Error('La lectura del ticket tardó más de ' + TICKET_TIMEOUT_S + ' segundos y se ha parado. ' +
+        'Revisa la conexión y prueba otra vez, mejor con la foto recta y bien iluminada.'));
+    }, TICKET_TIMEOUT_S * 1000);
     imageToBase64(file, function (err, b64) {
-      if (err) { S.ticketRead = { status: 'error', message: err.message }; renderTab(); return; }
-      (key ? function (done) { askGemini(key, b64, 0, done); } : function (done) { askServer(b64, done); })(function (err, data) {
-        if (err) { S.ticketRead = { status: 'error', message: err.message }; renderTab(); return; }
-        S.ticketRead = { status: 'ok', data: data, file: file, fromSuper: fromSuper };
-        renderTab();
-      });
+      if (ticketJob !== job) return;
+      if (err) { finish(err); return; }
+      var signal = job.ctrl ? job.ctrl.signal : null;
+      if (key) askGemini(key, b64, 0, finish, false, signal);
+      else askServer(b64, finish, signal);
     });
   }
 
@@ -4580,8 +4671,9 @@
   function ticketConfirmHtml() {
     var r = S.ticketRead;
     if (!r) return '';
-    if (r.status === 'loading') return '<div class="card"><p>Leyendo el ticket…</p></div>';
-    if (r.status === 'error') return '<div class="card"><p>' + esc(r.message) + '</p>' +
+    // Mientras lee, el aviso con "Cancelar lectura" va fijo en pantalla (showTicketReading).
+    if (r.status === 'loading') return '';
+    if (r.status === 'error') return '<div class="card ticket-result"><p>' + esc(r.message) + '</p>' +
       '<button type="button" class="btn block" data-action="close-ticket">Cerrar</button></div>';
     var d = r.data || {};
     var card = cardInfo(d.card_last4 ? String(d.card_last4) : '');
@@ -4590,7 +4682,7 @@
     var amount = typeof d.total_eur === 'number' ? GF.centsToInput(Math.round(d.total_eur * 100)) : '';
     var me = meId();
     var p = partnerRow();
-    return '<form id="ticket-confirm-form" class="card form compact">' +
+    return '<form id="ticket-confirm-form" class="card form compact ticket-result">' +
       '<h2>Revisa el ticket</h2>' +
       '<label>Comercio<input name="tcstore" value="' + esc(store) + '"></label>' +
       '<label>Fecha<input name="tcdate" type="date" value="' + esc(d.date || todayIso()) + '" required></label>' +
@@ -6907,7 +6999,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '148';
+  var APP_VERSION = '149';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7249,6 +7341,7 @@
         break;
       case 'view-receipt': viewReceipt(el.getAttribute('data-path')); break;
       case 'close-ticket':
+        stopTicketJob();
         S.ticketRead = null;
         renderTab();
         break;
