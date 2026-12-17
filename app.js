@@ -5191,13 +5191,20 @@
     if (old.receipt_path) row.receipt_path = old.receipt_path;
     setBusy(form, true);
     var created;
-    sb.from('house_payments').insert(row).select().single().then(function (r) {
-      if (r.error) throw r.error;
-      created = r.data;
-      return sb.from('house_payments').delete().eq('id', oldId).then(function (d) {
-        if (d.error) {
-          return sb.from('house_payments').delete().eq('id', created.id).then(function () { throw d.error; });
-        }
+    // Solo puede haber un pago por gasto y mes: primero se borra el anterior (con su diferencia en
+    // Deudas) y luego se crea el corregido. Si falla, se vuelve a poner el pago anterior tal cual.
+    var restore = {};
+    ['household_id', 'item_id', 'due_month', 'amount_cents', 'paid_on', 'paid_by', 'payment_method', 'receipt_path'].forEach(function (k) {
+      if (k in old) restore[k] = old[k];
+    });
+    sb.from('house_payments').delete().eq('id', oldId).then(function (d) {
+      if (d.error) throw d.error;
+      return sb.from('house_payments').insert(row).select().single().then(function (r) {
+        if (!r.error) { created = r.data; return; }
+        return sb.from('house_payments').insert(restore).select().single().then(function (back) {
+          if (!back.error) addHouseLedger(back.data, itemId);
+          throw r.error;
+        });
       });
     }).then(function () {
       S.housePayEdit = null;
@@ -6826,7 +6833,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '144';
+  var APP_VERSION = '145';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
