@@ -6968,7 +6968,8 @@
     var pct = totalMes ? Math.round(paidC * 100 / totalMes) : 0;
     var nombre = memberName(a);
 
-    var html = '<div class="wel-logo"><img src="icons/loader.gif" alt="" width="160" height="160"></div>' +
+    var tpl = document.getElementById('logo-fx-tpl');
+    var html = '<div class="wel-logo">' + (tpl ? tpl.innerHTML : '') + '</div>' +
       '<div class="wel-head"><div class="wel-sub">Hola ' + esc(nombre) + '</div>' +
       '<h2>Resumen de ' + esc(monthLabel(month)) + '</h2></div>' +
       // Casa: primero y más grande. Cada tarjeta lleva a su pestaña.
@@ -6999,7 +7000,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '149';
+  var APP_VERSION = '150';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7044,12 +7045,14 @@
     if (document.visibilityState === 'visible') checkPendingUpdate();
   });
 
-  // Pantalla de carga: logo estático, y el GIF animado si carga; se oculta a los 1,5 s como máximo.
+  // Pantalla de carga: logo animado (plantilla logo-fx-tpl de index.html); se desvanece a los 2 s.
   (function () {
-    var gif = new Image();
-    gif.onload = function () { var im = document.getElementById('splash-img'); if (im) im.src = 'icons/loader.gif'; };
-    gif.src = 'icons/loader.gif';
-    setTimeout(function () { var sp = document.getElementById('splash'); if (sp) sp.classList.add('hidden'); }, 1500);
+    var sp = document.getElementById('splash');
+    if (!sp) return;
+    setTimeout(function () {
+      sp.classList.add('splash-out');
+      setTimeout(function () { sp.classList.add('hidden'); }, 460);
+    }, 2000);
   })();
 
   // Borra la caché de la app y el service worker, y recarga la última versión publicada.

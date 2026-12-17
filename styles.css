@@ -380,10 +380,43 @@ main { padding: 10px 10px 90px; }
 [data-theme="dark"] .wel-kpis .wel-big { color: var(--ink); }
 
 /* Pantalla de carga y logo de bienvenida */
-.splash { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 80; }
-.splash img { width: 200px; height: 200px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
-.wel-logo { text-align: center; margin: 2px 0 6px; }
-.wel-logo img { width: 160px; height: 160px; border-radius: 24px; display: inline-block; }
+.splash { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 80; overflow: hidden; transition: opacity .45s ease; }
+.splash.splash-out { opacity: 0; pointer-events: none; }
+.splash .logo-fx { --s: min(220px, 52vw); }
+.wel-logo { text-align: center; margin: 14px 0 18px; }
+.wel-logo .logo-fx { --s: 150px; }
+
+/* Logo animado: el logo HD entra con un pequeño rebote y flota; estelas de luz doradas
+   giran a su alrededor (por detrás arriba, por delante abajo) con destellos. */
+.logo-fx { --s: 200px; position: relative; display: inline-block; width: var(--s); height: var(--s); vertical-align: middle; }
+.lf-pic { position: absolute; inset: 0; border-radius: 22%; overflow: hidden; z-index: 2;
+  filter: drop-shadow(0 10px 22px rgba(0,0,0,.35)); animation: lf-in .8s cubic-bezier(.2,1.35,.4,1) both, lf-float 4.5s ease-in-out .8s infinite; }
+.lf-pic img { display: block; width: 100%; height: 100%; }
+.lf-pic::after { content: ""; position: absolute; inset: -20%; pointer-events: none;
+  background: linear-gradient(115deg, transparent 38%, rgba(255,240,200,.45) 48%, rgba(255,255,255,.15) 52%, transparent 62%);
+  transform: translateX(-120%); animation: lf-shine 3.6s ease-in-out 1s infinite; }
+.lf-glow { position: absolute; inset: -18%; border-radius: 50%; z-index: 0;
+  background: radial-gradient(circle, rgba(255,205,100,.38) 0%, rgba(255,190,80,.14) 42%, transparent 70%);
+  animation: lf-pulse 2.8s ease-in-out infinite; }
+.lf-rings { position: absolute; width: 200%; height: 200%; left: -50%; top: -50%; overflow: visible; pointer-events: none;
+  filter: drop-shadow(0 0 3px rgba(255,200,90,.9)); animation: lf-rings-in 1s ease-out .25s both; }
+.lf-back { z-index: 1; }
+.lf-front { z-index: 3; }
+.lf-rings path { fill: none; stroke-linecap: round; }
+.lf-track { stroke: rgba(255,214,130,.16); }
+.lf-c1 { stroke: rgba(255,190,70,.22); }
+.lf-c2 { stroke: rgba(255,214,120,.6); }
+.lf-c3 { stroke: #fff6d8; }
+.lf-rings .lf-spark { fill: #fff3c4; stroke: none; }
+@keyframes lf-in { from { opacity: 0; transform: scale(.72) rotate(-4deg); } to { opacity: 1; transform: none; } }
+@keyframes lf-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes lf-shine { 0% { transform: translateX(-120%); } 45%, 100% { transform: translateX(120%); } }
+@keyframes lf-pulse { 0%, 100% { opacity: .65; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.04); } }
+@keyframes lf-rings-in { from { opacity: 0; transform: scale(.8) rotate(-8deg); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .lf-pic, .lf-pic::after, .lf-glow, .lf-rings { animation: none; }
+  .lf-rings { display: none; }
+}
 
 /* Bienvenida: marco visible, tarjetas pulsables y bloque de casa destacado */
 .welcome-box { border: 3px solid var(--brand); border-radius: 20px; box-shadow: 0 12px 32px rgba(0,0,0,.35); max-height: 92vh; overflow-y: auto; }
