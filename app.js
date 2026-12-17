@@ -363,6 +363,7 @@
     if (tab !== 'casa') S.casaWarnFilter = null;
     S.tab = tab;
     document.body.classList.toggle('on-agenda', tab === 'agenda');
+    document.body.classList.toggle('on-listas', tab === 'listas');
     $('sheet-open').classList.toggle('hidden', isKids() || ['casa', 'gastos', 'balance', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
     $('charts-open').classList.toggle('hidden', isKids() || CHART_TABS.indexOf(tab) < 0);
     if ($('charts')) $('charts').classList.add('hidden');
@@ -6649,8 +6650,9 @@
     var n = shopQty(x);
     var badge = n > 1 ? '<span class="shop-qty-n">x' + n + '</span>' : '';
     if (x.done) return badge ? '<div class="shop-qty">' + badge + '</div>' : '';
+    // El botón − solo aparece desde x2 (versión 158).
     return '<div class="shop-qty">' +
-      '<button type="button" class="shop-qty-btn" data-action="shop-qty" data-id="' + esc(x.id) + '" data-delta="-1" aria-label="Menos"' + (n <= 1 ? ' disabled' : '') + '>−</button>' +
+      (n > 1 ? '<button type="button" class="shop-qty-btn" data-action="shop-qty" data-id="' + esc(x.id) + '" data-delta="-1" aria-label="Menos">−</button>' : '') +
       badge +
       '<button type="button" class="shop-qty-btn" data-action="shop-qty" data-id="' + esc(x.id) + '" data-delta="1" aria-label="Más"' + (n >= SHOP_QTY_MAX ? ' disabled' : '') + '>+</button>' +
       '</div>';
@@ -7330,7 +7332,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '157';
+  var APP_VERSION = '158';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

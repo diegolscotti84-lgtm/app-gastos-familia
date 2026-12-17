@@ -1312,3 +1312,11 @@ body.top-hidden #view-main { padding-top: calc(var(--top-h) + var(--safe-top)); 
 .shop-qty-btn:disabled { opacity: .35; cursor: default; }
 .shop-qty-n { min-width: 26px; text-align: center; font-weight: 800; font-size: 0.92rem; color: var(--gx-acc); font-variant-numeric: tabular-nums; }
 .shop-gx.done .shop-qty-n { color: var(--gx-muted); }
+
+/* Versión 158: en Listas los bloques usan todo el ancho de la pantalla para dejar más sitio al texto */
+body.on-listas #view-main { max-width: none; padding-left: 0; padding-right: 0; }
+body.on-listas main { max-width: none; padding-left: 4px; padding-right: 4px; }
+body.on-listas .shop-fold { margin-left: 0; margin-right: 0; }
+body.on-listas .shop-fold-body { padding: 8px 4px 10px; }
+body.on-listas .shop-gx { padding: 6px 4px 6px 6px; }
+body.on-listas .shop-gx .gx-top { gap: 6px; }
