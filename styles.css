@@ -1233,3 +1233,5 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 143: en Gastos Fijos, el importe de lo pendiente sale en naranja (en el súper, lo que queda por gastar) */
 .gx-row.house-pending .gx-amount { color: var(--pend-line); }
 .casa-hide-paid { margin: 0 2px 8px; }
+.form label.check-line { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 600; }
+.form label.check-line input[type=checkbox] { width: 20px; height: 20px; min-height: 0; margin: 0; flex: 0 0 auto; }

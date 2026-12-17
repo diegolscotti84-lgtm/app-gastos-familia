@@ -4824,7 +4824,8 @@
     var inlineEdit = function (id) {
       if (S.houseEditId !== id) return '';
       editShown = true;
-      return houseFormHtml(id, housePaymentOf(id, month));
+      var en = allEntries.filter(function (x) { return x.item.id === id; })[0];
+      return houseFormHtml(id, housePaymentOf(id, month), en ? { month: month, amount: en.amount } : null);
     };
 
     // Grupos: Casa, Niños y uno "Personal <nombre>" por cada miembro (yo primero).
@@ -4949,7 +4950,8 @@
   }
 
   // pay: el pago de este gasto en el mes que se está viendo (si ya está pagado), para corregirlo desde el mismo lápiz.
-  function houseFormHtml(id, pay) {
+  // due: { month, amount } del mes que se ve si el gasto toca ese mes y aún no está pagado (para marcarlo desde aquí).
+  function houseFormHtml(id, pay, due) {
     var it = null;
     if (id !== 'new') S.houseItems.forEach(function (x) { if (x.id === id) it = x; });
     var d = !it && id === 'new' ? S.houseDraft : null;
@@ -4990,6 +4992,7 @@
       esc(it && it.end_month ? it.end_month : '') + '"></label>' +
       '<label>Pagos en meses concretos: una línea por pago, "AAAA-MM importe" (ej: 2027-01 94,00)' +
       '<textarea name="hlines" rows="4">' + esc(lines) + '</textarea></label>' +
+      (it && !(pay && pay.id) && due && !it.tickets ? houseNewPayFieldsHtml(it, due) : '') +
       (it && pay && pay.id
         ? '<h3>Pago de ' + esc(monthLabel(pay.due_month)) + '</h3>' +
           '<input type="hidden" name="ppay" value="' + esc(pay.id) + '">' +
@@ -5003,6 +5006,22 @@
       (it ? '<button type="button" class="btn danger block" data-action="delete-house" data-id="' + esc(it.id) + '">Borrar gasto</button>' : '') +
       '<button type="button" class="btn block" data-action="cancel-house">Cancelar</button>' +
       '</form>';
+  }
+
+  // Sección "Pago de <mes>" para un mes aún sin pagar: casilla para marcarlo pagado y los mismos campos.
+  // Quién pagó y cómo se proponen como en el último pago de este gasto.
+  function houseNewPayFieldsHtml(it, due) {
+    var last = S.housePayments.filter(function (x) { return x.item_id === it.id; })
+      .sort(function (a, b) { return (b.paid_on || '').localeCompare(a.paid_on || ''); })[0];
+    var who = last ? (last.paid_by || null) : (personalNoCommon(it, due.month) ? it.split_member : null);
+    return '<h3>Pago de ' + esc(monthLabel(due.month)) + '</h3>' +
+      '<label class="check-line"><input type="checkbox" name="pnew" value="1"> Marcar como pagado</label>' +
+      '<input type="hidden" name="pmonth" value="' + esc(due.month) + '">' +
+      '<label>Importe pagado (€)<input name="pamount" inputmode="decimal" value="' + GF.centsToInput(due.amount) + '"></label>' +
+      '<label>Fecha del pago<input name="pdate" type="date" value="' + todayIso() + '"></label>' +
+      '<label>Quién pagó<select name="ppaidby">' + payerOptions(who) + '</select></label>' +
+      '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
+      '<label>Cómo<select name="pmethod">' + methodOptions(last ? last.payment_method : null) + '</select></label>';
   }
 
   function saveHouseItem(form) {
@@ -5170,6 +5189,16 @@
   // false = dato no válido (ya avisado).
   function housePayEditFromForm(form) {
     var el = form.elements;
+    if (el.pnew) {
+      if (!el.pnew.checked) return null;
+      var nc = GF.parseEuros(el.pamount.value);
+      if (nc === null || nc < 0) { toast('Importe del pago no válido', true); return false; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(el.pdate.value)) { toast('Fecha del pago no válida', true); return false; }
+      return { old: null, row: {
+        household_id: S.householdId, item_id: el.hid.value, due_month: el.pmonth.value,
+        amount_cents: nc, paid_on: el.pdate.value, paid_by: el.ppaidby.value || null, payment_method: el.pmethod.value || null
+      } };
+    }
     if (!el.ppay) return null;
     var old = S.housePayments.filter(function (x) { return x.id === el.ppay.value; })[0];
     if (!old) return null;
@@ -5192,6 +5221,12 @@
   // Corrige un pago ya registrado. Solo puede haber un pago por gasto y mes: primero se borra el
   // anterior (con su diferencia en Deudas) y luego se crea el corregido. Si falla, se repone el anterior.
   function replaceHousePayment(old, row, itemId) {
+    if (!old) {
+      return sb.from('house_payments').insert(row).select().single().then(function (r) {
+        if (r.error) throw r.error;
+        addHouseLedger(r.data, itemId);
+      });
+    }
     var restore = {};
     ['household_id', 'item_id', 'due_month', 'amount_cents', 'paid_on', 'paid_by', 'payment_method', 'receipt_path'].forEach(function (k) {
       if (k in old) restore[k] = old[k];
@@ -6824,7 +6859,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '146';
+  var APP_VERSION = '147';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
