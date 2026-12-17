@@ -602,6 +602,7 @@ details.fold .form { margin-top: 8px; }
 .pm-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin: 8px 0; display: grid; gap: 6px; }
 .pm-line { display: flex; gap: 6px; }
 .pm-line input[name=pmlast4] { flex: 0 0 90px; }
+.pm-line input[name=pmsince] { flex: 0 0 140px; min-width: 0; }
 .pm-line select { flex: 1 1 auto; min-width: 0; }
 .pm-line .btn.mini { flex: 1 1 0; padding: 6px 10px; }
 

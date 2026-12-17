@@ -307,7 +307,7 @@
           S.agendaRows = r[2].error ? [] : (r[2].data || []);
           S.agendaCells = r[3].error ? [] : (r[3].data || []);
           S.agendaEvents = r[4].error ? [] : (r[4].data || []);
-          return true;
+          return syncCardCharges().then(function () { return true; });
         });
       });
     });
@@ -785,6 +785,80 @@
     return payMethods().filter(function (m) { return m.name === name; })[0] || null;
   }
 
+  // Tarjeta de crédito que suma a una deuda (archivo 47): devuelve la deuda si el gasto con esa forma de pago
+  // y esa fecha va a la deuda (y no a la cuenta común). null si no.
+  function cardDebtFor(methodName, dateIso) {
+    if (!methodName) return null;
+    var m = payMethodByName(methodName);
+    if (!m || !m.debt_id) return null;
+    if (m.debt_since && dateIso && dateIso < m.debt_since) return null;
+    return S.debts.filter(function (d) { return d.id === m.debt_id; })[0] || null;
+  }
+  function houseOnCard(hp) { return !!(hp && cardDebtFor(hp.payment_method, hp.paid_on)); }
+  function movOnCard(x) { return !!(x && x.kind === 'salida' && cardDebtFor(x.payment_method, x.movement_date)); }
+
+  // Mantiene los cargos de tarjeta en su deuda: uno por cada gasto fijo pagado o gasto extra hecho con una
+  // forma de pago que suma a una deuda. Si el gasto cambia de importe, fecha o forma de pago, se ajusta.
+  function syncCardCharges() {
+    if (!S.payMethods || !S.payMethods.some(function (m) { return 'debt_id' in m; })) return Promise.resolve(false);
+    var want = [];
+    S.housePayments.forEach(function (hp) {
+      var d = cardDebtFor(hp.payment_method, hp.paid_on);
+      if (!d) return;
+      var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
+      want.push({ key: 'h' + hp.id, debt: d, house_payment_id: hp.id, movement_id: null, cents: hp.amount_cents,
+        month: cycleMonthOf(hp.paid_on), origin: (it ? it.name : 'Gasto fijo') + ' · ' + fmtDate(hp.paid_on) });
+    });
+    S.movements.forEach(function (x) {
+      if (x.kind !== 'salida') return;
+      var d = cardDebtFor(x.payment_method, x.movement_date);
+      if (!d) return;
+      want.push({ key: 'm' + x.id, debt: d, house_payment_id: null, movement_id: x.id, cents: x.amount_cents,
+        month: movementMonth(x), origin: (x.description || 'Gasto') + ' · ' + fmtDate(x.movement_date) });
+    });
+    var have = {};
+    S.installments.forEach(function (x) {
+      if (x.house_payment_id) have['h' + x.house_payment_id] = x;
+      else if (x.movement_id) have['m' + x.movement_id] = x;
+    });
+    var ops = [];
+    var nextNum = {};
+    var numFor = function (debtId) {
+      if (nextNum[debtId] === undefined) {
+        nextNum[debtId] = instOf(debtId).reduce(function (mx, x) { return Math.max(mx, x.number); }, 0);
+      }
+      nextNum[debtId] += 1;
+      return nextNum[debtId];
+    };
+    var wanted = {};
+    want.forEach(function (w) {
+      wanted[w.key] = true;
+      var h = have[w.key];
+      if (h && h.debt_id === w.debt.id) {
+        if (h.amount_cents !== w.cents || h.due_month !== w.month || h.origin !== w.origin) {
+          ops.push(sb.from('debt_installments').update({ amount_cents: w.cents, due_month: w.month, origin: w.origin }).eq('id', h.id));
+        }
+        return;
+      }
+      if (h) ops.push(sb.from('debt_installments').delete().eq('id', h.id));
+      ops.push(sb.from('debt_installments').insert({
+        debt_id: w.debt.id, household_id: S.householdId, number: numFor(w.debt.id), due_month: w.month,
+        amount_cents: w.cents, house_payment_id: w.house_payment_id, movement_id: w.movement_id, origin: w.origin
+      }));
+    });
+    Object.keys(have).forEach(function (k) {
+      if (!wanted[k]) ops.push(sb.from('debt_installments').delete().eq('id', have[k].id));
+    });
+    if (!ops.length) return Promise.resolve(false);
+    return Promise.all(ops).then(function (rs) {
+      rs.forEach(function (r) { if (r.error && !/duplicate/i.test(r.error.message || '')) console.warn('cargo tarjeta', r.error); });
+      return sb.from('debt_installments').select('*').eq('household_id', S.householdId).order('number', { ascending: true });
+    }).then(function (r) {
+      if (!r.error) S.installments = r.data || [];
+      return true;
+    }).catch(function (e) { console.warn('cargos tarjeta', e); return false; });
+  }
+
   function methodOptions(selected) {
     var list = payMethods().slice();
     if (selected && !list.some(function (m) { return m.name === selected; })) list.push({ name: selected, last4: null });
@@ -805,11 +879,21 @@
         return '<option value="' + esc(m.user_id) + '"' + (sel === m.user_id ? ' selected' : '') + '>Cuenta de ' + esc(m.display_name) + '</option>';
       }).join('');
     };
+    var hasDebtCol = (S.payMethods || []).some(function (x) { return 'debt_id' in x; });
+    var debtOpts = function (sel) {
+      return '<option value=""' + (!sel ? ' selected' : '') + '>No suma a ninguna deuda</option>' + S.debts.map(function (d) {
+        return '<option value="' + esc(d.id) + '"' + (sel === d.id ? ' selected' : '') + '>Suma a la deuda: ' + esc(d.name) + '</option>';
+      }).join('');
+    };
     var row = function (m) {
       return '<form class="pm-row" data-pm="' + esc(m ? m.id : 'new') + '">' +
         '<input name="pmname" maxlength="40" placeholder="Nombre (ej: Tarjeta Común Diego)" value="' + esc(m ? m.name : '') + '">' +
         '<div class="pm-line"><input name="pmlast4" inputmode="numeric" maxlength="4" placeholder="4 últimas" value="' + esc(m && m.last4 ? m.last4 : '') + '">' +
         '<select name="pmowner" aria-label="De qué cuenta sale">' + ownerOpts(m ? m.owner : null) + '</select></div>' +
+        (hasDebtCol && S.debts.length
+          ? '<div class="pm-line"><select name="pmdebt" aria-label="Tarjeta de crédito: suma a una deuda">' + debtOpts(m ? m.debt_id : null) + '</select>' +
+            '<input name="pmsince" type="date" aria-label="Desde" title="Cuenta desde esta fecha" value="' + esc(m && m.debt_since ? m.debt_since : '') + '"></div>'
+          : '') +
         '<div class="pm-line"><button type="submit" class="btn mini primary">' + (m ? 'Guardar' : 'Añadir') + '</button>' +
         (m ? '<button type="button" class="btn mini danger" data-action="pm-delete" data-id="' + esc(m.id) + '">Borrar</button>' : '') + '</div></form>';
     };
@@ -823,6 +907,10 @@
     if (!name) { toast('Pon un nombre', true); return; }
     if (last4 && !/^\d{4}$/.test(last4)) { toast('Las últimas cifras son 4 números', true); return; }
     var payload = { name: name, last4: last4 || null, owner: form.elements.pmowner.value || null };
+    if (form.elements.pmdebt) {
+      payload.debt_id = form.elements.pmdebt.value || null;
+      payload.debt_since = payload.debt_id ? (form.elements.pmsince.value || currentMonth() + '-01') : null;
+    }
     var req = id === 'new'
       ? sb.from('payment_methods').insert(Object.assign({ household_id: S.householdId, position: (S.payMethods || []).length + 1 }, payload))
       : sb.from('payment_methods').update(payload).eq('id', id);
@@ -925,7 +1013,7 @@
         cuotas.forEach(function (x) {
           var isPaid = !!x.paid_on;
           html += '<div class="item' + (isPaid ? ' paid' : '') + '"><div class="item-main">' +
-            '<div class="item-title">Cuota ' + x.number + ' · ' + esc(monthLabel(x.due_month)) + '</div>' +
+            '<div class="item-title">' + (x.origin ? 'Cargo tarjeta · ' + esc(x.origin) : 'Cuota ' + x.number + ' · ' + esc(monthLabel(x.due_month))) + '</div>' +
             '<div class="item-sub">' + (isPaid
               ? 'Pagada el ' + fmtDate(x.paid_on) + ' por ' + esc(payerName(x.paid_by)) +
                 (x.payment_method ? ' con ' + esc(x.payment_method) : '')
@@ -1179,6 +1267,7 @@
     var personal = [];
     S.movements.forEach(function (x) {
       if (movementMonth(x) !== month) return;
+      if (movOnCard(x)) return; // tarjeta de crédito: va a su deuda, no a la cuenta común
       // Gastos pagados con una tarjeta personal: solo cuentan con el interruptor encendido.
       if (x.kind === 'salida' && x.member_id) {
         personal.push(x);
@@ -1200,7 +1289,7 @@
     });
     // Pagos de gastos fijos hechos desde la cuenta común (sin "quién pagó").
     S.housePayments.forEach(function (hp) {
-      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by) return;
+      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by || houseOnCard(hp)) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
       var who = commonPaidPersonal(it, hp);
       rows.push({ itemId: it ? it.id : null, date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents, warn: who });
@@ -1313,7 +1402,7 @@
       addPct(amount, pct === null ? defaultPctFor(it, a) : pct);
     });
     S.movements.forEach(function (x) {
-      if (x.kind !== 'salida' || x.member_id || movementMonth(x) !== month) return;
+      if (x.kind !== 'salida' || x.member_id || movOnCard(x) || movementMonth(x) !== month) return;
       if (x.split_tbd) { addPct(x.amount_cents, null); return; }
       var pctA = x.split_pct === 50 ? 50 : (x.split_member === a ? x.split_pct : x.split_member === b ? 100 - x.split_pct : 50);
       addPct(x.amount_cents, pctA);
@@ -1536,12 +1625,12 @@
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
     var houseCommon = 0;
     S.housePayments.forEach(function (hp) {
-      if (cycleMonthOf(hp.paid_on) === month && !hp.paid_by) houseCommon += hp.amount_cents;
+      if (cycleMonthOf(hp.paid_on) === month && !hp.paid_by && !houseOnCard(hp)) houseCommon += hp.amount_cents;
     });
     total.salida += houseCommon;
     S.movements.forEach(function (x) {
       if (movementMonth(x) !== month) return;
-      if (x.kind === 'salida' && x.member_id) return; // tarjeta personal: no sale de la cuenta común
+      if (x.kind === 'salida' && (x.member_id || movOnCard(x))) return; // tarjeta personal o de crédito: no sale de la cuenta común
       total[x.kind] += x.amount_cents;
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
@@ -3991,7 +4080,7 @@
   function commonPersonalPays(month, who) {
     var out = [];
     S.housePayments.forEach(function (hp) {
-      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by) return;
+      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by || houseOnCard(hp)) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
       var n = commonPaidPersonal(it, hp);
       if (it && n && (!who || n === who)) out.push({ item: it, pay: hp, amount: hp.amount_cents });
@@ -5472,7 +5561,7 @@
 
   // Si lo pagó un miembro con su dinero, el otro queda debiendo su parte (diferencia enlazada al pago).
   function addHouseLedger(hp, itemId) {
-    if (!hp || !hp.paid_by) return;
+    if (!hp || !hp.paid_by || houseOnCard(hp)) return; // con tarjeta de crédito va a la deuda de la tarjeta
     var item = S.houseItems.filter(function (i) { return i.id === itemId; })[0];
     var p = partnerRow();
     var other = hp.paid_by === meId() ? (p ? p.user_id : null) : meId();
@@ -7155,7 +7244,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '153';
+  var APP_VERSION = '154';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

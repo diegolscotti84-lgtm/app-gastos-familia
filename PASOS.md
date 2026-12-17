@@ -171,3 +171,10 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/45_categoria_charcu
 
 Para poder marcar en qué meses se paga cada gasto fijo (desplegable **Meses en que se paga**), ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/46_meses_gastos_fijos.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 13. Tarjeta de crédito que suma a una deuda
+
+Para que los gastos pagados con la tarjeta de crédito (por ejemplo, la ING de Florencia) se sumen a su deuda en vez de restar del balance de la cuenta común, ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/47_tarjeta_credito_deuda.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+Después, en la app: **Ajustes**, **Formas de pago**, en la tarjeta elige **Suma a la deuda** (la deuda de la tarjeta) y la fecha **desde** la que cuenta, y pulsa **Guardar**.
