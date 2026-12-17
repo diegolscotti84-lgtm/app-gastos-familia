@@ -6446,7 +6446,8 @@
       if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
       if (onlyPend && !compra.length && doneN) html += '<p class="empty">Todo comprado. Quita "Solo pendientes" para ver lo comprado.</p>';
     }
-    var trash = SHOP_TRASH, pencil = SHOP_PENCIL;
+    // Versión 159: las papeleras solo se ven con "Ver eliminar producto" marcado (al final de la lista).
+    var trash = S.shopShowTrash ? SHOP_TRASH : '', pencil = SHOP_PENCIL;
     var byPend = function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0); };
     var byName = function (x, y) { return String(x.name).localeCompare(String(y.name), 'es'); };
     var rowHtml = function (x) {
@@ -6526,7 +6527,10 @@
       });
       try { localStorage.setItem('gf_shop_charcuteria', '1'); } catch (e) { /* ignorar */ }
     }
-    html = html.slice(0, shopListAt) + '<div id="shop-list">' + shopCompraListHtml(compra) + '</div>' + html.slice(shopListAt);
+    html = html.slice(0, shopListAt) + '<div id="shop-list">' + shopCompraListHtml(compra) + '</div>' +
+      (compra.length ? '<label class="bal-switch shop-trash-sw"><input type="checkbox" data-shop-trash' + (S.shopShowTrash ? ' checked' : '') + '>' +
+        '<span>Ver eliminar producto 🗑</span></label>' : '') +
+      html.slice(shopListAt);
 
     // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes), sin desplegable.
     if (isKids()) { $('listas-content').innerHTML = html + todoBlockHtml(); return; }
@@ -6693,7 +6697,7 @@
       (meta ? '<div class="gx-meta">' + meta + '</div>' : '') + '</div>' +
       shopQtyHtml(x) +
       '<button type="button" class="gx-pen' + (active || S.shopEditId === x.id ? ' on' : '') + '" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
-      '<button type="button" class="gx-pen" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
+      (trash ? '<button type="button" class="gx-pen" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' : '') +
       '</div></div>';
   }
 
@@ -7332,7 +7336,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '158';
+  var APP_VERSION = '159';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8098,6 +8102,11 @@
   function onChange(ev) {
     if (ev.target.getAttribute && (ev.target.name === 'hmonth' || ev.target.hasAttribute('data-month-all'))) {
       syncMonthsPicker(ev.target, ev.target.hasAttribute('data-month-all'));
+      return;
+    }
+    if (ev.target.getAttribute && ev.target.hasAttribute('data-shop-trash')) {
+      S.shopShowTrash = ev.target.checked;
+      renderListas();
       return;
     }
     if (ev.target.getAttribute && ev.target.hasAttribute('data-shop-pending')) {
