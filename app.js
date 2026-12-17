@@ -5180,7 +5180,10 @@
   }
 
   function categoryOf(item) {
-    return item.category || categoryFor(item.name);
+    // Una categoría guardada que ya no existe (nombre antiguo) se muestra en la calculada, para que
+    // el producto no desaparezca de la vista Por categorías.
+    if (item.category && SHOP_CATEGORIES.indexOf(item.category) >= 0) return item.category;
+    return categoryFor(item.name);
   }
 
   function catOptions(selected) {
@@ -5880,6 +5883,26 @@
   var SHOP_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
   var SHOP_PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
 
+  // Quita el plural sencillo (tomates -> tomate, limones -> limon) para comparar palabras.
+  function shopStem(w) {
+    if (w.length > 4 && /es$/.test(w)) return w.slice(0, -2);
+    if (w.length > 3 && /s$/.test(w)) return w.slice(0, -1);
+    return w;
+  }
+
+  // ¿El producto coincide con lo escrito? Cada palabra escrita tiene que estar en el nombre, en cualquier
+  // orden y sin importar tildes, mayúsculas ni plurales: "cocido jamon" encuentra "Jamón cocido" y
+  // "tomates" encuentra "Tomate".
+  function shopNameMatches(name, q) {
+    var n = normText(name);
+    if (n.indexOf(q) >= 0) return true;
+    var words = n.split(' ').map(shopStem);
+    return q.split(' ').every(function (qw) {
+      var sq = shopStem(qw);
+      return words.some(function (w) { return w.indexOf(sq) === 0 || sq.indexOf(w) === 0 && w.length >= 3; });
+    });
+  }
+
   // Lista del supermercado (solo las filas). Con texto en el buscador muestra lo que coincide,
   // comprado o no, para poder quitar el tilde; sin texto respeta "Solo pendientes".
   function shopCompraListHtml(compra) {
@@ -5888,7 +5911,7 @@
     var onlyPend = shopOnlyPending();
     var q = normText(S.shopQuery || '');
     if (q) {
-      compra = compra.filter(function (x) { return normText(x.name).indexOf(q) >= 0; });
+      compra = compra.filter(function (x) { return shopNameMatches(x.name, q); });
       if (!compra.length) {
         return '<p class="empty shop-nomatch">"' + esc((S.shopQuery || '').trim()) + '" no está en la lista. Pulsa Añadir para crearlo.</p>';
       }
