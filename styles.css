@@ -1305,3 +1305,10 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 body.top-hidden #view-main { padding-top: calc(var(--top-h) + var(--safe-top)); }
 .acc-tag.card { background: #efe3fb; color: #5b2a91; }
 [data-theme="dark"] .acc-tag.card { background: #3d2a5c; color: #e6d6ff; }
+
+/* Versión 157: cantidad "- x2 +" al lado de cada producto del supermercado (x1 no se muestra) */
+.shop-qty { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; }
+.shop-qty-btn { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 8px; border: 1px solid var(--gx-line); background: transparent; color: var(--gx-ink); font-size: 18px; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.shop-qty-btn:disabled { opacity: .35; cursor: default; }
+.shop-qty-n { min-width: 26px; text-align: center; font-weight: 800; font-size: 0.92rem; color: var(--gx-acc); font-variant-numeric: tabular-nums; }
+.shop-gx.done .shop-qty-n { color: var(--gx-muted); }

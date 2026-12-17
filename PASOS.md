@@ -178,3 +178,8 @@ Para que los gastos pagados con la tarjeta de crédito (por ejemplo, la ING de F
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/47_tarjeta_credito_deuda.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
 
 Después, en la app: **Ajustes**, **Formas de pago**, en la tarjeta elige **Suma a la deuda** (la deuda de la tarjeta) y la fecha **desde** la que cuenta, y pulsa **Guardar**.
+
+## 14. Cantidad en la lista de la compra
+
+Para que los botones **- +** al lado de cada producto del supermercado guarden la cantidad (x2, x3… hasta x10), ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/48_cantidad_compra.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.

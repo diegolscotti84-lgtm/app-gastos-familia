@@ -6636,11 +6636,60 @@
       'aria-label="' + (x.done ? 'Volver a pendiente' : 'Marcar como comprado') + '" title="' + (x.done ? 'Volver a pendiente' : 'Comprado') + '">' + ICON_CHECK + '</button>';
   }
 
+  // Versión 157: cantidad de cada producto del supermercado (x1 a x10). x1 no se muestra.
+  var SHOP_QTY_MAX = 10;
+  function shopQty(x) {
+    var n = parseInt(x && x.qty, 10);
+    return n >= 1 ? Math.min(n, SHOP_QTY_MAX) : 1;
+  }
+
+  // Botones "- x2 +" al lado del nombre (solo en productos pendientes del supermercado).
+  function shopQtyHtml(x) {
+    if (x.kind !== 'compra') return '';
+    var n = shopQty(x);
+    var badge = n > 1 ? '<span class="shop-qty-n">x' + n + '</span>' : '';
+    if (x.done) return badge ? '<div class="shop-qty">' + badge + '</div>' : '';
+    return '<div class="shop-qty">' +
+      '<button type="button" class="shop-qty-btn" data-action="shop-qty" data-id="' + esc(x.id) + '" data-delta="-1" aria-label="Menos"' + (n <= 1 ? ' disabled' : '') + '>−</button>' +
+      badge +
+      '<button type="button" class="shop-qty-btn" data-action="shop-qty" data-id="' + esc(x.id) + '" data-delta="1" aria-label="Más"' + (n >= SHOP_QTY_MAX ? ' disabled' : '') + '>+</button>' +
+      '</div>';
+  }
+
+  // Repinta solo la lista del supermercado (no se pierde lo escrito en el buscador ni en Finalizar compra).
+  function repaintShopList() {
+    var sl = $('shop-list');
+    if (!sl) { renderListas(); return; }
+    sl.innerHTML = shopCompraListHtml(S.shoppingItems.filter(function (x) { return x.kind === 'compra'; }));
+  }
+
+  // Cambia la cantidad al momento en pantalla y la guarda en Supabase.
+  function changeShopQty(id, delta) {
+    var item = null;
+    S.shoppingItems.forEach(function (x) { if (x.id === id) item = x; });
+    if (!item) return;
+    var before = item.qty;
+    var n = Math.max(1, Math.min(SHOP_QTY_MAX, shopQty(item) + delta));
+    if (n === shopQty(item)) return;
+    item.qty = n;
+    repaintShopList();
+    sb.from('shopping_items').update({ qty: n }).eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+    }).catch(function (e) {
+      item.qty = before;
+      repaintShopList();
+      var msg = errMsg(e);
+      if (/qty/i.test(msg)) msg = 'Falta ejecutar en Supabase el SQL 48_cantidad_compra.sql';
+      toast(msg, true);
+    });
+  }
+
   function shopRowHtml(x, action, meta, pencil, trash, active) {
     return '<div class="gx-row shop-gx' + (x.done ? ' done' : '') + '"><div class="gx-top">' +
       shopCheck(x, action) +
       '<div class="gx-main" data-shop-row="' + esc(x.id) + '"><div class="gx-title">' + esc(x.name) + '</div>' +
       (meta ? '<div class="gx-meta">' + meta + '</div>' : '') + '</div>' +
+      shopQtyHtml(x) +
       '<button type="button" class="gx-pen' + (active || S.shopEditId === x.id ? ' on' : '') + '" data-action="edit-shop" data-id="' + esc(x.id) + '" aria-label="Editar" title="Editar">' + pencil + '</button>' +
       '<button type="button" class="gx-pen" data-action="delete-shop" data-id="' + esc(x.id) + '" aria-label="Borrar" title="Borrar">' + trash + '</button>' +
       '</div></div>';
@@ -6701,7 +6750,10 @@
     var item = null;
     S.shoppingItems.forEach(function (x) { if (x.id === id) item = x; });
     if (!item) return;
-    sb.from('shopping_items').update({ done: !item.done, done_on: item.done ? null : todayIso() })
+    var upd = { done: !item.done, done_on: item.done ? null : todayIso() };
+    // Al volver a la lista, la cantidad empieza otra vez en x1.
+    if (item.done && item.qty != null && item.qty !== 1) upd.qty = 1;
+    sb.from('shopping_items').update(upd)
       .eq('id', id).then(function (r) {
         if (r.error) throw r.error;
         return refreshListas();
@@ -7278,7 +7330,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '156';
+  var APP_VERSION = '157';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7669,6 +7721,7 @@
       case 'delete-house': deleteHouseItem(id); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
+      case 'shop-qty': changeShopQty(id, parseInt(el.getAttribute('data-delta'), 10) || 0); break;
       case 'toggle-kids-info':
         $('kids-info').classList.toggle('hidden');
         break;
