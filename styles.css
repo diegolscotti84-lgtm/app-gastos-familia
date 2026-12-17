@@ -1322,4 +1322,4 @@ body.on-listas .shop-fold-body { padding: 8px 4px 10px; }
 body.on-listas .shop-gx { padding: 6px 4px 6px 6px; }
 body.on-listas .shop-gx .gx-top { gap: 6px; }
 /* Versión 159: casilla "Ver eliminar producto" al final de la lista del supermercado */
-.shop-trash-sw { margin: 8px 0 10px; }
+.shop-trash-sw { margin: 8px 0 10px; justify-content: flex-end; text-align: right; }

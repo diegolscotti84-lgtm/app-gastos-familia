@@ -6528,8 +6528,8 @@
       try { localStorage.setItem('gf_shop_charcuteria', '1'); } catch (e) { /* ignorar */ }
     }
     html = html.slice(0, shopListAt) + '<div id="shop-list">' + shopCompraListHtml(compra) + '</div>' +
-      (compra.length ? '<label class="bal-switch shop-trash-sw"><input type="checkbox" data-shop-trash' + (S.shopShowTrash ? ' checked' : '') + '>' +
-        '<span>Ver eliminar producto 🗑</span></label>' : '') +
+      (compra.length ? '<label class="bal-switch shop-trash-sw"><span>Ver eliminar producto 🗑</span>' +
+        '<input type="checkbox" data-shop-trash' + (S.shopShowTrash ? ' checked' : '') + '></label>' : '') +
       html.slice(shopListAt);
 
     // En modo niños solo se ve la lista de la compra (sin extras, que llevan importes), sin desplegable.
@@ -7336,7 +7336,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '160';
+  var APP_VERSION = '161';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
