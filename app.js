@@ -308,7 +308,7 @@
           S.agendaRows = r[2].error ? [] : (r[2].data || []);
           S.agendaCells = r[3].error ? [] : (r[3].data || []);
           S.agendaEvents = r[4].error ? [] : (r[4].data || []);
-          return syncCardCharges().then(function () { return true; });
+          return syncCardCharges().then(syncTicketSplits).then(function () { return true; });
         });
       });
     });
@@ -804,6 +804,28 @@
   // El pago de un gasto fijo en un mes va a la tarjeta de crédito (deuda), no a este mes.
   function houseMonthOnCard(itemId, month) { return houseOnCard(housePaymentOf(itemId, month)); }
   function movOnCard(x) { return !!(x && x.kind === 'salida' && cardDebtFor(x.payment_method, x.movement_date)); }
+
+  // Los tickets del súper (y demás gastos fijos por tickets) siguen el reparto de su gasto fijo: si cambia el
+  // reparto del gasto, los tickets del mes actual en adelante se ponen igual. Los meses pasados no se tocan.
+  function syncTicketSplits() {
+    var from = cycleMonthOf(todayIso());
+    var ops = [];
+    S.movements.forEach(function (x) {
+      if (!x.house_item_id || movementMonth(x) < from) return;
+      var it = S.houseItems.filter(function (h) { return h.id === x.house_item_id; })[0];
+      if (!it || !it.tickets) return;
+      if (x.split_pct === it.split_pct && (x.split_member || null) === (it.split_member || null) && !x.split_tbd) return;
+      var upd = { split_pct: it.split_pct, split_member: it.split_member || null };
+      if ('split_tbd' in x) upd.split_tbd = false;
+      Object.assign(x, upd);
+      ops.push(sb.from('account_movements').update(upd).eq('id', x.id));
+    });
+    if (!ops.length) return Promise.resolve(false);
+    return Promise.all(ops).then(function (rs) {
+      rs.forEach(function (r) { if (r.error) console.warn('reparto ticket', r.error); });
+      return true;
+    }).catch(function (e) { console.warn('reparto tickets', e); return false; });
+  }
 
   // Mantiene los cargos de tarjeta en su deuda: uno por cada gasto fijo pagado o gasto extra hecho con una
   // forma de pago que suma a una deuda. Si el gasto cambia de importe, fecha o forma de pago, se ajusta.
@@ -7256,7 +7278,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '155';
+  var APP_VERSION = '156';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
