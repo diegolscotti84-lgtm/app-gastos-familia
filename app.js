@@ -348,38 +348,20 @@
     var tv = document.getElementById('top-version');
     if (tv) tv.textContent = 'v1.' + APP_VERSION;
     applyKidsMode();
-    $('household-title').textContent = isKids() ? 'Modo niños' : 'Family Management App';
+    // Título: imagen 'Family Management App' (clara u oscura según el tema); en modo niños, texto.
+    $('household-title').classList.toggle('is-kids', isKids());
+    $('title-kids').classList.toggle('hidden', !isKids());
     if (S.tab === 'form') S.tab = 'gastos';
     setTab(S.tab);
   }
 
-  var topTimer = null;
-  function showTop() {
-    document.body.classList.remove('top-hidden');
-    clearTimeout(topTimer);
-    topTimer = setTimeout(function () { document.body.classList.add('top-hidden'); }, 2000);
-  }
-  function hideTop() {
-    clearTimeout(topTimer);
-    document.body.classList.add('top-hidden');
-  }
-  var lastY = 0;
-  window.addEventListener('scroll', function () {
-    var y = window.pageYOffset || 0;
-    if (y < lastY - 4 || y < 8) showTop();
-    else if (y > lastY + 4) hideTop();
-    lastY = y;
-  }, { passive: true });
-  document.addEventListener('touchstart', function (ev) {
-    if (ev.touches && ev.touches[0] && ev.touches[0].clientY < 40) showTop();
-  }, { passive: true });
+  // La barra superior queda fija siempre (versión 151): ya no se esconde al hacer scroll ni al tocar.
 
   function setTab(tab) {
     if (isKids() && KIDS_TABS.indexOf(tab) < 0) tab = 'agenda';
     if (tab !== 'casa') S.casaWarnFilter = null;
     S.tab = tab;
     document.body.classList.toggle('on-agenda', tab === 'agenda');
-    showTop();
     $('sheet-open').classList.toggle('hidden', isKids() || ['casa', 'gastos', 'balance', 'saldo', 'resumen', 'listas', 'deudas'].indexOf(tab) < 0);
     $('charts-open').classList.toggle('hidden', isKids() || CHART_TABS.indexOf(tab) < 0);
     if ($('charts')) $('charts').classList.add('hidden');
@@ -7000,7 +6982,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '150';
+  var APP_VERSION = '151';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

@@ -1286,3 +1286,16 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .month-pick-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 4px 14px 12px; border-top: 1px solid var(--line); }
 .month-pick-list label.check-line { margin: 0; min-height: 40px; font-weight: 400; }
 .month-pick-list label.check-line:first-child { grid-column: 1 / -1; font-weight: 600; }
+
+/* Barra superior fija con el título en imagen, centrado (versión 151) */
+#view-main .topbar { background: #ffffff; color: var(--ink); border-bottom: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.06); justify-content: center; position: fixed; transform: none !important; }
+[data-theme="dark"] #view-main .topbar { background: var(--card); box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+.topbar h1.top-title { flex: 0 1 auto; display: flex; align-items: center; justify-content: center; margin: 0 auto; max-width: calc(100% - 70px); }
+.top-title .title-img { display: block; height: 32px; width: auto; max-width: 100%; }
+.top-title .title-dark { display: none; }
+[data-theme="dark"] .top-title .title-light { display: none; }
+[data-theme="dark"] .top-title .title-dark { display: block; }
+.top-title.is-kids .title-img { display: none !important; }
+.title-kids { font-size: 17px; font-weight: 700; color: var(--kids); }
+#view-main .topbar .top-version { position: absolute; right: 10px; bottom: 4px; color: var(--muted); }
+body.top-hidden #view-main { padding-top: calc(var(--top-h) + var(--safe-top)); }

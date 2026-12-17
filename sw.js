@@ -1,6 +1,6 @@
 /* Service worker básico: cachea los archivos estáticos de la app.
  * Al desplegar cambios, sube CACHE (p. ej. 'gastos-familia-v2') para forzar la actualización. */
-var CACHE = 'gastos-familia-v150';
+var CACHE = 'gastos-familia-v151';
 var CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 var ASSETS = [
   './',
@@ -12,6 +12,8 @@ var ASSETS = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/logo.webp',
+  './icons/title-light.webp',
+  './icons/title-dark.webp',
   './icons/apple-touch-icon.png',
   './icons/icon-maskable-512.png',
   './icons/favicon-64.png',
