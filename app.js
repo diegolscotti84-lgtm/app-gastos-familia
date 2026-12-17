@@ -4203,8 +4203,10 @@
       cls: 'tk-row' + (left > 0 ? ' house-pending' : ''), check: ring, toggle: 'toggle-ticket-list', id: it.id, open: open,
       title: esc(it.name),
       tag: '',
-      date: '<span' + (left < 0 ? ' class="over-budget"' : '') + '>' + (left >= 0 ? 'quedan ' + GF.formatCents(left) : 'te pasaste ' + GF.formatCents(-left)) + '</span>',
-      amount: GF.formatCents(target),
+      // Mientras quede presupuesto, a la derecha sale lo que falta por gastar (en naranja) y debajo el total.
+      date: left > 0 ? 'queda de ' + GF.formatCents(target)
+        : '<span' + (left < 0 ? ' class="over-budget"' : '') + '>' + (left === 0 ? 'gastado todo' : 'te pasaste ' + GF.formatCents(-left)) + '</span>',
+      amount: GF.formatCents(left > 0 ? left : target),
       edit: '<div class="gx-icons">' + icon('scan-ticket', ICON_CAM, 'Hacer foto del ticket') + icon('scan-ticket-gallery', ICON_TICKET, 'Subir foto del ticket') +
         icon('add-ticket', S.ticketItemId === it.id ? ICON_CLOSE : ICON_PLUS, S.ticketItemId === it.id ? 'Cerrar' : 'Añadir gasto', S.ticketItemId === it.id) + '</div>',
       detail: det
@@ -4757,6 +4759,11 @@
     return !!(en.pay || housePaymentOf(it.id, month));
   }
 
+  // Gastos fijos: ocultar los ya pagados (solo pendientes). Se guarda en este dispositivo.
+  function casaHidePaid() {
+    try { return localStorage.getItem('gf_casa_hide_paid') === '1'; } catch (e) { return false; }
+  }
+
   function casaHtml() {
     var month = viewMonth();
     // Filtro que viene del aviso de Balance: solo gastos personales pagados con la cuenta común.
@@ -4778,6 +4785,10 @@
     });
     // El bloque "Casa y niños" (resumen, fotos de ticket y Nuevo Gasto) está ahora en Gastos Extra.
     var html = '<div class="card">' + monthNavHtml(month) + '</div>';
+    // Interruptor "Ocultar los ya pagados" (no se usa con el filtro de Balance, que solo muestra pagados).
+    var hidePaid = !wf && casaHidePaid();
+    if (!wf) html += '<label class="bal-switch casa-hide-paid"><input type="checkbox" data-casa-hide-paid' + (hidePaid ? ' checked' : '') + '>' +
+      '<span>Ocultar los ya pagados</span></label>';
     if (wf) {
       html += '<div class="card warn-filter"><p class="warn-txt"><b>⚠ Solo gastos ' + (wf.who ? 'de ' + esc(wf.who) + ' ' : 'personales ') +
         'pagados con la cuenta común</b> (' + entries.length + (entries.length === 1 ? ' gasto' : ' gastos') + ' · ' + GF.formatCents(paid) + ')</p>' +
@@ -4803,6 +4814,10 @@
       });
       notApplies = notApplies.filter(function (it) { return houseMatches(it, it.amount_cents, hq); });
       if (!entries.length && !notApplies.length) html += '<p class="empty">Ningún gasto fijo coincide con «' + esc(hq) + '» este mes.</p>';
+    }
+    if (hidePaid) {
+      entries = entries.filter(function (en) { return !houseEntryPaid(en, month, wf); });
+      notApplies = [];
     }
     // El editor de un gasto fijo se abre justo debajo de ese gasto; solo el "Nuevo" va abajo del todo.
     var editShown = false;
@@ -4838,7 +4853,7 @@
       if (g[0] === 'casa' && S.infoCasa) {
         html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
       }
-      if (!list.length && !na.length) html += '<p class="empty">Nada este mes.</p>';
+      if (!list.length && !na.length) html += '<p class="empty">' + (hidePaid && all.length ? 'Todo pagado este mes.' : 'Nada este mes.') + '</p>';
       if (g[2] === 'orphan') html += '<p class="muted warn-txt">Estos gastos son "Personal" de una persona que no está en el hogar. Pulsa Editar y elige su grupo.</p>';
       list.forEach(function (en) {
         var it = en.item;
@@ -5915,7 +5930,7 @@
       if (!compra.length) {
         return '<p class="empty shop-nomatch">"' + esc((S.shopQuery || '').trim()) + '" no está en la lista. Pulsa Añadir para crearlo.</p>';
       }
-      html += '<p class="muted shop-found">' + compra.length + (compra.length === 1 ? ' producto coincide' : ' productos coinciden') + '. Toca la casilla para marcarlo o quitarle el tilde.</p>';
+      html += '<p class="muted shop-found">' + compra.length + (compra.length === 1 ? ' producto coincide' : ' productos coinciden') + '. Toca la casilla para incluirlo.</p>';
     } else {
       var doneN = compra.filter(function (x) { return x.done; }).length;
       if (onlyPend) compra = compra.filter(function (x) { return !x.done; });
@@ -6753,7 +6768,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '142';
+  var APP_VERSION = '143';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7516,6 +7531,11 @@
     if (ev.target.getAttribute && ev.target.hasAttribute('data-shop-pending')) {
       try { localStorage.setItem('gf_shop_pending', ev.target.checked ? '1' : '0'); } catch (e) { /* ignorar */ }
       renderListas();
+      return;
+    }
+    if (ev.target.getAttribute && ev.target.hasAttribute('data-casa-hide-paid')) {
+      try { localStorage.setItem('gf_casa_hide_paid', ev.target.checked ? '1' : '0'); } catch (e) { /* ignorar */ }
+      renderCasa();
       return;
     }
     if (ev.target.getAttribute && ev.target.hasAttribute('data-bal-personal')) {
