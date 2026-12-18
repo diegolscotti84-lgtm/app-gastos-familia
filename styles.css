@@ -1323,3 +1323,8 @@ body.on-listas .shop-gx { padding: 6px 4px 6px 6px; }
 body.on-listas .shop-gx .gx-top { gap: 6px; }
 /* Versión 159: casilla "Ver eliminar producto" al final de la lista del supermercado */
 .shop-trash-sw { margin: 8px 0 10px; justify-content: flex-end; text-align: right; }
+
+/* Gastos Extra: casillas pequeñas junto a la lupa para ver validados / no validados. */
+.extra-valf { flex: 0 0 auto; display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; font-size: 11px; line-height: 1.1; color: var(--muted, #888); }
+.extra-valf label { display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; white-space: nowrap; }
+.extra-valf input { width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; cursor: pointer; accent-color: #2e9d5b; }
