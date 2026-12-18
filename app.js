@@ -2118,17 +2118,19 @@
     var q = (S.extraSearch || '').trim();
     if (q) list = list.filter(function (x) { return extraMatches(x, q); });
     // Casilla Ocultar validados junto a la lupa: marcada se ocultan los ya validados (por defecto, desmarcada: se ven todos).
+    // Solo oculta las líneas: los totales siguen contando todos (counted).
     var hideVal = !!S.extraHideVal;
+    var counted = list;
     if (hideVal) list = list.filter(function (x) { return !x.validated; });
     var forOpts = extraForOpts();
     S.extraShown = list;
     // Bloque de totales (versión 163): cuadros del mismo tamaño, con el importe grande.
     // El primero es el total de gastos extra; después, un cuadro por cuenta (subtotales).
-    var nVal = list.filter(function (x) { return x.validated; }).length;
+    var nVal = counted.filter(function (x) { return x.validated; }).length;
     html += '<div id="extra-totals" class="extra-totals xt-grid">' +
       '<div class="xt-box xt-main"><span class="xt-lbl"><span class="acc-tag t-extra">Total extra</span></span>' +
-      '<b class="xt-amt">' + GF.formatCents(list.reduce(function (t, x) { return t + (movOnCard(x) ? 0 : x.amount_cents); }, 0)) + '</b>' +
-      '<span class="xt-sub">' + (list.length ? '✔ ' + nVal + '/' + list.length + ' validados' : '0 gastos') + '</span></div>';
+      '<b class="xt-amt">' + GF.formatCents(counted.reduce(function (t, x) { return t + (movOnCard(x) ? 0 : x.amount_cents); }, 0)) + '</b>' +
+      '<span class="xt-sub">' + (counted.length ? '✔ ' + nVal + '/' + counted.length + ' validados' : '0 gastos') + '</span></div>';
     if (!acc && !q && Object.keys(byAcc).length > 1) {
       html += Object.keys(byAcc).map(function (k) {
         return '<div class="xt-box"><span class="xt-lbl">' + (k === 'card' ? '<span class="acc-tag card">Tarjeta crédito</span>' : accountTagHtml(k || null)) + '</span>' +
@@ -2163,7 +2165,8 @@
       cats.sort(function (a, b) { return a.localeCompare(b, 'es'); });
       cats.forEach(function (c) {
         var sub = list.filter(function (x) { return (x.category || 'Sin categoría') === c; });
-        html += '<h3>' + esc(c) + ' <span class="muted">(' + GF.formatCents(sub.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + ')</span></h3>';
+        var subAll = counted.filter(function (x) { return (x.category || 'Sin categoría') === c; });
+        html += '<h3>' + esc(c) + ' <span class="muted">(' + GF.formatCents(subAll.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + ')</span></h3>';
         sub.forEach(function (x) { html += movementRowHtml(x); });
       });
     } else {
@@ -7375,7 +7378,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '169';
+  var APP_VERSION = '170';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
