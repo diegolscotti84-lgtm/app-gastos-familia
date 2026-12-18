@@ -1343,3 +1343,17 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 [data-theme="dark"] .xt-box.xt-main .xt-amt { color: #cfe0ff; }
 @media (max-width: 380px) { .extra-totals.xt-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 6px; } .xt-box .xt-amt { font-size: 16px; } }
 .xt-box .xt-sub.muted { color: var(--muted); }
+
+/* Versión 171: agenda (semanal y mensual) con el móvil en horizontal: sin barra de título
+   y con la barra de navegación muy fina (solo iconos pequeños) para que la agenda tenga más sitio. En vertical no cambia nada. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.on-agenda #view-main .topbar { display: none; }
+  body.on-agenda #view-main, body.on-agenda.top-hidden #view-main { padding-top: var(--safe-top); }
+  body.on-agenda .bottom-nav { padding: 1px 4px calc(1px + var(--safe-bottom)); gap: 2px; box-shadow: 0 -2px 8px rgba(0,0,0,.14); }
+  body.on-agenda .bottom-nav button { min-height: 26px; padding: 1px 2px; gap: 0; border-radius: 8px; }
+  body.on-agenda .bottom-nav button span { display: none; }
+  body.on-agenda .bottom-nav .nav-ic { width: 17px; height: 17px; }
+  body.on-agenda .bottom-nav button.active .nav-ic { filter: none; }
+  body.on-agenda main { padding-bottom: calc(40px + var(--safe-bottom)); }
+  body.on-agenda .toast { bottom: calc(40px + var(--safe-bottom)); }
+}
