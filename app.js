@@ -2117,10 +2117,9 @@
     if (acc) list = list.filter(function (x) { return (acc === 'comun' ? '' : acc) === (x.member_id || ''); });
     var q = (S.extraSearch || '').trim();
     if (q) list = list.filter(function (x) { return extraMatches(x, q); });
-    // Casillas junto a la lupa: ver los validados, los no validados o los dos (por defecto, los dos).
-    var showVal = S.extraShowVal !== false, showNoVal = S.extraShowNoVal !== false;
-    var valOnly = showVal && !showNoVal, noValOnly = !showVal && showNoVal;
-    if (!showVal || !showNoVal) list = list.filter(function (x) { return x.validated ? showVal : showNoVal; });
+    // Casilla Validados junto a la lupa: marcada, solo se ven los gastos extra validados.
+    var valOnly = !!S.extraValOnly;
+    if (valOnly) list = list.filter(function (x) { return x.validated; });
     var forOpts = extraForOpts();
     S.extraShown = list;
     // Bloque de totales (versión 163): cuadros del mismo tamaño, con el importe grande.
@@ -2144,8 +2143,7 @@
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button>' +
       '<button type="button" class="btn search-toggle' + (searchOpen ? ' primary' : '') + '" data-action="extra-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' +
       '<span class="extra-valf">' +
-      '<label title="Ver los validados"><input type="checkbox" data-extra-valf="si"' + (showVal ? ' checked' : '') + '>Validados</label>' +
-      '<label title="Ver los no validados"><input type="checkbox" data-extra-valf="no"' + (showNoVal ? ' checked' : '') + '>No validados</label>' +
+      '<label title="Ver solo los validados"><input type="checkbox" data-extra-valf="si"' + (valOnly ? ' checked' : '') + '>Validados</label>' +
       '</span></div>';
     if (searchOpen) {
       html += '<div class="extra-search"><input id="extra-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar concepto o importe" value="' + esc(S.extraSearch || '') + '">' +
@@ -2155,9 +2153,7 @@
     if (!list.length) {
       var fo = forOpts.filter(function (o) { return o[0] === fk; })[0];
       html += '<p class="empty">' + (q ? 'Ningún gasto extra coincide con «' + esc(q) + '» este mes.' :
-        !showVal && !showNoVal ? 'Marca Validados o No validados para ver los gastos extra.' :
         valOnly ? 'No hay gastos extra validados este mes.' :
-        noValOnly ? 'No hay gastos extra sin validar este mes.' :
         acc ? 'No hay gastos extra con ' + esc(acc === 'comun' ? accountLabel(null) : accountLabel(acc)) + ' este mes.' :
         fk && fo ? 'No hay gastos extra para ' + esc(fo[1]) + ' este mes.' : 'No hay gastos extra este mes.') + '</p>';
     }
@@ -7350,7 +7346,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '163';
+  var APP_VERSION = '164';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8145,8 +8141,7 @@
       return;
     }
     if (ev.target.getAttribute && ev.target.getAttribute('data-extra-valf')) {
-      if (ev.target.getAttribute('data-extra-valf') === 'si') S.extraShowVal = ev.target.checked;
-      else S.extraShowNoVal = ev.target.checked;
+      S.extraValOnly = ev.target.checked;
       renderCuenta();
       return;
     }
