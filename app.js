@@ -5175,8 +5175,18 @@
     try { return localStorage.getItem('gf_casa_hide_paid') === '1'; } catch (e) { return false; }
   }
 
+  // Gastos fijos: vista "Por fecha" (lista única ordenada por fecha) o "Por categoría" (Casa, Niños, Personal).
+  function casaView() {
+    try { return localStorage.getItem('gf_casa_view') === 'fecha' ? 'fecha' : 'categoria'; } catch (e) { return 'categoria'; }
+  }
+
+  function casaDesc() {
+    try { return localStorage.getItem('gf_casa_dir') === 'desc'; } catch (e) { return false; }
+  }
+
   function casaHtml() {
     var month = viewMonth();
+    var view = casaView(), desc = casaDesc();
     // Filtro que viene del aviso de Balance: solo gastos personales pagados con la cuenta común.
     var wf = S.casaWarnFilter;
     var entries = wf ? commonPersonalPays(month, wf.who) : houseEntries(month);
@@ -5196,10 +5206,8 @@
     });
     // El bloque "Casa y niños" (resumen, fotos de ticket y Nuevo Gasto) está ahora en Gastos Extra.
     var html = '<div class="card">' + monthNavHtml(month) + '</div>';
-    // Interruptor "Ocultar los ya pagados" (no se usa con el filtro de Balance, que solo muestra pagados).
+    // Casilla "Ocultar pagados" (no se usa con el filtro de Balance, que solo muestra pagados).
     var hidePaid = !wf && casaHidePaid();
-    if (!wf) html += '<label class="bal-switch casa-hide-paid"><input type="checkbox" data-casa-hide-paid' + (hidePaid ? ' checked' : '') + '>' +
-      '<span>Ocultar los ya pagados</span></label>';
     if (wf) {
       html += '<div class="card warn-filter"><p class="warn-txt"><b>⚠ Solo gastos ' + (wf.who ? 'de ' + esc(wf.who) + ' ' : 'personales ') +
         'pagados con la cuenta común</b> (' + entries.length + (entries.length === 1 ? ' gasto' : ' gastos') + ' · ' + GF.formatCents(paid) + ')</p>' +
@@ -5207,14 +5215,18 @@
         '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
       if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
     }
-    // Lupa pequeña para buscar un gasto fijo (como en Gastos Extra).
+    // Fila de filtros, igual que en Gastos Extra: Por fecha, Por categoría, lupa y casilla Ocultar pagados.
     var hOpen = S.casaSearchOpen || !!hq;
-    // Cerrada, la lupa va en la línea de Casa, a la derecha de la i; abierta (o con el filtro de Balance), en su propia línea.
-    var lupaInCasa = !hOpen && !wf;
-    if (!lupaInCasa) html += '<div class="casa-search-row">' + (hOpen
-      ? '<div class="extra-search"><input id="casa-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar gasto fijo o importe" value="' + esc(S.casaSearch || '') + '">' +
-        (hq ? '<button type="button" class="btn mini" data-action="casa-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>' : '') +
-      '<button type="button" class="btn mini search-toggle' + (hOpen ? ' primary' : '') + '" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button></div>';
+    html += '<div class="shop-view extra-view-row casa-view-row">' +
+      '<button type="button" class="btn' + (view === 'fecha' ? ' primary' : '') + '" data-action="casa-view" data-view="fecha">Por fecha ' +
+      (desc ? '↓' : '↑') + '</button>' +
+      '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="casa-view" data-view="categoria">Por categoría</button>' +
+      '<button type="button" class="btn search-toggle' + (hOpen ? ' primary' : '') + '" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' +
+      (wf ? '' : '<span class="extra-valf"><label title="Ocultar los gastos fijos ya pagados"><input type="checkbox" data-casa-hide-paid' +
+        (hidePaid ? ' checked' : '') + '>Ocultar pagados</label></span>') +
+      '</div>';
+    if (hOpen) html += '<div class="extra-search"><input id="casa-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar gasto fijo o importe" value="' + esc(S.casaSearch || '') + '">' +
+      (hq ? '<button type="button" class="btn mini" data-action="casa-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>';
     html += '<div id="casa-list">';
     // Para el contador "X de Y gastos pagados" de cada grupo: cuenta todos los del mes, aunque haya búsqueda.
     var allEntries = entries;
@@ -5249,25 +5261,11 @@
       if (it.group_name === 'personal') return g[0] === 'personal' && (g[2] === 'orphan' ? houseOrphan(it) : it.split_member === g[2]);
       return houseGroupKey(it) === g[0];
     };
-    groups.forEach(function (g) {
-      var list = entries.filter(function (en) { return inGroup(en.item, g); });
-      var na = notApplies.filter(function (it) { return inGroup(it, g); });
-      // Los grupos personales solo salen si tienen algún gasto.
-      if ((g[0] === 'personal' || wf || hq) && !list.length && !na.length) return;
-      var all = allEntries.filter(function (en) { return inGroup(en.item, g); });
-      var nPaid = all.filter(function (en) { return houseEntryPaid(en, month, wf); }).length;
-      var countTxt = all.length ? '<span class="grp-count">' + nPaid + ' de ' + all.length + (all.length === 1 ? ' gasto pagado' : ' gastos pagados') + '</span>' : '';
-      // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
-      html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + countTxt + (g[0] === 'casa'
-        ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>' +
-          (lupaInCasa ? '<button type="button" class="btn mini search-toggle grp-search" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' : '')
-        : '') + '</h3>';
-      if (g[0] === 'casa' && S.infoCasa) {
-        html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
-      }
-      if (!list.length && !na.length) html += '<p class="empty">' + (hidePaid && all.length ? 'Todo pagado este mes.' : 'Nada este mes.') + '</p>';
-      if (g[2] === 'orphan') html += '<p class="muted warn-txt">Estos gastos son "Personal" de una persona que no está en el hogar. Pulsa Editar y elige su grupo.</p>';
-      list.forEach(function (en) {
+    var groupOf = function (it) {
+      return groups.filter(function (g) { return inGroup(it, g); })[0] || groups[0];
+    };
+    // Una fila de gasto fijo (con su detalle, editor y formulario de pago). withGroup: muestra el grupo en la etiqueta (vista Por fecha).
+    var rowHtml = function (en, withGroup) {
         var it = en.item;
         if (it.tickets && !wf) {
           html += ticketBlockHtml(it, month);
@@ -5303,7 +5301,7 @@
             esc(pay ? pay.id : it.id) + '" role="checkbox" aria-checked="' + (pay ? 'true' : 'false') + '" aria-label="' + (pay ? 'Pagado' : 'Marcar pagado') + '">' + ICON_CHECK + '</button>',
           toggle: 'toggle-house-open', id: it.id, open: open,
           title: esc(it.name) + (it.hidden ? ' ' + PRIVATE_TAG : ''),
-          tag: shortSplit(it),
+          tag: (withGroup ? (groupOf(it)[0] === 'personal' ? 'Personal' : groupOf(it)[1]) + ' · ' : '') + shortSplit(it),
           date: pay ? fmtDate(pay.paid_on) : (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha'),
           dateEst: !pay,
           warn: warn ? '⚠ Pagado con la cuenta común, pero es un gasto de ' + esc(warn) +
@@ -5328,13 +5326,44 @@
             '<button type="submit" class="btn primary block">Guardar pago</button>' +
             '</form>';
         }
-      });
-      na.forEach(function (it) {
+    };
+    var naRowHtml = function (it) {
         html += '<div class="item house-na"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + houseFreqTag(it) + '</div>' +
           '</div><div class="item-amount">No aplica</div></div>';
-      });
+    };
+    if (view === 'fecha') {
+      // Por fecha: una sola lista, por fecha de pago (o la prevista si aún no está pagado).
+      var dateKey = function (en) {
+        var pay = en.pay || housePaymentOf(en.item.id, month);
+        return (pay && pay.paid_on) || houseDueDate(en.item, month) || '9999';
+      };
+      var byDate = entries.slice().sort(function (x, y) { var a = dateKey(x), b = dateKey(y); return a < b ? -1 : a > b ? 1 : 0; });
+      if (desc) byDate.reverse();
+      if (!byDate.length && !notApplies.length && !hq && !wf) html += '<p class="empty">' + (hidePaid && allEntries.length ? 'Todo pagado este mes.' : 'Nada este mes.') + '</p>';
+      byDate.forEach(function (en) { rowHtml(en, true); });
+      if (notApplies.length) html += '<h3>No aplica este mes</h3>';
+      notApplies.forEach(naRowHtml);
+    } else groups.forEach(function (g) {
+      var list = entries.filter(function (en) { return inGroup(en.item, g); });
+      var na = notApplies.filter(function (it) { return inGroup(it, g); });
+      // Los grupos personales solo salen si tienen algún gasto.
+      if ((g[0] === 'personal' || wf || hq) && !list.length && !na.length) return;
+      var all = allEntries.filter(function (en) { return inGroup(en.item, g); });
+      var nPaid = all.filter(function (en) { return houseEntryPaid(en, month, wf); }).length;
+      var countTxt = all.length ? '<span class="grp-count">' + nPaid + ' de ' + all.length + (all.length === 1 ? ' gasto pagado' : ' gastos pagados') + '</span>' : '';
+      // La "i" de ayuda va a la derecha de la línea de Casa (no ocupa una línea propia).
+      html += '<h3 class="grp-h grp-' + g[0] + '">' + esc(g[1]) + countTxt + (g[0] === 'casa'
+        ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>'
+        : '') + '</h3>';
+      if (g[0] === 'casa' && S.infoCasa) {
+        html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
+      }
+      if (!list.length && !na.length) html += '<p class="empty">' + (hidePaid && all.length ? 'Todo pagado este mes.' : 'Nada este mes.') + '</p>';
+      if (g[2] === 'orphan') html += '<p class="muted warn-txt">Estos gastos son "Personal" de una persona que no está en el hogar. Pulsa Editar y elige su grupo.</p>';
+      list.forEach(function (en) { rowHtml(en, false); });
+      na.forEach(naRowHtml);
     });
 
     // Los gastos extraordinarios (salidas de la cuenta común) están ahora solo en la pestaña Gastos.
@@ -7346,7 +7375,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '164';
+  var APP_VERSION = '165';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7898,6 +7927,16 @@
       case 'sheet-search-clear':
         sheetView().q = '';
         openSheet(true);
+        break;
+      case 'casa-view':
+        try {
+          var cv = el.getAttribute('data-view');
+          // Pulsar "Por fecha" cuando ya está elegido cambia el sentido (ascendente / descendente).
+          if (cv === 'fecha' && casaView() === 'fecha') localStorage.setItem('gf_casa_dir', casaDesc() ? 'asc' : 'desc');
+          else if (cv === 'fecha') localStorage.setItem('gf_casa_dir', 'asc');
+          localStorage.setItem('gf_casa_view', cv);
+        } catch (e) { /* ignorar */ }
+        renderCasa();
         break;
       case 'casa-search-toggle':
         if (S.casaSearchOpen || S.casaSearch) { S.casaSearchOpen = false; S.casaSearch = ''; renderCasa(); }
