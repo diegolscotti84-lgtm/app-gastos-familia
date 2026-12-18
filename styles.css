@@ -1326,7 +1326,7 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 
 /* Gastos Extra: casillas pequeñas junto a la lupa para ver validados / no validados. */
 .extra-valf { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 2px; font-size: 12px; line-height: 1.1; color: var(--muted, #888); }
-.extra-valf label { display: inline-flex; align-items: center; gap: 4px; margin: 0; cursor: pointer; white-space: nowrap; }
+.extra-valf label { display: inline-flex; align-items: center; gap: 5px; margin: 0; cursor: pointer; white-space: nowrap; line-height: 1.15; }
 .extra-valf input { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; cursor: pointer; accent-color: var(--accent); }
 
 /* Versión 163: totales y subtotales de Gastos Extra en cuadros del mismo tamaño, más grandes y visibles */

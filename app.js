@@ -2117,7 +2117,7 @@
     if (acc) list = list.filter(function (x) { return (acc === 'comun' ? '' : acc) === (x.member_id || ''); });
     var q = (S.extraSearch || '').trim();
     if (q) list = list.filter(function (x) { return extraMatches(x, q); });
-    // Casilla Validados junto a la lupa: marcada (por defecto) se ven todos; desmarcada se ocultan los ya validados.
+    // Casilla Ocultar validados junto a la lupa: marcada se ocultan los ya validados (por defecto, desmarcada: se ven todos).
     var hideVal = !!S.extraHideVal;
     if (hideVal) list = list.filter(function (x) { return !x.validated; });
     var forOpts = extraForOpts();
@@ -2143,7 +2143,7 @@
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button>' +
       '<button type="button" class="btn search-toggle' + (searchOpen ? ' primary' : '') + '" data-action="extra-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' +
       '<span class="extra-valf">' +
-      '<label title="Mostrar u ocultar los validados"><input type="checkbox" data-extra-valf="si"' + (hideVal ? '' : ' checked') + '>Validados</label>' +
+      '<label title="Ocultar los gastos extra ya validados"><input type="checkbox" data-extra-valf="si"' + (hideVal ? ' checked' : '') + '><span>Ocultar<br>validados</span></label>' +
       '</span></div>';
     if (searchOpen) {
       html += '<div class="extra-search"><input id="extra-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar concepto o importe" value="' + esc(S.extraSearch || '') + '">' +
@@ -5223,7 +5223,7 @@
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="casa-view" data-view="categoria">Por categoría</button>' +
       '<button type="button" class="btn search-toggle' + (hOpen ? ' primary' : '') + '" data-action="casa-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' +
       (wf ? '' : '<span class="extra-valf"><label title="Ocultar los gastos fijos ya pagados"><input type="checkbox" data-casa-hide-paid' +
-        (hidePaid ? ' checked' : '') + '>Ocultar pagados</label></span>') +
+        (hidePaid ? ' checked' : '') + '><span>Ocultar<br>pagados</span></label></span>') +
       '</div>';
     if (hOpen) html += '<div class="extra-search"><input id="casa-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar gasto fijo o importe" value="' + esc(S.casaSearch || '') + '">' +
       (hq ? '<button type="button" class="btn mini" data-action="casa-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>';
@@ -7375,7 +7375,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '168';
+  var APP_VERSION = '169';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8180,7 +8180,7 @@
       return;
     }
     if (ev.target.getAttribute && ev.target.getAttribute('data-extra-valf')) {
-      S.extraHideVal = !ev.target.checked;
+      S.extraHideVal = ev.target.checked;
       renderCuenta();
       return;
     }
