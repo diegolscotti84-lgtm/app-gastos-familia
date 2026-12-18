@@ -2123,15 +2123,18 @@
     if (!showVal || !showNoVal) list = list.filter(function (x) { return x.validated ? showVal : showNoVal; });
     var forOpts = extraForOpts();
     S.extraShown = list;
-    // Bloque de totales: las 3 líneas juntas (cuotas de Gastos Fijos, gastos extra y reparto por cuenta).
-    html += '<div id="extra-totals" class="extra-totals">' +
-      '<p class="extra-total sum-line"><span class="acc-tag t-extra">' + list.length + ' extra</span> total <b>' +
-      GF.formatCents(list.reduce(function (t, x) { return t + (movOnCard(x) ? 0 : x.amount_cents); }, 0)) + '</b>' +
-      (list.length ? ' · <span class="acc-tag t-ok">✔ ' + list.filter(function (x) { return x.validated; }).length + '/' + list.length + ' validados</span>' : '') + '</p>';
+    // Bloque de totales (versión 163): cuadros del mismo tamaño, con el importe grande.
+    // El primero es el total de gastos extra; después, un cuadro por cuenta (subtotales).
+    var nVal = list.filter(function (x) { return x.validated; }).length;
+    html += '<div id="extra-totals" class="extra-totals xt-grid">' +
+      '<div class="xt-box xt-main"><span class="xt-lbl"><span class="acc-tag t-extra">Total extra</span></span>' +
+      '<b class="xt-amt">' + GF.formatCents(list.reduce(function (t, x) { return t + (movOnCard(x) ? 0 : x.amount_cents); }, 0)) + '</b>' +
+      '<span class="xt-sub">' + (list.length ? '✔ ' + nVal + '/' + list.length + ' validados' : '0 gastos') + '</span></div>';
     if (!acc && !q && Object.keys(byAcc).length > 1) {
-      html += '<p class="acc-totals">' + Object.keys(byAcc).map(function (k) {
-        return (k === 'card' ? '<span class="acc-tag card">Tarjeta crédito (deuda)</span>' : accountTagHtml(k || null)) + ' <b>' + GF.formatCents(byAcc[k]) + '</b>';
-      }).join(' · ') + '</p>';
+      html += Object.keys(byAcc).map(function (k) {
+        return '<div class="xt-box"><span class="xt-lbl">' + (k === 'card' ? '<span class="acc-tag card">Tarjeta crédito</span>' : accountTagHtml(k || null)) + '</span>' +
+          '<b class="xt-amt">' + GF.formatCents(byAcc[k]) + '</b>' + (k === 'card' ? '<span class="xt-sub muted">deuda</span>' : '') + '</div>';
+      }).join('');
     }
     html += '</div>';
     var searchOpen = S.extraSearchOpen || !!q;
@@ -7347,7 +7350,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '162';
+  var APP_VERSION = '163';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
