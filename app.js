@@ -3830,7 +3830,9 @@
           '<button type="button" class="btn primary block" data-action="agenda-validate-week">Validar toda la semana</button></div>';
       }
       html += agendaEditorHtml();
-      var upcoming = S.agendaEvents.filter(function (e) { return e.kind !== 'cumple' && e.end_date >= start; })
+      // Solo los que aún no han terminado (los ya pasados no se listan).
+      var hoy = todayIso();
+      var upcoming = S.agendaEvents.filter(function (e) { return e.kind !== 'cumple' && e.end_date >= hoy; })
         .sort(function (x, y) { return x.start_date < y.start_date ? -1 : 1; }).slice(0, 12);
       if (upcoming.length) {
         html += '<h3>Próximos eventos, festivos y viajes</h3>';
@@ -7378,7 +7380,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '171';
+  var APP_VERSION = '172';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
