@@ -5358,7 +5358,7 @@
         ? '<button type="button" class="info-btn grp-info" data-action="toggle-info-casa" aria-label="Ayuda" title="Ayuda">i</button>'
         : '') + '</h3>';
       if (g[0] === 'casa' && S.infoCasa) {
-        html += '<p class="muted">Verde = pagado este mes. Naranja = pendiente. Pulsa "Marcar pagado" para registrar quién lo pagó y cómo.</p>';
+        html += '<p class="muted">Pulsa "Checkbox" para registrar como pagado y su forma de pago.</p>';
       }
       if (!list.length && !na.length) html += '<p class="empty">' + (hidePaid && all.length ? 'Todo pagado este mes.' : 'Nada este mes.') + '</p>';
       if (g[2] === 'orphan') html += '<p class="muted warn-txt">Estos gastos son "Personal" de una persona que no está en el hogar. Pulsa Editar y elige su grupo.</p>';
@@ -7375,7 +7375,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '165';
+  var APP_VERSION = '166';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
