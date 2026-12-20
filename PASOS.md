@@ -198,3 +198,8 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/50_apuntar_gastos_d
 
 Para que los gastos extra personales (con la tarjeta de una persona y 100 % suyos) los veáis los dos, ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/51_gastos_personales_visibles.sql` y pulsa **Run**. Debe decir "Success".
+
+## 18. Gastos fijos anuales con importe distinto cada mes
+
+Para la frecuencia **Anual** y el importe distinto en cada mes de pago (p. ej. el seguro del hogar en agosto, septiembre y octubre), ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/52_importes_por_mes_y_anual.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
