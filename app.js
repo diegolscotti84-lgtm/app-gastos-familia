@@ -763,10 +763,16 @@
   }
 
   var PRIVATE_TAG = '<span class="priv-tag" title="Solo lo ves tú">🔒 Solo tú</span>';
+  // Gasto extra personal (100 % de quien lo pagó con su tarjeta). Desde la versión 179 lo ven los dos (SQL 51).
+  var PERSONAL_TAG = '<span class="priv-tag" title="100 % de quien lo pagó">Personal</span>';
 
   // Balance: si los gastos de las tarjetas personales cuentan o no (se guarda en este dispositivo).
   // De momento las tarjetas personales no cuentan en ningún balance (interruptor y bloque ocultos).
   var SHOW_PERSONAL_CARDS = false;
+
+  function hidePartnerPersonal() {
+    try { return localStorage.getItem('gf_hide_partner_personal') === '1'; } catch (e) { return false; }
+  }
 
   function balIncludePersonal() {
     if (!SHOW_PERSONAL_CARDS) return false;
@@ -1778,7 +1784,7 @@
             ? esc(memberName(l.debtor)) + ' debe a ' + esc(memberName(l.creditor))
             : (l.amount ? esc(memberName(l.who)) + ' devuelve' : 'Nada');
           return '<tr><td>' + esc(String(l.date || '').slice(8, 10) + '/' + String(l.date || '').slice(5, 7)) + '</td>' +
-            '<td><div>' + esc(l.priv && l.payer !== meId() && l.by !== meId() ? PRIV_CARD_TEXT : l.text) + '</div><div class="bal-s">' + esc(l.note || '') + '</div></td>' +
+            '<td><div>' + esc(l.text) + '</div><div class="bal-s">' + esc(l.note || '') + '</div></td>' +
             '<td class="num">' + GF.formatCents(l.total) + '</td><td>' + how + '</td>' +
             '<td class="num"><b>' + GF.formatCents(l.amount) + '</b></td></tr>';
         }).join('') +
@@ -1829,7 +1835,7 @@
       return S.debtLedger.some(function (l) { return l.id === id && !l.settled_on; });
     });
     // Lo privado se guarda sin el concepto (el cierre lo ven los dos).
-    var saved = data.lines.map(function (l) { return l.priv ? Object.assign({}, l, { text: PRIV_CARD_TEXT }) : l; });
+    var saved = data.lines;
     var row = { household_id: S.householdId, month: month, adjustments: r.adjust, closed_by: meId(),
       detail: { lines: saved, result: r, ledger_ids: openLedger } };
     sb.from('month_closings').insert(row).then(function (res) {
@@ -1959,7 +1965,7 @@
       det = out
         ? '<div class="gx-line">' + (forWhoText(x) ? 'Para <b>' + esc(forWhoText(x)) + '</b> · ' : '') +
             (movOnCard(x) ? cardTagHtml(x.payment_method, x.movement_date) : accountTagHtml(x.member_id)) +
-            (isPrivateMovement(x) ? ' ' + (x.member_id === meId() ? PRIVATE_TAG : '<span class="priv-tag" title="Solo lo veis ' + esc(memberName(x.member_id)) + ' y tú">🔒 Privado de ' + esc(memberName(x.member_id)) + '</span>') : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
+            (isPrivateMovement(x) ? ' ' + PERSONAL_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
         : '<div class="gx-line">Ingreso de <b>' + esc(memberName(x.member_id)) + '</b>' +
           (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>';
       det += '<div class="gx-acts">' +
@@ -2525,6 +2531,10 @@
     var hideVal = !!S.extraHideVal;
     var counted = list;
     if (hideVal) list = list.filter(function (x) { return !x.validated; });
+    // Ocultar los gastos personales de la otra persona (se guarda en este dispositivo).
+    var hidePartner = hidePartnerPersonal();
+    var partnerPers = counted.filter(function (x) { return isPrivateMovement(x) && x.member_id !== meId(); });
+    if (hidePartner) list = list.filter(function (x) { return !(isPrivateMovement(x) && x.member_id !== meId()); });
     var forOpts = extraForOpts();
     S.extraShown = list;
     // Bloque de totales (versión 163): cuadros del mismo tamaño, con el importe grande.
@@ -2549,6 +2559,7 @@
       '<button type="button" class="btn search-toggle' + (searchOpen ? ' primary' : '') + '" data-action="extra-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' +
       '<span class="extra-valf">' +
       '<label title="Ocultar los gastos extra ya validados"><input type="checkbox" data-extra-valf="si"' + (hideVal ? ' checked' : '') + '><span>Ocultar<br>validados</span></label>' +
+      (partnerPers.length || hidePartner ? '<label title="Ocultar los gastos personales de ' + esc(partnerName()) + '"><input type="checkbox" data-extra-hidep="si"' + (hidePartner ? ' checked' : '') + '><span>Ocultar personales<br>de ' + esc(partnerName()) + '</span></label>' : '') +
       '</span></div>';
     if (searchOpen) {
       html += '<div class="extra-search"><input id="extra-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar concepto o importe" value="' + esc(S.extraSearch || '') + '">' +
@@ -2909,7 +2920,7 @@
         h += '<p class="pdf-note">Detalle del ajuste:</p><table class="pdf-t"><thead><tr><th>Fecha</th><th>Gasto</th><th class="num">Importe</th><th>Cómo cuenta</th><th class="num">Cuenta</th></tr></thead><tbody>' +
           mine.map(function (l) {
             var how = l.kind === 'between' ? memberName(l.debtor) + ' debe a ' + memberName(l.creditor) : memberName(l.who) + ' devuelve a la cuenta';
-            var txt = l.priv && l.payer !== meId() && l.by !== meId() ? PRIV_CARD_TEXT : l.text;
+            var txt = l.text;
             return '<tr><td>' + esc(fmtDate(String(l.date || ''))) + '</td><td>' + esc(txt) + '</td><td class="num">' + GF.formatCents(l.total) + '</td><td>' + esc(how) + '</td><td class="num">' + GF.formatCents(l.amount) + '</td></tr>';
           }).join('') + '</tbody></table>';
       }
@@ -3018,7 +3029,7 @@
       }).join('') + '</select></label>' +
       forWhoChecks(x) +
       '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' +
-      '<p class="muted">Con la tarjeta de una persona y 100 % suyo, el gasto es privado: solo lo ve esa persona (y quien lo apuntó).</p>' +
+      '<p class="muted">Con la tarjeta de una persona y 100 % suyo, el gasto es personal: no entra en las cuentas entre vosotros.</p>' +
       '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
       '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
@@ -7889,7 +7900,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '178';
+  var APP_VERSION = '179';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8712,6 +8723,11 @@
     if (ev.target.name === 'mmethod' && ev.target.form && ev.target.form.elements.mmember) {
       var mpm = payMethodByName(ev.target.value);
       if (mpm && mpm.id) ev.target.form.elements.mmember.value = mpm.owner || '';
+      return;
+    }
+    if (ev.target.getAttribute && ev.target.getAttribute('data-extra-hidep')) {
+      try { localStorage.setItem('gf_hide_partner_personal', ev.target.checked ? '1' : '0'); } catch (e2) {}
+      renderCuenta();
       return;
     }
     if (ev.target.getAttribute && ev.target.getAttribute('data-extra-valf')) {

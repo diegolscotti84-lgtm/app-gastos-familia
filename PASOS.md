@@ -193,3 +193,8 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/49_cierre_mes.sql` 
 
 Para poder apuntar un gasto privado (con la tarjeta de la otra persona y 100 % suyo) a su nombre, ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/50_apuntar_gastos_de_la_otra_persona.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 17. Gastos extra personales visibles para los dos
+
+Para que los gastos extra personales (con la tarjeta de una persona y 100 % suyos) los veáis los dos, ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/51_gastos_personales_visibles.sql` y pulsa **Run**. Debe decir "Success".
