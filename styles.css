@@ -1395,3 +1395,8 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pdf-sum td { font-weight: 700; border-top: 1px solid #111; }
 .pdf-note { margin: 8px 0 2px; font-weight: 600; }
 .pdf-foot { margin-top: 14px; font-size: 9pt; color: #555; }
+
+/* Gastos fijos: importe de cada mes (v178) */
+.month-amts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 8px; }
+.month-amts > p { grid-column: 1 / -1; margin: 0 0 4px; }
+.month-amts.hidden, .month-amt.hidden { display: none; }
