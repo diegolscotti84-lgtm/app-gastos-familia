@@ -2558,8 +2558,8 @@
       '<button type="button" class="btn' + (view === 'categoria' ? ' primary' : '') + '" data-action="extra-view" data-view="categoria">Por categoría</button>' +
       '<button type="button" class="btn search-toggle' + (searchOpen ? ' primary' : '') + '" data-action="extra-search-toggle" title="Buscar" aria-label="Buscar">🔍</button>' +
       '<span class="extra-valf">' +
-      '<label title="Ocultar los gastos extra ya validados"><input type="checkbox" data-extra-valf="si"' + (hideVal ? ' checked' : '') + '><span>Ocultar<br>validados</span></label>' +
-      (partnerPers.length || hidePartner ? '<label title="Ocultar los gastos personales de ' + esc(partnerName()) + '"><input type="checkbox" data-extra-hidep="si"' + (hidePartner ? ' checked' : '') + '><span>Ocultar personales<br>de ' + esc(partnerName()) + '</span></label>' : '') +
+      '<label title="Ocultar los gastos extra ya validados"><input type="checkbox" data-extra-valf="si"' + (hideVal ? ' checked' : '') + '><span>Ocultar validados</span></label>' +
+      (partnerPers.length || hidePartner ? '<label title="Ocultar los gastos personales de ' + esc(partnerName()) + '"><input type="checkbox" data-extra-hidep="si"' + (hidePartner ? ' checked' : '') + '><span>Ocultar personales ' + esc(partnerName()) + '</span></label>' : '') +
       '</span></div>';
     if (searchOpen) {
       html += '<div class="extra-search"><input id="extra-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar concepto o importe" value="' + esc(S.extraSearch || '') + '">' +
@@ -7983,7 +7983,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '180';
+  var APP_VERSION = '181';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
