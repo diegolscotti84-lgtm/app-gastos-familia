@@ -312,7 +312,7 @@
           S.agendaRows = r[2].error ? [] : (r[2].data || []);
           S.agendaCells = r[3].error ? [] : (r[3].data || []);
           S.agendaEvents = r[4].error ? [] : (r[4].data || []);
-          return syncCardCharges().then(syncTicketSplits).then(function () { return true; });
+          return syncCardCharges().then(syncTicketSplits).then(syncPayWhen).then(function () { return true; });
         });
       });
     });
@@ -831,6 +831,25 @@
       rs.forEach(function (r) { if (r.error) console.warn('reparto ticket', r.error); });
       return true;
     }).catch(function (e) { console.warn('reparto tickets', e); return false; });
+  }
+
+  // Gastos fijos sin fecha de pago (pay_when, SQL 22): se rellena con el día del último pago (versión 175),
+  // para que "Lo que transfiero" sepa en qué tramo del mes entra. Si se cambia a mano, ya no se toca.
+  function syncPayWhen() {
+    var ops = [];
+    S.houseItems.forEach(function (it) {
+      if (!('pay_when' in it) || it.pay_when || it.tickets) return;
+      var last = null;
+      S.housePayments.forEach(function (hp) {
+        if (hp.item_id === it.id && hp.paid_on && (!last || hp.paid_on > last)) last = hp.paid_on;
+      });
+      if (!last) return;
+      var day = String(parseInt(last.slice(8, 10), 10));
+      it.pay_when = day;
+      ops.push(sb.from('house_items').update({ pay_when: day }).eq('id', it.id).is('pay_when', null));
+    });
+    if (!ops.length) return Promise.resolve(false);
+    return Promise.all(ops).then(function () { return true; }, function () { return false; });
   }
 
   // Mantiene los cargos de tarjeta en su deuda: uno por cada gasto fijo pagado o gasto extra hecho con una
@@ -7750,7 +7769,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '174';
+  var APP_VERSION = '175';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
