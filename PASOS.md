@@ -188,3 +188,8 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/48_cantidad_compra.
 
 Para poder cerrar el mes en **Balance**, **Cuentas entre vosotros** (el resultado pasa a **Lo que transfiero** del mes siguiente), ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/49_cierre_mes.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 16. Apuntar gastos a nombre de la otra persona
+
+Para poder apuntar un gasto privado (con la tarjeta de la otra persona y 100 % suyo) a su nombre, ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/50_apuntar_gastos_de_la_otra_persona.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.

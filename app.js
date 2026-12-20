@@ -1566,14 +1566,14 @@
     };
     // Tarjeta de crédito que suma a una deuda: la deuda se paga como diga la deuda (50/50 o de uno),
     // pero el gasto es de quien diga su reparto. La diferencia queda entre los dos.
-    var cardLine = function (d, date, text, amt, pctA, priv, payer) {
+    var cardLine = function (d, date, text, amt, pctA, priv, payer, by) {
       var debtA = d.assigned_to ? (d.assigned_to === ids[0] ? 100 : 0) : 50;
       var diff = pctA - debtA; // > 0: A debe a B
       var part = Math.round(amt * Math.abs(diff) / 100);
       if (!part) return;
       var debtor = diff > 0 ? ids[0] : ids[1];
       lines.push({ sec: 'tarjeta', date: date, text: text, total: amt, amount: part, kind: 'between',
-        debtor: debtor, creditor: other(debtor), priv: !!priv, payer: payer || null,
+        debtor: debtor, creditor: other(debtor), priv: !!priv, payer: payer || null, by: by || null,
         note: 'Deuda ' + d.name + ' (' + (d.assigned_to ? '100 % ' + memberName(d.assigned_to) : '50 / 50') + '); el gasto es ' +
           (pctA === 100 ? '100 % de ' + memberName(ids[0]) : pctA === 0 ? '100 % de ' + memberName(ids[1]) :
             pctA + ' / ' + (100 - pctA)) });
@@ -1584,7 +1584,7 @@
       var amt = x.amount_cents;
       var cd = cardDebtFor(x.payment_method, x.movement_date);
       if (cd) {
-        cardLine(cd, x.movement_date, x.description || 'Gasto', amt, expPct(x.split_pct, x.split_member, ids[0]), isPrivateMovement(x), x.member_id);
+        cardLine(cd, x.movement_date, x.description || 'Gasto', amt, expPct(x.split_pct, x.split_member, ids[0]), isPrivateMovement(x), x.member_id, x.created_by);
         return;
       }
       if (x.member_id) {
@@ -1749,7 +1749,7 @@
             ? esc(memberName(l.debtor)) + ' debe a ' + esc(memberName(l.creditor))
             : (l.amount ? esc(memberName(l.who)) + ' devuelve' : 'Nada');
           return '<tr><td>' + esc(String(l.date || '').slice(8, 10) + '/' + String(l.date || '').slice(5, 7)) + '</td>' +
-            '<td><div>' + esc(l.priv && l.payer !== meId() ? PRIV_CARD_TEXT : l.text) + '</div><div class="bal-s">' + esc(l.note || '') + '</div></td>' +
+            '<td><div>' + esc(l.priv && l.payer !== meId() && l.by !== meId() ? PRIV_CARD_TEXT : l.text) + '</div><div class="bal-s">' + esc(l.note || '') + '</div></td>' +
             '<td class="num">' + GF.formatCents(l.total) + '</td><td>' + how + '</td>' +
             '<td class="num"><b>' + GF.formatCents(l.amount) + '</b></td></tr>';
         }).join('') +
@@ -1930,7 +1930,7 @@
       det = out
         ? '<div class="gx-line">' + (forWhoText(x) ? 'Para <b>' + esc(forWhoText(x)) + '</b> · ' : '') +
             (movOnCard(x) ? cardTagHtml(x.payment_method, x.movement_date) : accountTagHtml(x.member_id)) +
-            (isPrivateMovement(x) ? ' ' + PRIVATE_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
+            (isPrivateMovement(x) ? ' ' + (x.member_id === meId() ? PRIVATE_TAG : '<span class="priv-tag" title="Solo lo veis ' + esc(memberName(x.member_id)) + ' y tú">🔒 Privado de ' + esc(memberName(x.member_id)) + '</span>') : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
         : '<div class="gx-line">Ingreso de <b>' + esc(memberName(x.member_id)) + '</b>' +
           (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>';
       det += '<div class="gx-acts">' +
@@ -2900,7 +2900,7 @@
       }).join('') + '</select></label>' +
       forWhoChecks(x) +
       '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' +
-      '<p class="muted">Con tu tarjeta ING y 100 % tuyo, el gasto es privado: solo lo ves tú.</p>' +
+      '<p class="muted">Con la tarjeta de una persona y 100 % suyo, el gasto es privado: solo lo ve esa persona (y quien lo apuntó).</p>' +
       '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
       '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
@@ -3029,10 +3029,9 @@
       if (form.elements.mmethod) payload.payment_method = form.elements.mmethod.value || null;
       if (fw.length || S.movements.some(function (m) { return 'for_who' in m; })) payload.for_who = fw;
       var probe = Object.assign({}, payload, { split_tbd: !!payload.split_tbd });
-      if (isPrivateMovement(probe) && payload.member_id !== meId()) {
-        toast('Un gasto con la tarjeta de ' + memberName(payload.member_id) + ' y 100 % suyo es privado: solo lo puede apuntar ' + memberName(payload.member_id) + '.', true);
-        return;
-      }
+      // Gasto privado de la otra persona apuntado por mí (SQL 50): lo vemos ella y yo. Sin el SQL 50 la base de datos lo rechaza.
+      S.privForOther = isPrivateMovement(probe) && payload.member_id !== meId();
+      if (S.privForOther) payload.created_by = meId(); // así quien lo apunta lo sigue viendo
     }
     setBusy(form, true);
     var file = form.elements.mreceipt && form.elements.mreceipt.files && form.elements.mreceipt.files[0];
@@ -3040,6 +3039,9 @@
       ? sb.from('account_movements').update(payload).eq('id', editId).select('id').single()
       : sb.from('account_movements').insert(payload).select('id').single();
     req.then(function (r) {
+      if (r.error && S.privForOther && /row-level security|policy|0 rows|multiple \(or no\) rows/i.test(errMsg(r.error))) {
+        throw new Error('Para apuntar un gasto privado a nombre de ' + memberName(payload.member_id) + ' falta ejecutar el SQL 50 en Supabase.');
+      }
       if (r.error) throw r.error;
       if (!file) return r;
       // Foto del ticket: se sube al bucket "tickets" y se enlaza al movimiento.
@@ -7769,7 +7771,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '175';
+  var APP_VERSION = '176';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
