@@ -809,7 +809,17 @@
   }
   // El pago de un gasto fijo en un mes va a la tarjeta de crédito (deuda), no a este mes.
   function houseMonthOnCard(itemId, month) { return houseOnCard(housePaymentOf(itemId, month)); }
-  function movOnCard(x) { return !!(x && x.kind === 'salida' && cardDebtFor(x.payment_method, x.movement_date)); }
+  // Ticket del súper (gasto fijo por tickets) pagado con una tarjeta de crédito (versión 178): el súper ya está en
+  // "Lo que transfiero" de los dos, así que no suma a la deuda de la tarjeta (se pagaría dos veces). Cuenta como
+  // salida de la cuenta común: el Santander devuelve ese dinero a la tarjeta con una transferencia (que no se apunta).
+  function superCardTicket(x) {
+    if (!x || x.kind !== 'salida' || !x.house_item_id) return false;
+    var it = S.houseItems.filter(function (h) { return h.id === x.house_item_id; })[0];
+    return !!(it && it.tickets && cardDebtFor(x.payment_method, x.movement_date));
+  }
+  function movOnCard(x) { return !!(x && x.kind === 'salida' && cardDebtFor(x.payment_method, x.movement_date) && !superCardTicket(x)); }
+  // Gasto que sale de la cuenta común (o que el Santander tiene que devolver a una tarjeta de crédito).
+  function paidByPerson(x) { return !!(x.member_id && !superCardTicket(x)); }
 
   // Los tickets del súper (y demás gastos fijos por tickets) siguen el reparto de su gasto fijo: si cambia el
   // reparto del gasto, los tickets del mes actual en adelante se ponen igual. Los meses pasados no se tocan.
@@ -852,6 +862,21 @@
     return Promise.all(ops).then(function () { return true; }, function () { return false; });
   }
 
+  // Aviso de Balance: súper pagado con tarjeta de crédito este mes, que el Santander tiene que devolver a la tarjeta.
+  function superCardNoticeHtml(month) {
+    var by = {};
+    S.movements.forEach(function (x) {
+      if (movementMonth(x) !== month || !superCardTicket(x)) return;
+      var k = x.payment_method;
+      by[k] = (by[k] || 0) + x.amount_cents;
+    });
+    return Object.keys(by).map(function (k) {
+      return '<div class="warn-link super-card">🛒 Súper pagado con <b>' + esc(k) + '</b>: <b>' + GF.formatCents(by[k]) + '</b>. ' +
+        'Ya está en el presupuesto del súper, así que no suma a la deuda de la tarjeta. Transfiere esa cantidad del Santander a la tarjeta ' +
+        '(esa transferencia no la apuntes: ya está restada aquí).</div>';
+    }).join('');
+  }
+
   // Mantiene los cargos de tarjeta en su deuda: uno por cada gasto fijo pagado o gasto extra hecho con una
   // forma de pago que suma a una deuda. Si el gasto cambia de importe, fecha o forma de pago, se ajusta.
   function syncCardCharges() {
@@ -865,7 +890,7 @@
         month: cycleMonthOf(hp.paid_on), origin: (it ? it.name : 'Gasto fijo') + ' · ' + fmtDate(hp.paid_on) });
     });
     S.movements.forEach(function (x) {
-      if (x.kind !== 'salida') return;
+      if (x.kind !== 'salida' || superCardTicket(x)) return;
       var d = cardDebtFor(x.payment_method, x.movement_date);
       if (!d) return;
       want.push({ key: 'm' + x.id, debt: d, house_payment_id: null, movement_id: x.id, cents: x.amount_cents,
@@ -902,7 +927,8 @@
       }));
     });
     Object.keys(have).forEach(function (k) {
-      if (!wanted[k]) ops.push(sb.from('debt_installments').delete().eq('id', have[k].id));
+      // Un cargo ya pagado no se borra (se perdería el pago).
+      if (!wanted[k] && !have[k].paid_on) ops.push(sb.from('debt_installments').delete().eq('id', have[k].id));
     });
     if (!ops.length) return Promise.resolve(false);
     return Promise.all(ops).then(function (rs) {
@@ -1324,7 +1350,7 @@
       if (movementMonth(x) !== month) return;
       if (movOnCard(x)) return; // tarjeta de crédito: va a su deuda, no a la cuenta común
       // Gastos pagados con una tarjeta personal: solo cuentan con el interruptor encendido.
-      if (x.kind === 'salida' && x.member_id) {
+      if (x.kind === 'salida' && paidByPerson(x)) {
         personal.push(x);
         if (!incl) return;
         rows.push({
@@ -1337,7 +1363,8 @@
         id: x.id,
         date: x.movement_date,
         text: x.description || (x.kind === 'ingreso' ? 'Ingreso' : 'Salida'),
-        sub: x.kind === 'ingreso' ? 'Entrada · ' + memberName(x.member_id) : (x.house_item_id ? 'Gasto fijo' : 'Gasto extra') + ' · ' + (x.category || ''),
+        sub: x.kind === 'ingreso' ? 'Entrada · ' + memberName(x.member_id) : superCardTicket(x) ? 'Súper con ' + x.payment_method + ' · se devuelve a la tarjeta' :
+          (x.house_item_id ? 'Gasto fijo' : 'Gasto extra') + ' · ' + (x.category || ''),
         type: x.kind === 'ingreso' ? 'in' : (x.house_item_id ? 'fijo' : 'extra'),
         cents: x.kind === 'ingreso' ? x.amount_cents : -x.amount_cents
       });
@@ -1390,6 +1417,7 @@
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
       (SHOW_PERSONAL_CARDS && !incl && personal.length ? '<p class="muted">Hay ' + personal.length + (personal.length === 1 ? ' gasto' : ' gastos') + ' con tarjetas personales este mes (' +
         GF.formatCents(personal.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '). Enciende el interruptor para verlos.</p>' : '') +
+      superCardNoticeHtml(month) +
       Object.keys(warnBy).map(function (n) {
         return '<button type="button" class="warn-link" data-action="show-common-personal" data-who="' + esc(n) + '">' +
           '⚠ Gastos de ' + esc(n) + ' pagados con la cuenta común: <b>' + GF.formatCents(warnBy[n]) + '</b>. ' +
@@ -1467,7 +1495,7 @@
       addPct(amount, pct === null ? defaultPctFor(it, a) : pct);
     });
     S.movements.forEach(function (x) {
-      if (x.kind !== 'salida' || x.member_id || movOnCard(x) || movementMonth(x) !== month) return;
+      if (x.kind !== 'salida' || paidByPerson(x) || movOnCard(x) || movementMonth(x) !== month) return;
       if (x.split_tbd) { addPct(x.amount_cents, null); return; }
       var pctA = x.split_pct === 50 ? 50 : (x.split_member === a ? x.split_pct : x.split_member === b ? 100 - x.split_pct : 50);
       addPct(x.amount_cents, pctA);
@@ -1580,6 +1608,7 @@
     };
     S.movements.forEach(function (x) {
       if (x.kind !== 'salida' || movementMonth(x) !== month) return;
+      if (superCardTicket(x)) return; // lo paga el presupuesto del súper (cuenta común): nada entre los dos
       if (x.split_tbd) { tbd += x.amount_cents; return; }
       var amt = x.amount_cents;
       var cd = cardDebtFor(x.payment_method, x.movement_date);
@@ -2026,7 +2055,7 @@
     total.salida += houseCommon;
     S.movements.forEach(function (x) {
       if (movementMonth(x) !== month) return;
-      if (x.kind === 'salida' && (x.member_id || movOnCard(x))) return; // tarjeta personal o de crédito: no sale de la cuenta común
+      if (x.kind === 'salida' && (paidByPerson(x) || movOnCard(x))) return; // tarjeta personal o de crédito: no sale de la cuenta común
       total[x.kind] += x.amount_cents;
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
     });
@@ -7860,7 +7889,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '177';
+  var APP_VERSION = '178';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
