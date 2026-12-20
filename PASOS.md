@@ -193,3 +193,8 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/49_cierre_mes.sql` 
 
 Para poder apuntar un gasto privado (con la tarjeta de la otra persona y 100 % suyo) a su nombre, ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/50_apuntar_gastos_de_la_otra_persona.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 17. Importe distinto en cada mes de un gasto fijo
+
+Para gastos que se pagan en varios plazos con importes distintos (p. ej. el seguro del hogar anual en agosto, septiembre y octubre), ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/51_importes_por_mes.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
