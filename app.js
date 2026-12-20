@@ -4585,7 +4585,8 @@
   // Etiqueta de frecuencia en la lista: " · bimestral", " · ene, jul"...
   function houseFreqTag(it) {
     var ms = houseMonthsOf(it);
-    return (it.frequency === 'bimestral' ? ' · bimestral' : it.frequency === 'fraccionado' ? ' · fraccionado' : '') +
+    return (it.frequency === 'bimestral' ? ' · bimestral' : it.frequency === 'fraccionado' ? ' · fraccionado' :
+      it.frequency === 'anual' ? ' · anual' : '') +
       (ms && it.frequency !== 'fraccionado' ? ' · ' + houseMonthsLabelAmounts(it, ms) : '');
   }
   // "ago 150,00 €, sep 95,00 €" cuando hay importes distintos por mes; si no, solo los meses.
@@ -4601,7 +4602,7 @@
     if (month < item.start_month) return false;
     if (item.end_month && month > item.end_month) return false;
     if (!monthAllowed(item, month)) return false;
-    if (item.frequency === 'mensual') return true;
+    if (item.frequency === 'mensual' || item.frequency === 'anual') return true;
     return (monthIndex(month) - monthIndex(item.start_month)) % 2 === 0;
   }
 
@@ -5920,7 +5921,7 @@
     if (it && it.frequency === 'fraccionado') {
       var sched = S.houseSchedule.filter(function (sc) { return sc.item_id === it.id; })
         .sort(function (a, b) { return a.due_month.localeCompare(b.due_month); });
-      freqVal = 'mensual';
+      freqVal = 'anual';
       if (sched.length) {
         var nums = {};
         sched.forEach(function (sc) { nums[parseInt(sc.due_month.slice(5, 7), 10)] = true; });
@@ -5938,6 +5939,7 @@
           '). Al guardar pasa a los meses marcados' + (diff ? ', con el importe de cada mes' : '') + '.</p>';
       }
     }
+    var perMonth = Object.keys(monthAmts).length > 0;
     return '<form id="house-item-form" class="card form">' +
       '<h2>' + (it ? 'Editar gasto' : 'Nuevo gasto') + '</h2>' +
       (d ? '<p class="muted">Copiado de un gasto extra. Revisa los datos y pulsa Guardar; el gasto extra no se cambia.</p>' : '') +
@@ -5950,15 +5952,19 @@
         return '<option value="personal|' + esc(m.user_id) + '"' + (sel ? ' selected' : '') + '>Personal ' + esc(m.display_name) + '</option>';
       }).join('') + '</select></label>' +
       '<p class="muted">Personal = es de esa persona al 100 % (el reparto se pone solo).</p>' +
-      '<label>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
-      (amountCents != null ? GF.centsToInput(amountCents) : '') + '"></label>' +
-      '<label>Reparto<select name="hsplit">' + splitOptionsHtml(true, curSplit) + '</select></label>' +
       '<label>Frecuencia<select name="hfreq">' +
-      ['mensual', 'bimestral'].map(function (f) {
-        var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses' }[f];
+      ['mensual', 'bimestral', 'anual'].map(function (f) {
+        var t = { mensual: 'Mensual', bimestral: 'Cada 2 meses', anual: 'Anual (se repite cada año en los mismos meses)' }[f];
         return '<option value="' + f + '"' + (freqVal === f ? ' selected' : '') + '>' + t + '</option>';
       }).join('') + '</select></label>' +
-      houseMonthsPickerHtml(selMonths, monthAmts) + legacyNote +
+      houseMonthsPickerHtml(selMonths) +
+      '<label data-amt-mode' + (selMonths ? '' : ' class="hidden"') + '>Importe<select name="hamtmode">' +
+      '<option value="unico"' + (perMonth ? '' : ' selected') + '>Mismo importe todos los meses</option>' +
+      '<option value="mes"' + (perMonth ? ' selected' : '') + '>Importe distinto cada mes</option></select></label>' +
+      '<label data-amt-single' + (selMonths && perMonth ? ' class="hidden"' : '') + '>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
+      (amountCents != null ? GF.centsToInput(amountCents) : '') + '"></label>' +
+      houseMonthAmountsHtml(selMonths, monthAmts, perMonth) + legacyNote +
+      '<label>Reparto<select name="hsplit">' + splitOptionsHtml(true, curSplit) + '</select></label>' +
       '<label>Cuándo se suele pagar (aprox.)<select name="hwhen">' + payWhenOptions(it ? it.pay_when : d ? d.pay_when : '') + '</select></label>' +
       '<label>Primer mes (AAAA-MM, vacío si aún no se sabe)<input name="hstart" type="month" value="' +
       esc(startVal || '') + '"></label>' +
@@ -5980,9 +5986,8 @@
   }
 
   // Desplegable de meses del gasto: "Todos" (por defecto) o los meses que se marquen.
-  function houseMonthsPickerHtml(sel, amts) {
+  function houseMonthsPickerHtml(sel) {
     var all = !sel;
-    amts = amts || {};
     return '<div class="field-label">Meses en que se paga' +
       '<details class="month-pick"><summary data-month-sum>' + esc(houseMonthsLabel(sel)) + '</summary>' +
       '<div class="month-pick-list">' +
@@ -5992,33 +5997,47 @@
         return '<label class="check-line"><input type="checkbox" name="hmonth" value="' + (i + 1) + '"' + (on ? ' checked' : '') + '> ' +
           n.charAt(0).toUpperCase() + n.slice(1) + '</label>';
       }).join('') +
-      '</div></details>' +
-      '<div class="month-amts' + (all ? ' hidden' : '') + '" data-month-amts>' +
-      '<p class="muted">Importe de cada mes (opcional). Déjalo vacío para usar el importe de arriba. ' +
-      'Sirve para pagos fraccionados con importes distintos, p. ej. un seguro anual en 3 pagos.</p>' +
-      MESES.map(function (n, i) {
-        var on = !all && sel.indexOf(i + 1) !== -1;
-        return '<label class="month-amt' + (on ? '' : ' hidden') + '" data-mamt="' + (i + 1) + '">' +
-          n.charAt(0).toUpperCase() + n.slice(1) + ' (€)<input name="hmamt' + (i + 1) + '" inputmode="decimal" placeholder="Igual que arriba" value="' +
-          (amts[i + 1] != null ? GF.centsToInput(amts[i + 1]) : '') + '"></label>';
-      }).join('') +
-      '</div></div>';
+      '</div></details></div>';
   }
 
-  // Importes propios de los meses marcados (vacíos = importe general). null si no hay ninguno; false si alguno no es válido.
+  // Importe de cada mes marcado (solo con "Importe distinto cada mes").
+  function houseMonthAmountsHtml(sel, amts, perMonth) {
+    amts = amts || {};
+    return '<div class="month-amts' + (sel && perMonth ? '' : ' hidden') + '" data-month-amts>' +
+      MESES.map(function (n, i) {
+        var on = sel && sel.indexOf(i + 1) !== -1;
+        return '<label class="month-amt' + (on ? '' : ' hidden') + '" data-mamt="' + (i + 1) + '">' +
+          n.charAt(0).toUpperCase() + n.slice(1) + ' (€)<input name="hmamt' + (i + 1) + '" inputmode="decimal" value="' +
+          (amts[i + 1] != null ? GF.centsToInput(amts[i + 1]) : '') + '"></label>';
+      }).join('') + '</div>';
+  }
+
+  // Muestra el importe único o los importes por mes según los meses marcados y el modo elegido.
+  function syncHouseAmounts(form) {
+    if (!form || !form.elements.hamtmode) return;
+    var ms = houseMonthsFromForm(form);
+    var some = !!(ms && ms.length);
+    var perMonth = some && form.elements.hamtmode.value === 'mes';
+    form.querySelector('[data-amt-mode]').classList.toggle('hidden', !some);
+    form.querySelector('[data-amt-single]').classList.toggle('hidden', perMonth);
+    var wrap = form.querySelector('[data-month-amts]');
+    wrap.classList.toggle('hidden', !perMonth);
+    Array.prototype.forEach.call(wrap.querySelectorAll('[data-mamt]'), function (l) {
+      l.classList.toggle('hidden', !some || ms.indexOf(parseInt(l.getAttribute('data-mamt'), 10)) === -1);
+    });
+  }
+
+  // Importes de cada mes marcado con "Importe distinto cada mes". null si es importe único; false si falta o no vale alguno.
   function houseMonthAmountsFromForm(form, months) {
-    if (!months) return null;
-    var out = {}, any = false, bad = false;
+    if (!months || !form.elements.hamtmode || form.elements.hamtmode.value !== 'mes') return null;
+    var out = {}, bad = false;
     months.forEach(function (n) {
       var el = form.elements['hmamt' + n];
-      var v = el ? el.value.trim() : '';
-      if (!v) return;
-      var c = GF.parseEuros(v);
+      var c = el && el.value.trim() ? GF.parseEuros(el.value) : null;
       if (c === null || c < 0) { bad = true; return; }
-      out[n] = c; any = true;
+      out[n] = c;
     });
-    if (bad) return false;
-    return any ? out : null;
+    return bad ? false : out;
   }
 
   // Meses marcados en el formulario (null = todos).
@@ -6039,14 +6058,7 @@
     allBox.checked = ms.length === 12;
     var sum = pick.querySelector('[data-month-sum]');
     if (sum) sum.textContent = ms.length === 12 ? 'Todos los meses' : ms.length ? houseMonthsLabel(ms) : 'Ningún mes';
-    // Importes por mes: solo de los meses marcados (y no cuando son todos).
-    var wrap = pick.parentNode.querySelector('[data-month-amts]');
-    if (wrap) {
-      wrap.classList.toggle('hidden', ms.length === 12 || !ms.length);
-      Array.prototype.forEach.call(wrap.querySelectorAll('[data-mamt]'), function (l) {
-        l.classList.toggle('hidden', ms.indexOf(parseInt(l.getAttribute('data-mamt'), 10)) === -1);
-      });
-    }
+    syncHouseAmounts(box.form);
   }
 
   function saveHouseItem(form) {
@@ -6067,12 +6079,14 @@
     var start = form.elements.hstart.value || null;
     var end = form.elements.hend.value || null;
     var schedule = [];
-    var amount = GF.parseEuros(form.elements.hamount.value);
     var months = houseMonthsFromForm(form);
     if (months && !months.length) { toast('Marca al menos un mes', true); return; }
-    if (amount === null || amount < 0) { toast('Importe no válido', true); return; }
+    if (freq === 'anual' && !months) { toast('Un gasto anual: marca los meses en que se paga', true); return; }
     var monthAmts = houseMonthAmountsFromForm(form, months);
-    if (monthAmts === false) { toast('Hay un importe de mes no válido', true); return; }
+    if (monthAmts === false) { toast('Pon el importe de cada mes marcado', true); return; }
+    // Con importe distinto cada mes, el importe general es el del primer mes marcado.
+    var amount = monthAmts ? monthAmts[months[0]] : GF.parseEuros(form.elements.hamount.value);
+    if (amount === null || amount < 0) { toast('Importe no válido', true); return; }
     if (!start) start = null;
     var payload = {
       name: name,
@@ -6126,7 +6140,7 @@
       if (S.sheetEditId) { S.sheetEditId = null; renderTab(); openSheet(true); return; }
       setTab('casa');
     }).catch(function (e) {
-      if (/month_amounts/.test(errMsg(e))) { setBusy(form, false); toast('Para importes distintos por mes falta ejecutar el SQL 51 en Supabase', true); return; }
+      if (/month_amounts|frequency_check/.test(errMsg(e))) { setBusy(form, false); toast('Para importes distintos por mes falta ejecutar el SQL 51 en Supabase', true); return; }
       if (/months/.test(errMsg(e))) { setBusy(form, false); toast('Para elegir meses falta ejecutar el SQL 46 en Supabase', true); return; }
       failForm(form, e);
     });
@@ -8724,6 +8738,7 @@
   }
 
   function onChange(ev) {
+    if (ev.target.name === 'hamtmode') { syncHouseAmounts(ev.target.form); return; }
     if (ev.target.getAttribute && (ev.target.name === 'hmonth' || ev.target.hasAttribute('data-month-all'))) {
       syncMonthsPicker(ev.target, ev.target.hasAttribute('data-month-all'));
       return;
