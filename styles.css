@@ -1357,3 +1357,19 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
   body.on-agenda main { padding-bottom: calc(40px + var(--safe-bottom)); }
   body.on-agenda .toast { bottom: calc(40px + var(--safe-bottom)); }
 }
+
+/* Versión 173: Cuentas entre vosotros, ventana de detalle y "i" en todos los bloques de Balance */
+.bal-top-h { display: flex; align-items: center; gap: 8px; }
+.bal-top-h h2 { margin-right: auto; }
+.bal-top-h .info-btn { margin: 0; flex: 0 0 auto; }
+.acc-closed { color: var(--ok, #1e8e3e); font-weight: 600; margin: 6px 0; }
+.acc-body { padding: 10px 12px 24px; max-width: 760px; margin: 0 auto; }
+.acc-h { margin: 16px 0 2px; }
+.acc-table { width: 100%; font-size: 13px; }
+.acc-table td, .acc-table th { vertical-align: top; }
+.acc-table .bal-s { font-size: 11px; color: var(--muted); }
+.bal-open-help { margin: 2px 0 6px; font-size: 12px; }
+.xfer-adjust { border-left: 4px solid var(--accent); }
+.bal-why { margin: 4px 0 2px; }
+.xw-box { background: var(--soft); border-radius: 10px; padding: 6px 8px; margin: 4px 0 8px; }
+.xw-box .xw-pers td { color: var(--pend-line); }

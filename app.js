@@ -289,8 +289,12 @@
           sb.from('budget_cycles').select('*').eq('household_id', S.householdId),
           sb.from('agenda_weeks').select('*').eq('household_id', S.householdId),
           sb.from('payment_methods').select('*').eq('household_id', S.householdId).order('position', { ascending: true }),
-          sb.from('todo_items').select('*').eq('household_id', S.householdId).order('created_at', { ascending: true })
+          sb.from('todo_items').select('*').eq('household_id', S.householdId).order('created_at', { ascending: true }),
+          sb.from('month_closings').select('*').eq('household_id', S.householdId)
         ]).then(function (r) {
+          // Cierres de mes de "Cuentas entre vosotros" (archivo 49).
+          S.closingsMissing = !!r[9].error;
+          S.monthClosings = r[9].error ? [] : (r[9].data || []);
           // Lista To-Do de la agenda (archivo 43).
           S.todoMissing = !!r[8].error;
           S.todoItems = r[8].error ? [] : (r[8].data || []);
@@ -1343,7 +1347,14 @@
     houseEntries(month).forEach(function (en) { if (!housePaymentOf(en.item.id, month)) pend += en.amount; });
 
     var html = '<div class="card">' + monthNavHtml(month) +
-      '<h2>Balance · ' + esc(monthLabel(month)) + '</h2>' +
+      '<div class="bal-top-h"><h2>Balance · ' + esc(monthLabel(month)) + '</h2>' +
+      '<button type="button" class="info-btn bal-info-btn' + (S.balInfo.top ? ' on' : '') + '" data-action="toggle-bal-info" data-key="top" aria-label="Qué significa" title="Qué significa">i</button></div>' +
+      (S.balInfo.top ? '<div class="bal-info">' +
+        '<p>Es el dinero de la <b>cuenta común (Santander)</b> en este mes.</p>' +
+        '<p><b>Saldo inicial</b> (si lo pones abajo) + <b>Entradas</b> (lo que ingresáis) − <b>Gastos fijos</b> y <b>Gastos extra</b> pagados desde la cuenta = <b>Saldo actual</b>.</p>' +
+        '<p><b>Gastos fijos pendientes</b>: lo que aún falta por salir este mes. El <b>saldo previsto</b> es cómo quedará la cuenta cuando salgan.</p>' +
+        '<p>Los avisos naranjas son gastos personales (de una sola persona) que salieron del Santander. Los de gastos fijos (seguros…) ya van dentro de lo que transfiere su dueño, así que no hay que devolverlos otra vez. Pulsa el aviso para verlos.</p>' +
+        '<p><b>Detalle</b> muestra cada movimiento y cómo va cambiando el saldo.</p></div>' : '') +
       (SHOW_PERSONAL_CARDS ? '<label class="bal-switch"><input type="checkbox" data-bal-personal' + (incl ? ' checked' : '') + '>' +
       '<span>Incluir tarjetas personales (ING)</span></label>' +
       '<p class="muted bal-mode">' + (incl ? 'Cuenta común más los gastos extra pagados con las tarjetas ING de cada uno.' : 'Solo la cuenta común (Santander).') + '</p>' : '') +
@@ -1365,6 +1376,7 @@
           '<span class="warn-go">Pulsa para verlos ›</span></button>';
       }).join('') +
       '</div>';
+    html += accountsCardHtml(month);
     if (incl) html += personalCardHtml(personal, month);
     html += spendByShareHtml(month);
     html += cuentaCardHtml(month);
@@ -1391,6 +1403,7 @@
     }
     html += '<form id="opening-form" class="card bal-open" data-month="' + esc(month) + '">' +
       '<div class="bal-open-t">Saldo al empezar ' + esc(monthLabel(month)) + '</div>' +
+      '<p class="muted bal-open-help">Lo que había en el Santander el primer día del periodo. Sirve para que el saldo actual cuadre con el banco.</p>' +
       '<div class="bal-open-r">' +
       '<input name="obal" inputmode="decimal" placeholder="0,00" aria-label="Saldo inicial en euros" value="' + (opening ? GF.centsToInput(Math.abs(opening)) : '') + '">' +
       '<span class="bal-eur">€</span>' +
@@ -1441,10 +1454,11 @@
     });
     var html = '<div class="card bal-card">' + balCardHead('Gasto de cada uno', month, 'share') +
       (S.balInfo.share ? '<div class="bal-info">' +
-        '<p>Cuánto le toca pagar a cada uno este mes: los <b>gastos fijos</b> (lo pagado o, si aún falta, lo previsto) y los <b>gastos extra</b> de la cuenta común, repartidos según el reparto de cada gasto.</p>' +
+        '<p><b>Es solo informativo: no es una deuda.</b> Suma todo lo que se gastó este mes y te dice qué parte le corresponde a cada uno.</p>' +
+        '<p>Cuenta los <b>gastos fijos</b> (lo pagado o, si aún falta, lo previsto) y los <b>gastos extra</b> de la cuenta común, cada uno con su reparto.</p>' +
         '<p><b>50 / 50</b>: a medias. <b>Niños 70 / 30</b>: ' + esc(memberName(a)) + ' paga el primer porcentaje y ' + esc(memberName(b)) + ' el segundo. ' +
-        '<b>Personal</b>: lo paga entero esa persona.</p>' +
-        '<p>El número pequeño al lado de cada reparto es cuántos gastos hay. Lo pagado con las tarjetas ING personales no cuenta aquí.</p></div>' : '');
+        '<b>Personal</b>: es entero de esa persona.</p>' +
+        '<p>El número pequeño al lado de cada reparto es cuántos gastos hay. Lo pagado con las tarjetas ING personales no cuenta aquí: eso está en "Cuentas entre vosotros".</p></div>' : '');
     if (!S.balOpen.share) return html + '</div>';
     if (!order.length) return html + '<p class="empty">No hay gastos este mes.</p></div>';
     order.sort(function (x, y) { return groups[x].sort - groups[y].sort; });
@@ -1505,6 +1519,298 @@
       html += '<p class="muted">Cada gasto se reparte según su reparto (50/50, 70/30, 100 %…).</p>';
     }
     return html + '</div>';
+  }
+
+  // ---------- Cuentas entre los dos (versión 173) ----------
+  // Reglas: 1) lo que uno paga con su ING y era de los dos: el otro le debe su parte.
+  //         2) lo que la cuenta común paga y era de uno solo: esa persona lo devuelve al 100 % a la cuenta.
+  // Los gastos fijos personales que salen del Santander ya van en "Lo que transfiero" de su dueño (no se cobran dos veces).
+  // Los gastos privados (100 % tuyos con tu ING) y los "a determinar" no entran.
+  function pairIds() {
+    var a = S.members[0], b = S.members[1];
+    return a && b ? [a.user_id, b.user_id] : null;
+  }
+
+  // Líneas del mes: { sec, date, text, amount, kind, debtor, creditor, who, note, ledgerId }
+  // sec: 'ing' (ING para los dos), 'fijoing' (gasto fijo pagado con dinero de uno), 'comun' (personal con la cuenta común),
+  //      'incl' (gasto fijo personal del Santander ya incluido en lo que transfiere su dueño: no suma nada).
+  function monthAccountLines(month) {
+    var ids = pairIds();
+    if (!ids) return { lines: [], tbd: 0 };
+    var other = function (u) { return u === ids[0] ? ids[1] : ids[0]; };
+    var lines = [], tbd = 0;
+    // Parte (%) de u en un gasto según su reparto.
+    var expPct = function (pct, mem, u) {
+      if (!mem || pct === 50) return 50;
+      return mem === u ? pct : 100 - pct;
+    };
+    // Tarjeta de crédito que suma a una deuda: la deuda se paga como diga la deuda (50/50 o de uno),
+    // pero el gasto es de quien diga su reparto. La diferencia queda entre los dos.
+    var cardLine = function (d, date, text, amt, pctA, priv, payer) {
+      var debtA = d.assigned_to ? (d.assigned_to === ids[0] ? 100 : 0) : 50;
+      var diff = pctA - debtA; // > 0: A debe a B
+      var part = Math.round(amt * Math.abs(diff) / 100);
+      if (!part) return;
+      var debtor = diff > 0 ? ids[0] : ids[1];
+      lines.push({ sec: 'tarjeta', date: date, text: text, total: amt, amount: part, kind: 'between',
+        debtor: debtor, creditor: other(debtor), priv: !!priv, payer: payer || null,
+        note: 'Deuda ' + d.name + ' (' + (d.assigned_to ? '100 % ' + memberName(d.assigned_to) : '50 / 50') + '); el gasto es ' +
+          (pctA === 100 ? '100 % de ' + memberName(ids[0]) : pctA === 0 ? '100 % de ' + memberName(ids[1]) :
+            pctA + ' / ' + (100 - pctA)) });
+    };
+    S.movements.forEach(function (x) {
+      if (x.kind !== 'salida' || movementMonth(x) !== month) return;
+      if (x.split_tbd) { tbd += x.amount_cents; return; }
+      var amt = x.amount_cents;
+      var cd = cardDebtFor(x.payment_method, x.movement_date);
+      if (cd) {
+        cardLine(cd, x.movement_date, x.description || 'Gasto', amt, expPct(x.split_pct, x.split_member, ids[0]), isPrivateMovement(x), x.member_id);
+        return;
+      }
+      if (x.member_id) {
+        if (isPrivateMovement(x) || ids.indexOf(x.member_id) < 0) return;
+        var o = other(x.member_id);
+        var pctO = !x.split_member || x.split_pct === 50 ? 50 : (x.split_member === o ? x.split_pct : 100 - x.split_pct);
+        var part = Math.round(amt * pctO / 100);
+        if (!part) return;
+        lines.push({ sec: 'ing', date: x.movement_date, text: x.description || 'Gasto', total: amt, amount: part,
+          kind: 'between', debtor: o, creditor: x.member_id, note: pctO + ' % de ' + memberName(o) });
+        return;
+      }
+      // Cuenta común: solo cuenta si el gasto es de una sola persona.
+      var owner = x.split_pct === 100 ? x.split_member : x.split_pct === 0 && x.split_member ? other(x.split_member) : null;
+      if (!owner || ids.indexOf(owner) < 0) return;
+      lines.push({ sec: 'comun', date: x.movement_date, text: x.description || 'Gasto', total: amt, amount: amt,
+        kind: 'return', who: owner, note: '100 % de ' + memberName(owner) });
+    });
+    S.housePayments.forEach(function (hp) {
+      if (hp.due_month !== month) return;
+      var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
+      var hd = cardDebtFor(hp.payment_method, hp.paid_on);
+      if (hd) {
+        if (it && !it.split_tbd) cardLine(hd, hp.paid_on, it.hidden ? 'Gasto personal oculto' : it.name, hp.amount_cents, sharePctFor(it, ids[0]), false, null);
+        return;
+      }
+      if (hp.paid_by) {
+        if (!it || it.split_tbd || ids.indexOf(hp.paid_by) < 0) return;
+        var o2 = other(hp.paid_by);
+        var p2 = sharePctFor(it, o2);
+        var part2 = Math.round(hp.amount_cents * p2 / 100);
+        if (!part2) return;
+        var led = S.debtLedger.filter(function (l) { return l.house_payment_id === hp.id; })[0];
+        lines.push({ sec: 'fijoing', date: hp.paid_on, text: it.name, total: hp.amount_cents, amount: part2,
+          kind: 'between', debtor: o2, creditor: hp.paid_by, note: p2 + ' % de ' + memberName(o2), ledgerId: led ? led.id : null });
+        return;
+      }
+      // Pagado desde la cuenta común. Sin el gasto (oculto por su dueño) no se sabe de quién es: ya va en su transferencia.
+      var own = it ? soleOwnerOf(it) : null;
+      if (!own || ids.indexOf(own) < 0) return;
+      var pick = pickFor(it.id, month, own);
+      if (pick === null) pick = defaultPctFor(it, own);
+      var miss = Math.round(hp.amount_cents * Math.max(0, 100 - pick) / 100);
+      var name = it.hidden ? 'Gasto personal oculto' : it.name;
+      lines.push({ sec: 'incl', date: hp.paid_on, text: name, total: hp.amount_cents, amount: miss,
+        kind: 'return', who: own, note: miss ? 'en tu transferencia solo pones el ' + pick + ' %' : 'ya incluido en lo que transfiere ' + memberName(own) });
+    });
+    lines.sort(function (p, q) { return p.date < q.date ? -1 : p.date > q.date ? 1 : 0; });
+    return { lines: lines, tbd: tbd };
+  }
+
+  function closingOf(month) {
+    return (S.monthClosings || []).filter(function (c) { return c.month === month; })[0] || null;
+  }
+
+  // Ajuste que trae "Lo que transfiero" de un mes por el cierre del mes anterior (céntimos, puede ser negativo).
+  function closingAdjustFor(uid, month) {
+    var c = closingOf(shiftMonth(month, -1));
+    var v = c && c.adjustments ? parseInt(c.adjustments[uid], 10) : 0;
+    return isNaN(v) ? 0 : v;
+  }
+
+  // Texto "X debe a Y 19,00 €" y lo que devuelve cada uno, para la tarjeta y la ventana.
+  function accountsSummaryHtml(r, ids) {
+    var s = r.amount
+      ? '<p class="bal-owe">' + esc(memberName(r.debtorId)) + ' debe a ' + esc(memberName(r.creditorId)) + ' <b>' + GF.formatCents(r.amount) + '</b></p>'
+      : '<p class="bal-owe">Entre vosotros estáis en paz.</p>';
+    var backs = ids.filter(function (u) { return r.back[u]; });
+    if (backs.length) {
+      s += '<p>Devolver a la cuenta común: ' + backs.map(function (u) {
+        return esc(memberName(u)) + ' <b>' + GF.formatCents(r.back[u]) + '</b>';
+      }).join(' · ') + '</p>';
+    }
+    return s;
+  }
+
+  function adjustText(v) {
+    return v > 0 ? 'transfiere ' + GF.formatCents(v) + ' más' : v < 0 ? 'transfiere ' + GF.formatCents(-v) + ' menos' : 'sin cambios';
+  }
+
+  // Tarjeta de Balance "Cuentas entre X y Y".
+  function accountsCardHtml(month) {
+    var ids = pairIds();
+    if (!ids) return '';
+    var title = 'Cuentas entre ' + memberName(ids[0]) + ' y ' + memberName(ids[1]);
+    var html = '<div class="card bal-card acc-card">' + balCardHead(title, month, 'accounts') +
+      (S.balInfo.accounts ? '<div class="bal-info">' +
+        '<p>Aquí se ve quién debe a quién por lo que no se pagó de la forma "normal". Hay dos reglas:</p>' +
+        '<p><b>1.</b> Si pagas con tu <b>ING</b> algo que era de los dos, el otro te debe su parte (50 %, 30 %, lo que diga el reparto).</p>' +
+        '<p><b>2.</b> Si la <b>cuenta común</b> paga algo que era solo de uno, esa persona lo <b>devuelve entero</b> a la cuenta, porque el Santander es para gastos comunes.</p>' +
+        '<p><b>3.</b> Si se paga con una <b>tarjeta de crédito</b> que suma a una deuda, la deuda se paga como diga la deuda (por ejemplo 50 / 50). Si el gasto era solo de uno, o se reparte distinto, la diferencia va aquí: por ejemplo, 100 € personales de una persona en una deuda a medias son 50 € que le debe a la otra.</p>' +
+        '<p>Los seguros y demás gastos fijos personales domiciliados en el Santander ya están dentro de lo que transfiere su dueño, así que no se cobran otra vez.</p>' +
+        '<p>Lo que pagas con tu ING y es 100 % tuyo, y lo que está "a determinar", no entra.</p>' +
+        '<p>Pulsa <b>Ver detalle</b> para ver gasto a gasto. Al cerrar el mes, el resultado se suma o se resta a <b>Lo que transfiero</b> del mes siguiente (pestaña Gastos Fijos, al final): no hace falta hacer Bizum.</p></div>' : '');
+    if (!S.balOpen.accounts) return html + '</div>';
+    if (S.closingsMissing) html += '<p class="warn-txt">Para poder cerrar el mes falta ejecutar el SQL 49 en Supabase.</p>';
+    var c = closingOf(month);
+    var data = monthAccountLines(month);
+    var r = GF.monthAccounts(data.lines, ids[0], ids[1]);
+    if (c) {
+      var cr = (c.detail && c.detail.result) || null;
+      html += '<p class="acc-closed">✓ Mes cerrado el ' + fmtDate(String(c.closed_at || '').slice(0, 10)) + ' · llevado a ' + esc(monthLabel(shiftMonth(month, 1))) + '</p>';
+      if (cr) html += accountsSummaryHtml(cr, ids);
+      html += ids.map(function (u) {
+        return '<p class="muted">' + esc(memberName(u)) + ' en ' + esc(monthLabel(shiftMonth(month, 1))) + ': ' + adjustText(parseInt(c.adjustments[u], 10) || 0) + '</p>';
+      }).join('');
+    } else if (!data.lines.length) {
+      html += '<p class="empty">Este mes no hay nada que compensar entre vosotros.</p>';
+    } else {
+      html += accountsSummaryHtml(r, ids);
+    }
+    if (data.tbd) html += '<p class="warn-txt">⚠ ' + GF.formatCents(data.tbd) + ' de gastos extra con reparto "a determinar" no cuentan. Ponles reparto para que entren.</p>';
+    html += '<button type="button" class="btn primary block" data-action="accounts-open" data-month="' + esc(month) + '">' +
+      (c ? 'Ver detalle del cierre' : 'Ver detalle y cerrar el mes') + '</button>';
+    return html + '</div>';
+  }
+
+  var PRIV_CARD_TEXT = 'Gasto personal con tarjeta de crédito';
+
+  var ACC_SECTIONS = [
+    ['ing', 'Pagado con el ING de uno y era de los dos', 'El otro debe su parte a quien pagó.'],
+    ['fijoing', 'Gastos fijos pagados con el dinero de uno', 'El otro debe su parte a quien pagó.'],
+    ['tarjeta', 'Pagado con tarjeta de crédito (suma a una deuda)', 'La deuda se paga como diga la deuda; si el gasto se reparte distinto, la diferencia queda entre vosotros.'],
+    ['comun', 'Gastos personales pagados con la cuenta común', 'Su dueño devuelve el 100 % a la cuenta común.'],
+    ['incl', 'Gastos fijos personales domiciliados en la cuenta común', 'Ya van en "Lo que transfiero" de su dueño: no suman nada (salvo que su dueño ponga menos del 100 %).']
+  ];
+
+  // Ventana con el detalle: cada gasto, cómo cuenta y el resultado. Desde aquí se cierra (o reabre) el mes.
+  function openAccounts(month) {
+    var ids = pairIds();
+    if (!ids) return;
+    S.accountsMonth = month;
+    var c = closingOf(month);
+    var live = monthAccountLines(month);
+    var lines = c && c.detail && c.detail.lines ? c.detail.lines : live.lines;
+    var r = GF.monthAccounts(lines, ids[0], ids[1]);
+    var next = shiftMonth(month, 1);
+    $('accounts-title').textContent = 'Cuentas entre ' + memberName(ids[0]) + ' y ' + memberName(ids[1]) + ' · ' + monthLabel(month);
+    var html = '<div class="acc-body">';
+    if (c) {
+      html += '<p class="acc-closed">✓ Mes cerrado el ' + fmtDate(String(c.closed_at || '').slice(0, 10)) +
+        ' por ' + esc(memberName(c.closed_by)) + '. Esto es lo que se guardó al cerrar.</p>';
+      var nowR = GF.monthAccounts(live.lines, ids[0], ids[1]);
+      if (ids.some(function (u) { return nowR.adjust[u] !== r.adjust[u]; })) {
+        html += '<p class="warn-txt">⚠ Desde el cierre han cambiado gastos de este mes. Si quieres que cuenten, reabre el mes y vuelve a cerrarlo.</p>';
+      }
+    }
+    ACC_SECTIONS.forEach(function (sec) {
+      var list = lines.filter(function (l) { return l.sec === sec[0]; });
+      if (!list.length) return;
+      var sum = list.reduce(function (t, l) { return t + l.amount; }, 0);
+      html += '<h3 class="acc-h">' + esc(sec[1]) + '</h3><p class="muted">' + esc(sec[2]) + '</p>' +
+        '<table class="table acc-table"><thead><tr><th>Fecha</th><th>Gasto</th><th class="num">Importe</th><th>Cómo cuenta</th><th class="num">Cuenta</th></tr></thead><tbody>' +
+        list.map(function (l) {
+          var how = l.kind === 'between'
+            ? esc(memberName(l.debtor)) + ' debe a ' + esc(memberName(l.creditor))
+            : (l.amount ? esc(memberName(l.who)) + ' devuelve' : 'Nada');
+          return '<tr><td>' + esc(String(l.date || '').slice(8, 10) + '/' + String(l.date || '').slice(5, 7)) + '</td>' +
+            '<td><div>' + esc(l.priv && l.payer !== meId() ? PRIV_CARD_TEXT : l.text) + '</div><div class="bal-s">' + esc(l.note || '') + '</div></td>' +
+            '<td class="num">' + GF.formatCents(l.total) + '</td><td>' + how + '</td>' +
+            '<td class="num"><b>' + GF.formatCents(l.amount) + '</b></td></tr>';
+        }).join('') +
+        '<tr class="share-tot"><td></td><td>Total</td><td></td><td></td><td class="num">' + GF.formatCents(sum) + '</td></tr></tbody></table>';
+    });
+    if (!lines.length) html += '<p class="empty">Este mes no hay nada que compensar entre vosotros.</p>';
+    // Resultado paso a paso.
+    var a = ids[0], b = ids[1];
+    html += '<h3 class="acc-h">Resultado</h3><table class="table acc-table"><tbody>' +
+      '<tr><td>' + esc(memberName(a)) + ' debe a ' + esc(memberName(b)) + '</td><td class="num">' + GF.formatCents(r.owes[a]) + '</td></tr>' +
+      '<tr><td>' + esc(memberName(b)) + ' debe a ' + esc(memberName(a)) + '</td><td class="num">' + GF.formatCents(r.owes[b]) + '</td></tr>' +
+      '<tr class="share-tot"><td>' + (r.amount ? 'Neto: ' + esc(memberName(r.debtorId)) + ' debe a ' + esc(memberName(r.creditorId)) : 'Neto: en paz') + '</td><td class="num">' + GF.formatCents(r.amount) + '</td></tr>' +
+      '<tr><td>' + esc(memberName(a)) + ' devuelve a la cuenta común</td><td class="num">' + GF.formatCents(r.back[a]) + '</td></tr>' +
+      '<tr><td>' + esc(memberName(b)) + ' devuelve a la cuenta común</td><td class="num">' + GF.formatCents(r.back[b]) + '</td></tr>' +
+      '</tbody></table>';
+    html += '<h3 class="acc-h">Qué pasa al cerrar el mes</h3>' +
+      '<p class="muted">No hace falta hacer Bizum. Se suma o se resta a <b>Lo que transfiero</b> de ' + esc(monthLabel(next)) +
+      ' (pestaña Gastos Fijos, al final), como una línea "Ajuste de ' + esc(monthLabel(month)) + '". ' +
+      'Quien debe, transfiere más a la cuenta común; a quien le deben, transfiere menos. Así la cuenta recupera lo personal y la deuda entre vosotros queda pagada.</p>' +
+      '<table class="table acc-table"><tbody>' + ids.map(function (u) {
+        var parts = [];
+        if (r.back[u]) parts.push('devuelve ' + GF.formatCents(r.back[u]));
+        if (r.debtorId === u) parts.push('+ ' + GF.formatCents(r.amount) + ' que debe');
+        if (r.creditorId === u) parts.push('− ' + GF.formatCents(r.amount) + ' que le deben');
+        return '<tr><td><b>' + esc(memberName(u)) + '</b><div class="bal-s">' + esc(parts.join(' ') || 'nada') + '</div></td>' +
+          '<td class="num"><b>' + esc(adjustText(r.adjust[u])) + '</b></td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<p class="muted">Las diferencias de gastos fijos que salen aquí se marcan como saldadas en la pestaña Deudas al cerrar el mes.</p>';
+    if (c) {
+      html += '<button type="button" class="btn block" data-action="accounts-reopen" data-month="' + esc(month) + '">Reabrir el mes (quita el ajuste de ' + esc(monthLabel(next)) + ')</button>';
+    } else if (S.closingsMissing) {
+      html += '<p class="warn-txt">Para poder cerrar el mes falta ejecutar el SQL 49 en Supabase.</p>';
+    } else {
+      html += '<button type="button" class="btn primary block" data-action="accounts-close" data-month="' + esc(month) + '">Cerrar ' + esc(monthLabel(month)) + ' y llevar a ' + esc(monthLabel(next)) + '</button>';
+    }
+    if (live.tbd && !c) html += '<p class="warn-txt">⚠ ' + GF.formatCents(live.tbd) + ' de gastos extra con reparto "a determinar" no cuentan. Ponles reparto antes de cerrar.</p>';
+    $('accounts-body').innerHTML = html + '</div>';
+    $('accounts').classList.remove('hidden');
+  }
+
+  function closeAccountsMonth(month) {
+    var ids = pairIds();
+    if (!ids || closingOf(month)) return;
+    var data = monthAccountLines(month);
+    var r = GF.monthAccounts(data.lines, ids[0], ids[1]);
+    var ledgerIds = data.lines.filter(function (l) { return l.ledgerId; }).map(function (l) { return l.ledgerId; });
+    var openLedger = ledgerIds.filter(function (id) {
+      return S.debtLedger.some(function (l) { return l.id === id && !l.settled_on; });
+    });
+    // Lo privado se guarda sin el concepto (el cierre lo ven los dos).
+    var saved = data.lines.map(function (l) { return l.priv ? Object.assign({}, l, { text: PRIV_CARD_TEXT }) : l; });
+    var row = { household_id: S.householdId, month: month, adjustments: r.adjust, closed_by: meId(),
+      detail: { lines: saved, result: r, ledger_ids: openLedger } };
+    sb.from('month_closings').insert(row).then(function (res) {
+      if (res.error) throw res.error;
+      if (!openLedger.length) return;
+      return sb.from('debt_ledger').update({ settled_on: todayIso(), settled_by: meId() }).in('id', openLedger)
+        .then(function (u) { if (u.error) throw u.error; });
+    }).then(function () {
+      toast('Mes cerrado: el ajuste está en Lo que transfiero de ' + monthLabel(shiftMonth(month, 1)));
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('balance');
+      openAccounts(month);
+    }).catch(function (e) {
+      toast(/month_closings/.test(errMsg(e)) ? 'Falta ejecutar el SQL 49 en Supabase' : errMsg(e), true);
+    });
+  }
+
+  function reopenAccountsMonth(month) {
+    var c = closingOf(month);
+    if (!c) return;
+    var led = (c.detail && c.detail.ledger_ids) || [];
+    sb.from('month_closings').delete().eq('id', c.id).then(function (res) {
+      if (res.error) throw res.error;
+      if (!led.length) return;
+      return sb.from('debt_ledger').update({ settled_on: null, settled_by: null }).in('id', led)
+        .then(function (u) { if (u.error) throw u.error; });
+    }).then(function () {
+      toast('Mes reabierto');
+      return loadAll();
+    }).then(function () {
+      renderAll();
+      setTab('balance');
+      openAccounts(month);
+    }).catch(function (e) { toast(errMsg(e), true); });
   }
 
   // Saldo con el que empieza el mes en la cuenta común (households.opening_balances, SQL 32).
@@ -1652,6 +1958,37 @@
     if ($('charts') && !$('charts').classList.contains('hidden')) openCharts();
   }
 
+  // Desglose de la barra de una persona: su parte de cada gasto fijo, el ajuste del cierre y sus ingresos.
+  function xferWhoHtml(uid, month) {
+    var rows = [], need = 0;
+    houseEntries(month).forEach(function (en) {
+      if (houseMonthOnCard(en.item.id, month)) return;
+      var pct = pickFor(en.item.id, month, uid);
+      if (pct === null) pct = defaultPctFor(en.item, uid);
+      var part = Math.round(en.amount * pct / 100);
+      if (!part) return;
+      need += part;
+      var personal = soleOwnerOf(en.item) === uid;
+      rows.push('<tr' + (personal ? ' class="xw-pers"' : '') + '><td>' + esc(en.item.hidden && uid !== meId() ? 'Gasto personal oculto' : en.item.name) +
+        (personal ? ' <span class="bal-s">personal</span>' : '') + '</td><td class="num">' + pct + ' %</td><td class="num">' + GF.formatCents(part) + '</td></tr>');
+    });
+    var adj = closingAdjustFor(uid, month);
+    if (adj) {
+      need += adj;
+      rows.push('<tr><td>Ajuste del cierre de ' + esc(monthLabel(shiftMonth(month, -1))) + '</td><td></td><td class="num">' + GF.formatCents(adj) + '</td></tr>');
+    }
+    var ins = S.movements.filter(function (x) { return x.kind === 'ingreso' && x.member_id === uid && movementMonth(x) === month; });
+    var have = ins.reduce(function (t, x) { return t + x.amount_cents; }, 0);
+    return '<div class="xw-box"><p class="muted">Lo que le toca poner a ' + esc(memberName(uid)) + ' (su parte de cada gasto fijo):</p>' +
+      '<table class="table acc-table"><tbody>' + rows.join('') +
+      '<tr class="share-tot"><td>Le toca poner</td><td></td><td class="num">' + GF.formatCents(need) + '</td></tr></tbody></table>' +
+      '<p class="muted">Lo que ha ingresado en la cuenta común:</p><table class="table acc-table"><tbody>' +
+      (ins.length ? ins.map(function (x) {
+        return '<tr><td>' + esc(fmtDate(x.movement_date)) + ' · ' + esc(x.description || 'Ingreso') + '</td><td class="num">' + GF.formatCents(x.amount_cents) + '</td></tr>';
+      }).join('') : '<tr><td>No hay ingresos apuntados a su nombre este mes.</td><td></td></tr>') +
+      '<tr class="share-tot"><td>Ha ingresado</td><td class="num">' + GF.formatCents(have) + '</td></tr></tbody></table></div>';
+  }
+
   // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
   function cuentaCardHtml(month) {
     var ingresos = {}, total = { ingreso: 0, salida: 0 };
@@ -1669,9 +2006,11 @@
     });
     var html = '<div class="card bal-card">' + balCardHead('Cuenta común', month, 'common') +
       (S.balInfo.common ? '<div class="bal-info">' +
-        '<p><b>Periodo</b>: los días cuyos movimientos cuentan para este mes. Con "Cambiar" lo ajustas.</p>' +
-        '<p><b>Aportación</b>: lo que cada uno ha ingresado en la cuenta común frente a lo que le toca poner este mes (sale de "Lo que transfiero este mes", en Gastos Fijos).</p>' +
-        '<p><b>Saldo del mes</b>: ingresos menos salidas (gastos fijos y extra pagados desde la cuenta común). Si es positivo, sobra dinero en la cuenta; si es negativo, falta.</p></div>' : '');
+        '<p><b>Periodo</b>: los días cuyos movimientos cuentan para este mes (de nómina a nómina). Con "Cambiar" lo ajustas.</p>' +
+        '<p><b>Barra de cada uno</b>: "2.611,99 € de 2.055,24 €" quiere decir que esa persona ha ingresado 2.611,99 € en la cuenta común y le tocaba poner 2.055,24 €. ' +
+        'Lo que le toca sale de <b>Lo que transfiero este mes</b>: está en la pestaña <b>Gastos Fijos</b>, al final (botón plegado). Es la suma de su parte de cada gasto fijo, más el ajuste del cierre del mes anterior si lo hay.</p>' +
+        '<p><b>Saldo del mes</b>: ingresos menos salidas (gastos fijos y extra pagados desde la cuenta común). Si es positivo, sobra dinero en la cuenta; si es negativo, falta.</p>' +
+        '<p><b>Ingresos</b>: cada transferencia o nómina que entra en la cuenta común. Apúntalas con "+ Ingreso" para que cuenten en la barra.</p></div>' : '');
     if (S.balOpen.common) html += '<div class="bal-period"><span class="bal-period-l">Periodo</span><span class="bal-period-v">' + fmtDate(cycleStart(month)) + ' – ' + fmtDate(cycleEnd(month)) + '</span>' +
       '<button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></div>' +
       (S.cycleEdit ? cycleFormHtml(month) : '');
@@ -1684,7 +2023,10 @@
       html += '<div class="bal-who"><div class="bal-who-row"><span class="bal-who-n">' + esc(m.display_name) + '</span>' +
         '<span class="bal-who-v"><b>' + GF.formatCents(have) + '</b> <span class="muted">de ' + GF.formatCents(need) + '</span></span>' +
         (miss > 0 ? '<span class="bal-chip warn">faltan ' + GF.formatCents(miss) + '</span>' : '<span class="bal-chip ok">✓ completo</span>') +
-        '</div><div class="bal-bar"><div class="' + (miss > 0 ? 'warn' : 'ok') + '" style="width:' + pct + '%"></div></div></div>';
+        '</div><div class="bal-bar"><div class="' + (miss > 0 ? 'warn' : 'ok') + '" style="width:' + pct + '%"></div></div>' +
+        '<button type="button" class="btn mini bal-why" data-action="toggle-xfer-who" data-id="' + esc(m.user_id) + '">' +
+        (S.xferWho === m.user_id ? '▾ Ocultar de dónde sale' : '▸ De dónde sale') + '</button>' +
+        (S.xferWho === m.user_id ? xferWhoHtml(m.user_id, month) : '') + '</div>';
     });
     var saldo = total.ingreso - total.salida;
     if (!S.balOpen.common) html += '</div>';
@@ -2266,7 +2608,7 @@
 
   // Lo que le toca transferir a un miembro en un mes (suma de su parte de cada gasto de casa).
   function transferTotalFor(uid, month) {
-    var total = 0;
+    var total = closingAdjustFor(uid, month);
     houseEntries(month).forEach(function (en) {
       if (houseMonthOnCard(en.item.id, month)) return;
       var pct = pickFor(en.item.id, month, uid);
@@ -2374,6 +2716,17 @@
       return dx - dy || String(x.item.name).localeCompare(String(y.item.name), 'es');
     };
     var rows = '';
+    var adjust = closingAdjustFor(meId(), month);
+    if (adjust) {
+      total += adjust;
+      byStage.inicio += adjust;
+      var prev = shiftMonth(month, -1);
+      rows += '<h3 class="grp-h grp-casa">Ajuste de ' + esc(monthLabel(prev)) + ' <span class="muted">· ' + GF.formatCents(adjust) + '</span></h3>' +
+        '<div class="item xfer-row xfer-adjust"><div class="item-main"><div class="item-title">Cuentas entre vosotros de ' + esc(monthLabel(prev)) + '</div>' +
+        '<div class="item-sub">' + (adjust > 0 ? 'Transfieres ' + GF.formatCents(adjust) + ' más' : 'Transfieres ' + GF.formatCents(-adjust) + ' menos') +
+        ' · detalle en Balance de ' + esc(monthLabel(prev)) + '</div></div>' +
+        '<button type="button" class="btn mini" data-action="accounts-open" data-month="' + esc(prev) + '">Ver</button></div>';
+    }
     var order = [['casa', 'Casa · 50 / 50']];
     Object.keys(groups).filter(function (k) { return k.charAt(0) === 'r'; })
       .sort(function (a, b) { return parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10); })
@@ -7380,7 +7733,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '172';
+  var APP_VERSION = '173';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -7852,6 +8205,15 @@
         S.casaWarnFilter = null;
         renderCasa();
         break;
+      case 'toggle-xfer-who':
+        var xw = el.getAttribute('data-id');
+        S.xferWho = S.xferWho === xw ? null : xw;
+        renderBalance();
+        break;
+      case 'accounts-open': openAccounts(el.getAttribute('data-month')); break;
+      case 'accounts-hide': $('accounts').classList.add('hidden'); break;
+      case 'accounts-close': closeAccountsMonth(el.getAttribute('data-month')); break;
+      case 'accounts-reopen': reopenAccountsMonth(el.getAttribute('data-month')); break;
       case 'balance-detail':
         S.balanceDetail = !S.balanceDetail;
         renderBalance();

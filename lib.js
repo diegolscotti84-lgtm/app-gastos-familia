@@ -105,6 +105,31 @@ var GF = (function () {
     return result;
   }
 
+  // Cuentas entre los dos del mes (versión 173).
+  // lines: { kind: 'between', debtor, creditor, amount } = debtor debe amount a creditor;
+  //        { kind: 'return', who, amount }             = who devuelve amount a la cuenta común.
+  // Devuelve lo que debe cada uno al otro, lo que devuelve cada uno a la cuenta, el neto entre los dos
+  // y el ajuste para "Lo que transfiero" del mes siguiente (positivo = transfiere más; negativo = menos).
+  function monthAccounts(lines, idA, idB) {
+    var owes = {}, back = {};
+    owes[idA] = 0; owes[idB] = 0; back[idA] = 0; back[idB] = 0;
+    lines.forEach(function (l) {
+      if (!l.amount) return;
+      if (l.kind === 'between' && owes[l.debtor] !== undefined && owes[l.creditor] !== undefined && l.debtor !== l.creditor) {
+        owes[l.debtor] += l.amount;
+      } else if (l.kind === 'return' && back[l.who] !== undefined) {
+        back[l.who] += l.amount;
+      }
+    });
+    var diff = owes[idA] - owes[idB]; // > 0: A debe a B
+    var r = { owes: owes, back: back, debtorId: null, creditorId: null, amount: Math.abs(diff), adjust: {} };
+    if (diff > 0) { r.debtorId = idA; r.creditorId = idB; }
+    else if (diff < 0) { r.debtorId = idB; r.creditorId = idA; }
+    r.adjust[idA] = back[idA] + diff;
+    r.adjust[idB] = back[idB] - diff;
+    return r;
+  }
+
   // month: 'AAAA-MM' o '' (todos). child: '' (todos), 'general' o id de hijo.
   function matchesFilter(e, month, child) {
     if (month && e.expense_date.slice(0, 7) !== month) return false;
@@ -168,6 +193,7 @@ var GF = (function () {
     splitAmount: splitAmount,
     computeBalance: computeBalance,
     personalSplit: personalSplit,
+    monthAccounts: monthAccounts,
     matchesFilter: matchesFilter,
     monthsFrom: monthsFrom
   };

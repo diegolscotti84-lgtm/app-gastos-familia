@@ -183,3 +183,8 @@ Después, en la app: **Ajustes**, **Formas de pago**, en la tarjeta elige **Suma
 
 Para que los botones **- +** al lado de cada producto del supermercado guarden la cantidad (x2, x3… hasta x10), ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/48_cantidad_compra.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 15. Cuentas entre vosotros y cierre de mes
+
+Para poder cerrar el mes en **Balance**, **Cuentas entre vosotros** (el resultado pasa a **Lo que transfiero** del mes siguiente), ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/49_cierre_mes.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
