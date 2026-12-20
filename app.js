@@ -163,6 +163,32 @@
     return null;
   }
 
+  // Nombres de la pareja que se muestran de otra forma en mi usuario.
+  var PARTNER_ALIASES = { 'florys': 'Florencia' };
+
+  function partnerAlias(n) {
+    var k = String(n || '').trim().toLowerCase();
+    return PARTNER_ALIASES[k] || n;
+  }
+
+  // Nombre guardado (p. ej. en la agenda) -> nombre que veo yo.
+  function shownName(n) {
+    for (var i = 0; i < S.members.length; i++) {
+      var m = S.members[i];
+      if (m.real_name && m.real_name === n) return m.display_name;
+    }
+    return n;
+  }
+
+  // Nombre que veo yo -> nombre guardado, para que la otra persona lo siga viendo a su manera.
+  function storedName(n) {
+    for (var i = 0; i < S.members.length; i++) {
+      var m = S.members[i];
+      if (m.real_name && m.display_name === n) return m.real_name;
+    }
+    return n;
+  }
+
   function memberName(uid) {
     var r = memberRow(uid);
     return r ? r.display_name : 'Pareja';
@@ -242,6 +268,12 @@
       }
       if (!mine) return false;
       S.householdId = mine.household_id;
+      // Cada usuario ve a su pareja con el nombre que prefiera (sin tocar el nombre
+      // que la pareja tiene puesto para sí misma): se cambia solo en la vista local.
+      rows.forEach(function (m) {
+        m.real_name = m.display_name;
+        if (m.user_id !== meId()) m.display_name = partnerAlias(m.display_name);
+      });
       S.members = rows;
       var hid = S.householdId;
       return Promise.all([
@@ -4031,8 +4063,9 @@
   }
 
   function eventLabel(e) {
-    if (e.cell) return (e.who ? e.who + ': ' : '') + e.title;
-    return (EVENT_ICON[e.kind] || '') + ' ' + (e.who && e.who !== 'Todos' ? e.who + ': ' : '') + (e.title || EVENT_KINDS[e.kind]);
+    var who = shownName(e.who);
+    if (e.cell) return (who ? who + ': ' : '') + e.title;
+    return (EVENT_ICON[e.kind] || '') + ' ' + (who && who !== 'Todos' ? who + ': ' : '') + (e.title || EVENT_KINDS[e.kind]);
   }
 
   function weekGridHtml(start) {
@@ -4509,7 +4542,7 @@
     sb.from('agenda_events').insert({
       household_id: S.householdId,
       kind: form.elements.ekind.value,
-      who: form.elements.ewho.value,
+      who: storedName(form.elements.ewho.value),
       title: form.elements.etitle.value.trim(),
       start_date: start,
       end_date: form.elements.ekind.value === 'cumple' ? start : end,
@@ -7688,7 +7721,7 @@
     // Nombre de la pareja: función set_partner_name (SQL 35), solo si ha cambiado.
     var pr = partnerRow();
     var pname = $('partner-name').value.trim();
-    if (pr && pname && pname !== pr.display_name) {
+    if (pr && pname && pname !== pr.display_name && pname !== pr.real_name) {
       jobs.push(sb.rpc('set_partner_name', { p_name: pname }).then(function (r) {
         if (r.error && /set_partner_name/.test(errMsg(r.error))) r.error = { message: 'Para cambiar el nombre de tu pareja falta ejecutar el SQL 35 en Supabase' };
         return r;
@@ -7983,7 +8016,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '181';
+  var APP_VERSION = '182';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
