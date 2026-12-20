@@ -365,6 +365,7 @@
   function setTab(tab) {
     if (isKids() && KIDS_TABS.indexOf(tab) < 0) tab = 'agenda';
     if (tab !== 'casa') S.casaWarnFilter = null;
+    if (tab !== 'gastos') S.extraTbdOnly = false;
     S.tab = tab;
     document.body.classList.toggle('on-agenda', tab === 'agenda');
     document.body.classList.toggle('on-listas', tab === 'listas');
@@ -1676,13 +1677,19 @@
     } else {
       html += accountsSummaryHtml(r, ids);
     }
-    if (data.tbd) html += '<p class="warn-txt">⚠ ' + GF.formatCents(data.tbd) + ' de gastos extra con reparto "a determinar" no cuentan. Ponles reparto para que entren.</p>';
+    if (data.tbd) html += tbdLinkHtml(data.tbd, month, 'no cuentan aquí');
     html += '<button type="button" class="btn primary block" data-action="accounts-open" data-month="' + esc(month) + '">' +
       (c ? 'Ver detalle del cierre' : 'Ver detalle y cerrar el mes') + '</button>';
     return html + '</div>';
   }
 
   var PRIV_CARD_TEXT = 'Gasto personal con tarjeta de crédito';
+
+  // Aviso "a determinar" pulsable: lleva a Gastos Extra mostrando solo esos gastos.
+  function tbdLinkHtml(cents, month, tail) {
+    return '<button type="button" class="warn-link" data-action="show-tbd" data-month="' + esc(month) + '">⚠ ' + GF.formatCents(cents) +
+      ' de gastos extra con reparto "a determinar" ' + esc(tail) + '. <span class="warn-go">Pulsa para verlos ›</span></button>';
+  }
 
   var ACC_SECTIONS = [
     ['ing', 'Pagado con el ING de uno y era de los dos', 'El otro debe su parte a quien pagó.'],
@@ -1759,7 +1766,7 @@
     } else {
       html += '<button type="button" class="btn primary block" data-action="accounts-close" data-month="' + esc(month) + '">Cerrar ' + esc(monthLabel(month)) + ' y llevar a ' + esc(monthLabel(next)) + '</button>';
     }
-    if (live.tbd && !c) html += '<p class="warn-txt">⚠ ' + GF.formatCents(live.tbd) + ' de gastos extra con reparto "a determinar" no cuentan. Ponles reparto antes de cerrar.</p>';
+    if (live.tbd && !c) html += tbdLinkHtml(live.tbd, month, 'no cuentan. Ponles reparto antes de cerrar');
     $('accounts-body').innerHTML = html + '</div>';
     $('accounts').classList.remove('hidden');
   }
@@ -2446,7 +2453,13 @@
     var html = '';
     var view = extraView();
     // Las compras del supermercado (líneas de un gasto fijo, con house_item_id) se ven solo en Gastos Fijos > Supermercado.
-    var list = S.movements.filter(function (x) { return x.kind === 'salida' && !x.house_item_id && movementMonth(x) === month; })
+    var tbdOnly = !!S.extraTbdOnly;
+    var list = S.movements.filter(function (x) {
+      if (x.kind !== 'salida' || movementMonth(x) !== month) return false;
+      // Desde el aviso "a determinar" de Balance: solo esos (también los tickets del súper).
+      if (tbdOnly) return !!x.split_tbd;
+      return !x.house_item_id;
+    })
       .sort(function (a, b) { return a.movement_date < b.movement_date ? -1 : a.movement_date > b.movement_date ? 1 : 0; });
     var desc = extraDesc();
     if (desc) list.reverse();
@@ -2494,6 +2507,10 @@
         (q ? '<button type="button" class="btn mini" data-action="extra-search-clear" aria-label="Borrar búsqueda">✕</button>' : '') + '</div>';
     }
     html += '<div id="extra-items">';
+    if (tbdOnly) {
+      html += '<div class="warn-link warn-filter">Solo los gastos con reparto <b>"a determinar"</b> (' + list.length + '). Edita cada uno con el lápiz y elige su reparto. ' +
+        '<button type="button" class="btn mini" data-action="extra-tbd-clear">Ver todos</button></div>';
+    }
     if (!list.length) {
       var fo = forOpts.filter(function (o) { return o[0] === fk; })[0];
       html += '<p class="empty">' + (q ? 'Ningún gasto extra coincide con «' + esc(q) + '» este mes.' :
@@ -7733,7 +7750,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '173';
+  var APP_VERSION = '174';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8209,6 +8226,17 @@
         var xw = el.getAttribute('data-id');
         S.xferWho = S.xferWho === xw ? null : xw;
         renderBalance();
+        break;
+      case 'show-tbd':
+        S.viewMonth = el.getAttribute('data-month') || S.viewMonth;
+        S.extraTbdOnly = true;
+        S.extraAcc = ''; S.extraFor = ''; S.extraSearch = ''; S.extraHideVal = false;
+        if ($('accounts')) $('accounts').classList.add('hidden');
+        setTab('gastos');
+        break;
+      case 'extra-tbd-clear':
+        S.extraTbdOnly = false;
+        renderTab();
         break;
       case 'accounts-open': openAccounts(el.getAttribute('data-month')); break;
       case 'accounts-hide': $('accounts').classList.add('hidden'); break;
