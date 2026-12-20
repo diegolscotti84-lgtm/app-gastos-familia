@@ -2817,7 +2817,96 @@
     return '<div class="card">' + head +
       '<p class="muted">Elige qué parte de cada gasto te toca y cuándo se suele pagar. La suma es lo que transfieres a la cuenta común.</p>' +
       (rows ? stages + '<p>' + hint + '</p>' + rows : '<p class="empty">Este mes no hay gastos de casa.</p>') +
-      '<p>Total a transferir: <b>' + GF.formatCents(total) + '</b></p></div>';
+      '<p>Total a transferir: <b>' + GF.formatCents(total) + '</b></p>' +
+      '<div class="xfer-pdf"><span class="muted">PDF con el detalle de ' + esc(monthLabel(month)) + ':</span>' +
+      S.members.map(function (m) {
+        return '<button type="button" class="btn mini" data-action="xfer-pdf" data-id="' + esc(m.user_id) + '" data-month="' + esc(month) + '">📄 ' + esc(m.display_name) + '</button>';
+      }).join('') + '</div></div>';
+  }
+
+  // PDF de "Lo que transfiero" de una persona (versión 177): se pinta en #print-area y se abre Imprimir,
+  // donde se elige "Guardar como PDF". El nombre del archivo sale del título de la página.
+  function transferPdf(uid, month) {
+    var name = memberName(uid);
+    var groups = {}, order = [], total = 0;
+    var stage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
+    houseEntries(month).forEach(function (en) {
+      var it = en.item;
+      if (houseMonthOnCard(it.id, month)) return;
+      var pct = pickFor(it.id, month, uid);
+      if (pct === null) pct = defaultPctFor(it, uid);
+      var part = Math.round(en.amount * pct / 100);
+      if (!part) return;
+      total += part;
+      stage[payStage(it)] += part;
+      var gk = splitGroup(it);
+      var label = gk === 'casa' ? 'Casa · 50 / 50' : gk === 'otros' ? 'Gastos personales · 100 %' :
+        (parseInt(gk.slice(1), 10) === 70 ? 'Niños' : 'Reparto') + ' · ' + gk.slice(1) + ' / ' + (100 - parseInt(gk.slice(1), 10));
+      if (!groups[gk]) { groups[gk] = { label: label, rows: [], sum: 0 }; order.push(gk); }
+      groups[gk].rows.push({ name: it.hidden && uid !== meId() ? 'Gasto personal oculto' : it.name, amount: en.amount, pct: pct, part: part, when: payWhenLabel(it) });
+      groups[gk].sum += part;
+    });
+    order.sort(function (a, b) { return (a === 'casa' ? 0 : a === 'otros' ? 2 : 1) - (b === 'casa' ? 0 : b === 'otros' ? 2 : 1); });
+    var prev = shiftMonth(month, -1);
+    var adj = closingAdjustFor(uid, month);
+    var c = closingOf(prev);
+    var cr = c && c.detail && c.detail.result;
+    var h = '<div class="pdf-doc">' +
+      '<h1>Transferencia a la cuenta común</h1>' +
+      '<p class="pdf-sub"><b>' + esc(name) + '</b> · ' + esc(monthLabel(month)) + ' · periodo del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) + '</p>' +
+      '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj) + '</b></div>' +
+      '<h2>Cómo se calcula</h2>' +
+      '<p>Cada gasto fijo del mes se reparte según lo acordado (50 / 50 la casa, 70 / 30 los niños, 100 % los gastos personales). ' +
+      'La parte de ' + esc(name) + ' es el importe del gasto por su porcentaje. La suma de todas sus partes' + (adj ? ', más el ajuste del cierre de ' + esc(monthLabel(prev)) + ',' : '') +
+      ' es lo que transfiere a la cuenta común del Santander.</p>';
+    order.forEach(function (k) {
+      var g = groups[k];
+      h += '<h2>' + esc(g.label) + '</h2><table class="pdf-t"><thead><tr><th>Gasto</th><th>Cuándo se paga</th><th class="num">Importe</th><th class="num">%</th><th class="num">Le toca</th></tr></thead><tbody>' +
+        g.rows.map(function (r) {
+          return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.when) + '</td><td class="num">' + GF.formatCents(r.amount) + '</td><td class="num">' + r.pct + ' %</td><td class="num">' + GF.formatCents(r.part) + '</td></tr>';
+        }).join('') + '<tr class="pdf-sum"><td colspan="4">Subtotal</td><td class="num">' + GF.formatCents(g.sum) + '</td></tr></tbody></table>';
+    });
+    if (adj) {
+      h += '<h2>Ajuste del cierre de ' + esc(monthLabel(prev)) + '</h2><table class="pdf-t"><tbody>';
+      if (cr) {
+        if (cr.back && cr.back[uid]) h += '<tr><td>Gastos personales de ' + esc(name) + ' pagados con la cuenta común (se devuelven)</td><td class="num">+' + GF.formatCents(cr.back[uid]) + '</td></tr>';
+        if (cr.debtorId === uid) h += '<tr><td>Lo que ' + esc(name) + ' debe a ' + esc(memberName(cr.creditorId)) + ' (gastos de los dos pagados por ' + esc(memberName(cr.creditorId)) + ')</td><td class="num">+' + GF.formatCents(cr.amount) + '</td></tr>';
+        if (cr.creditorId === uid) h += '<tr><td>Lo que ' + esc(memberName(cr.debtorId)) + ' debe a ' + esc(name) + ' (gastos de los dos pagados por ' + esc(name) + ')</td><td class="num">−' + GF.formatCents(cr.amount) + '</td></tr>';
+      }
+      h += '<tr class="pdf-sum"><td>Ajuste</td><td class="num">' + (adj > 0 ? '+' : '−') + GF.formatCents(Math.abs(adj)) + '</td></tr></tbody></table>';
+      var lines = (c.detail && c.detail.lines) || [];
+      var mine = lines.filter(function (l) { return l.amount && (l.debtor === uid || l.creditor === uid || l.who === uid); });
+      if (mine.length) {
+        h += '<p class="pdf-note">Detalle del ajuste:</p><table class="pdf-t"><thead><tr><th>Fecha</th><th>Gasto</th><th class="num">Importe</th><th>Cómo cuenta</th><th class="num">Cuenta</th></tr></thead><tbody>' +
+          mine.map(function (l) {
+            var how = l.kind === 'between' ? memberName(l.debtor) + ' debe a ' + memberName(l.creditor) : memberName(l.who) + ' devuelve a la cuenta';
+            var txt = l.priv && l.payer !== meId() && l.by !== meId() ? PRIV_CARD_TEXT : l.text;
+            return '<tr><td>' + esc(fmtDate(String(l.date || ''))) + '</td><td>' + esc(txt) + '</td><td class="num">' + GF.formatCents(l.total) + '</td><td>' + esc(how) + '</td><td class="num">' + GF.formatCents(l.amount) + '</td></tr>';
+          }).join('') + '</tbody></table>';
+      }
+    }
+    var hasStage = stage.mitad || stage.final;
+    if (hasStage) {
+      h += '<h2>Cuándo conviene transferir</h2><table class="pdf-t"><tbody>' +
+        '<tr><td>Antes del día 1 (inicio de mes' + (adj ? ' y ajuste' : '') + ')</td><td class="num">' + GF.formatCents(stage.inicio + stage.sin + adj) + '</td></tr>' +
+        '<tr><td>Antes del día 11 (mitad de mes)</td><td class="num">' + GF.formatCents(stage.mitad) + '</td></tr>' +
+        '<tr><td>Antes del día 21 (final de mes)</td><td class="num">' + GF.formatCents(stage.final) + '</td></tr></tbody></table>';
+    }
+    h += '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj) + '</b></div>' +
+      '<p class="pdf-foot">Generado con la app el ' + fmtDate(todayIso()) + '. Importes en euros.</p></div>';
+    var area = $('print-area');
+    area.innerHTML = h;
+    var oldTitle = document.title;
+    document.title = 'Transferencia ' + monthLabel(month) + ' - ' + name;
+    document.body.classList.add('printing');
+    var done = function () {
+      document.body.classList.remove('printing');
+      document.title = oldTitle;
+      area.innerHTML = '';
+      window.removeEventListener('afterprint', done);
+    };
+    window.addEventListener('afterprint', done);
+    setTimeout(function () { window.print(); }, 50);
   }
 
   // Porcentajes que se pueden elegir en "mi parte": 0, 100 y los de los repartos configurados.
@@ -7771,7 +7860,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '176';
+  var APP_VERSION = '177';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8259,6 +8348,7 @@
         S.extraTbdOnly = false;
         renderTab();
         break;
+      case 'xfer-pdf': transferPdf(el.getAttribute('data-id'), el.getAttribute('data-month')); break;
       case 'accounts-open': openAccounts(el.getAttribute('data-month')); break;
       case 'accounts-hide': $('accounts').classList.add('hidden'); break;
       case 'accounts-close': closeAccountsMonth(el.getAttribute('data-month')); break;
