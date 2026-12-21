@@ -3740,7 +3740,7 @@
     if (google && data === 'loading') html += '<p class="muted">Cargando eventos de Google…</p>';
     if (sel) {
       var dayApp = appByDay[sel] || [], dayG = gByDay[sel] || [];
-      html += '<h3 class="mcal-day-head">' + fmtDate(sel) + (isKids() ? '' : dayClearBtnHtml(sel, 'mcal-day-trash')) + '</h3>';
+      html += '<h3>' + fmtDate(sel) + '</h3>';
       if (!dayApp.length && !dayG.length) html += '<p class="empty">No hay eventos este día.</p>';
       dayApp.forEach(function (e) { html += appEventItemHtml(e); });
       dayG.forEach(function (ev) { html += gcalEventHtml(ev, sel); });
@@ -4068,47 +4068,6 @@
     return (EVENT_ICON[e.kind] || '') + ' ' + (who && who !== 'Todos' ? who + ': ' : '') + (e.title || EVENT_KINDS[e.kind]);
   }
 
-  // Casillas con horario o nota que se ven un día (todas las líneas, también las ocultas).
-  function dayFilledCells(date) {
-    var out = [];
-    agendaBlocks().forEach(function (b) {
-      for (var line = 1; line <= b.lines; line++) {
-        var row = agendaRow(b.key, line);
-        if (row && cellText(b, row, date).text) out.push(row);
-      }
-    });
-    return out;
-  }
-
-  // Papelera para vaciar un día entero (solo si hay algo que vaciar).
-  function dayClearBtnHtml(date, cls) {
-    if (S.agendaMissing || !dayFilledCells(date).length) return '';
-    return '<button type="button" class="icon-btn ' + cls + '" data-action="agenda-day-clear" data-date="' + date + '"' +
-      ' aria-label="Vaciar este día" title="Vaciar este día">' + TRASH_SVG + '</button>';
-  }
-
-  // Vacía un día: todas sus casillas quedan en blanco solo para ese día (el horario habitual no cambia).
-  // Los eventos, festivos y viajes no se borran.
-  function clearAgendaDay(date) {
-    var rows = dayFilledCells(date);
-    if (!rows.length) { toast('Ese día ya está vacío'); return; }
-    var dia = DIAS[weekdayOf(date) - 1].toLowerCase() + ' ' + fmtDate(date);
-    if (!window.confirm('¿Vaciar el ' + dia + '? Se borran sus horarios (' + rows.length +
-      (rows.length === 1 ? ' casilla' : ' casillas') + ') solo para ese día. Los eventos no se tocan.')) return;
-    var pendIds = rows.map(function (r) { return agendaCell(r.id, date); })
-      .filter(function (c) { return c && c.pending; }).map(function (c) { return c.id; });
-    sb.from('agenda_cells').upsert(rows.map(function (r) {
-      return { household_id: S.householdId, row_id: r.id, cell_date: date, text: '' };
-    }), { onConflict: 'row_id,cell_date' }).then(function (r) {
-      if (r.error) throw r.error;
-      if (!pendIds.length) return r;
-      return sb.from('agenda_cells').update({ pending: false }).in('id', pendIds);
-    }).then(function (r) {
-      if (r.error) throw r.error;
-      return afterAgendaSave('Día vaciado');
-    }).catch(function (e) { toast(errMsg(e), true); });
-  }
-
   function weekGridHtml(start) {
     var kids = isKids();
     var today = todayIso();
@@ -4119,8 +4078,7 @@
       var fest = eventsOn(d).filter(function (e) { return e.kind === 'festivo'; });
       html += '<th class="wk-day wk-d' + (i + 1) + (d === today ? ' today' : '') + (fest.length ? ' fest' : '') + '">' +
         DIAS[i] + '<span class="wk-date">' + parseInt(d.slice(8, 10), 10) + '</span>' +
-        fest.map(function (e) { return '<span class="wk-fest">' + esc(eventLabel(e)) + '</span>'; }).join('') +
-        (kids ? '' : dayClearBtnHtml(d, 'wk-day-trash')) + '</th>';
+        fest.map(function (e) { return '<span class="wk-fest">' + esc(eventLabel(e)) + '</span>'; }).join('') + '</th>';
     });
     html += '</tr></thead><tbody>';
     agendaBlocks().forEach(function (b) {
@@ -8059,7 +8017,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '184';
+  var APP_VERSION = '185';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8743,7 +8701,6 @@
         toast(targets.length > 1 ? 'Pegado de lunes a viernes' : 'Pegado');
         break;
       case 'agenda-delete-event': deleteAgendaEvent(id); break;
-      case 'agenda-day-clear': clearAgendaDay(el.getAttribute('data-date')); break;
       case 'agenda-copy-week': copyWeekToNext(); break;
       case 'gcal-send': sendCellToGcal(el.closest('form')); break;
       case 'child-add': addChild(); break;
