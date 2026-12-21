@@ -4226,7 +4226,8 @@
     var p = parseDayText(text);
     return '<div class="tp-day"><div class="tp-head"><span class="tp-name">' + esc(label) + '</span>' +
       '<button type="button" class="btn mini" data-action="day-copy" data-prefix="' + prefix + '">Copiar</button>' +
-      '<button type="button" class="btn mini" data-action="day-paste" data-prefix="' + prefix + '">Pegar</button></div>' +
+      '<button type="button" class="btn mini" data-action="day-paste" data-prefix="' + prefix + '">Pegar</button>' +
+      '<button type="button" class="icon-btn tp-trash" data-action="day-empty" data-prefix="' + prefix + '" aria-label="Vaciar ' + esc(label.toLowerCase()) + '" title="Vaciar">' + TRASH_SVG + '</button></div>' +
       '<div class="tp-row"><span class="tp-t"><span class="tp-lab">Desde</span>' + hourSelect(prefix + 'sh', p.sh) + ':' + minuteSelect(prefix + 'sm', p.sm) + '</span>' +
       '<span class="tp-t"><span class="tp-lab">Hasta</span>' + hourSelect(prefix + 'eh', p.eh) + ':' + minuteSelect(prefix + 'em', p.em) + '</span></div>' +
       '<input name="' + prefix + 'note" maxlength="30" value="' + esc(p.note) + '" placeholder="Nota (opcional): inglés, judo…"></div>';
@@ -8058,7 +8059,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '183';
+  var APP_VERSION = '184';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8722,6 +8723,14 @@
         S.dayClip = {};
         ['sh', 'sm', 'eh', 'em', 'note'].forEach(function (n) { S.dayClip[n] = cf.elements[el.getAttribute('data-prefix') + n].value; });
         toast('Horario copiado: ' + (readDayPicker(cf, el.getAttribute('data-prefix')) || 'vacío'));
+        break;
+      case 'day-empty':
+        // Deja el día en blanco en el formulario; se guarda al pulsar Guardar.
+        var ef = el.closest('form'), epre = el.getAttribute('data-prefix');
+        ef.elements[epre + 'sh'].value = ''; ef.elements[epre + 'eh'].value = '';
+        ef.elements[epre + 'sm'].value = '0'; ef.elements[epre + 'em'].value = '0';
+        ef.elements[epre + 'note'].value = '';
+        toast('Día vaciado: pulsa Guardar para que se quede así');
         break;
       case 'day-paste':
       case 'agenda-paste-week':

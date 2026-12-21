@@ -1418,3 +1418,7 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .icon-btn.wk-day-trash svg { width: 15px; height: 15px; }
 .icon-btn.wk-day-trash:active { background: rgba(255,255,255,.4); }
 .mcal-day-head { display: flex; align-items: center; gap: 6px; }
+
+/* Versión 184: papelera a la derecha de Copiar y Pegar en cada día del horario */
+.tp-head .icon-btn.tp-trash { width: 34px; height: 30px; border-radius: 999px; background: var(--soft); color: var(--ink); }
+.tp-head .icon-btn.tp-trash svg { width: 17px; height: 17px; }
