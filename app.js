@@ -32,6 +32,7 @@
     agendaEdit: null,
     agendaView: null,
     weekStart: null,
+    agendaDate: null, // día abierto en la vista Diaria (null = hoy)
     installments: [],
     movements: [],
     openDebtId: null,
@@ -3538,7 +3539,11 @@
     gcalFetchRange(min, max)
       .then(function (all) { S.gcalMonths[ym] = all; })
       .catch(function (e) { S.gcalMonths[ym] = { error: errMsg(e) }; })
-      .then(function () { if (S.tab === 'agenda' && agendaView() === 'mes') renderAgenda(); });
+      .then(function () {
+        // En Diaria no se repinta si hay un formulario abierto, para no perder lo escrito.
+        var busy = agendaView() === 'dia' && (S.agendaEdit || S.gcalCopy);
+        if (S.tab === 'agenda' && agendaView() !== 'semana' && !busy) renderAgenda();
+      });
   }
 
   // Días (AAAA-MM-DD) que ocupa un evento; los de varios días se marcan en todos.
@@ -3745,7 +3750,7 @@
       dayApp.forEach(function (e) { html += appEventItemHtml(e); });
       dayG.forEach(function (ev) { html += gcalEventHtml(ev, sel); });
     } else {
-      html += '<p class="muted">Pulsa un día para ver sus eventos.</p>';
+      html += '<p class="muted">Pulsa un día para abrirlo.</p>';
     }
     if (!isKids() && !S.agendaMissing) {
       html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event"' +
@@ -3813,14 +3818,18 @@
     if (isKids()) return 'semana';
     if (S.agendaView) return S.agendaView;
     // "google" era el nombre antiguo de la vista que ahora es "Mensual".
-    try { return (localStorage.getItem('gf_agenda_view') || 'semana') === 'semana' ? 'semana' : 'mes'; } catch (e) { return 'semana'; }
+    try {
+      var saved = localStorage.getItem('gf_agenda_view') || 'semana';
+      return saved === 'semana' || saved === 'dia' ? saved : 'mes';
+    } catch (e) { return 'semana'; }
   }
 
   function agendaSwitchHtml() {
     if (isKids()) return '';
     var v = agendaView();
     return '<div class="shop-view">' +
-      '<button type="button" class="btn' + (v === 'semana' ? ' primary' : '') + '" data-action="agenda-view" data-view="semana">Semana</button>' +
+      '<button type="button" class="btn' + (v === 'dia' ? ' primary' : '') + '" data-action="agenda-view" data-view="dia">Diaria</button>' +
+      '<button type="button" class="btn' + (v === 'semana' ? ' primary' : '') + '" data-action="agenda-view" data-view="semana">Semanal</button>' +
       '<button type="button" class="btn' + (v === 'mes' ? ' primary' : '') + '" data-action="agenda-view" data-view="mes">Mensual</button></div>';
   }
 
@@ -4076,7 +4085,8 @@
     var html = '<div class="wk-scroll"><table class="wk"><thead><tr><th class="wk-lab"></th>';
     days.forEach(function (d, i) {
       var fest = eventsOn(d).filter(function (e) { return e.kind === 'festivo'; });
-      html += '<th class="wk-day wk-d' + (i + 1) + (d === today ? ' today' : '') + (fest.length ? ' fest' : '') + '">' +
+      html += '<th class="wk-day wk-d' + (i + 1) + (d === today ? ' today' : '') + (fest.length ? ' fest' : '') + '"' +
+        (kids ? '' : ' data-action="agenda-day" data-date="' + d + '" title="Ver este día"') + '>' +
         DIAS[i] + '<span class="wk-date">' + parseInt(d.slice(8, 10), 10) + '</span>' +
         fest.map(function (e) { return '<span class="wk-fest">' + esc(eventLabel(e)) + '</span>'; }).join('') + '</th>';
     });
@@ -4302,16 +4312,21 @@
     if (ed.type === 'event') {
       var whoOpts = ['Todos'].concat(S.members.map(function (m) { return m.display_name; }))
         .concat(S.children.map(function (c) { return c.name; }));
-      return '<form id="agenda-event-form" class="card form compact"><h2>Evento, cita, festivo o cumpleaños</h2>' +
+      // Con ed.id se edita un evento que ya existe; si no, se crea uno nuevo.
+      var old = ed.id ? agendaEventById(ed.id) : null;
+      var whoSel = old ? shownName(old.who) : (ed.who || 'Todos');
+      if (whoOpts.indexOf(whoSel) < 0) whoOpts.push(whoSel);
+      return '<form id="agenda-event-form" class="card form compact"' + (old ? ' data-id="' + esc(old.id) + '"' : '') + '>' +
+        '<h2>' + (old ? 'Editar evento' : 'Evento, cita, festivo o cumpleaños') + '</h2>' +
         '<label>Tipo<select name="ekind">' + Object.keys(EVENT_KINDS).map(function (k) {
-          return '<option value="' + k + '">' + EVENT_KINDS[k] + '</option>';
+          return '<option value="' + k + '"' + (old && old.kind === k ? ' selected' : '') + '>' + EVENT_KINDS[k] + '</option>';
         }).join('') + '</select></label>' +
         '<label>Quién<select name="ewho">' + whoOpts.map(function (w) {
-          return '<option value="' + esc(w) + '">' + esc(w) + '</option>';
+          return '<option value="' + esc(w) + '"' + (w === whoSel ? ' selected' : '') + '>' + esc(w) + '</option>';
         }).join('') + '</select></label>' +
-        '<label>Texto (opcional)<input name="etitle" maxlength="60" placeholder="Ej: Dentista, Madrid, Puente, Cumple Santi"></label>' +
-        '<label>Desde<input name="estart" type="date" required value="' + esc(ed.date || weekStart()) + '"></label>' +
-        '<label>Hasta (vacío = un solo día; los cumpleaños se repiten cada año)<input name="eend" type="date"></label>' +
+        '<label>Texto (opcional)<input name="etitle" maxlength="60" value="' + esc(old ? old.title : '') + '" placeholder="Ej: Dentista, Madrid, Puente, Cumple Santi"></label>' +
+        '<label>Desde<input name="estart" type="date" required value="' + esc(old ? old.start_date : (ed.date || weekStart())) + '"></label>' +
+        '<label>Hasta (vacío = un solo día; los cumpleaños se repiten cada año)<input name="eend" type="date" value="' + esc(old && old.end_date !== old.start_date ? old.end_date : '') + '"></label>' +
         '<div class="item-actions"><button type="submit" class="btn primary">Guardar</button>' +
         '<button type="button" class="btn" data-action="agenda-cancel">Cancelar</button></div></form>';
     }
@@ -4370,8 +4385,7 @@
       html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Añadir evento</button></div>';
       if (S.agendaEdit && S.agendaEdit.type === 'event') html += agendaEditorHtml();
     } else {
-      html += '<p class="muted">Toca una casilla para cambiar solo ese día, o el nombre de la línea para su horario habitual. ' +
-        '</p>';
+      html += '<p class="muted">Toca una casilla para cambiar solo ese día, el nombre de la línea para su horario habitual, o el nombre del día para verlo entero.</p>';
       var nPend = weekPendingCount(start);
       html += '<div class="item-actions"><button type="button" class="btn primary" data-action="agenda-new-event">+ Evento, cita, festivo o cumpleaños</button>' +
         '<button type="button" class="btn" data-action="agenda-copy-week">Copiar esta semana a la siguiente</button></div>';
@@ -4401,10 +4415,149 @@
     $('agenda-content').innerHTML = html;
   }
 
+  // ---------- agenda diaria: un día, separado por hijo y Casa / Padres ----------
+  function agendaDate() { return S.agendaDate || todayIso(); }
+
+  function goToAgendaDay(date) {
+    S.agendaDate = date === todayIso() ? null : date;
+    S.agendaEdit = null;
+    S.gcalCopy = null;
+    renderAgenda();
+  }
+
+  function agendaEventById(id) {
+    return S.agendaEvents.filter(function (e) { return e.id === id; })[0] || null;
+  }
+
+  // Nombre de una línea en la vista Diaria, igual que en la semanal.
+  function dayLineName(b, row, line) {
+    if (b.key === 'extras' && line === 1) return 'Viajes y salidas';
+    if (row && row.label) return row.label;
+    return b.key === 'extras' && line === b.lines ? 'Hogar' : 'Línea ' + line;
+  }
+
+  function dayCellHtml(it, date) {
+    var pt = parseDayText(it.ct.text);
+    var time = pt.sh === '' ? '' : fmtHM(pt.sh, pt.sm) + (pt.eh !== '' ? ' a ' + fmtHM(pt.eh, pt.em) : '');
+    var attrs = ' data-row="' + esc(it.rk) + '" data-date="' + date + '"';
+    var sub = [time ? pt.note : '', it.ct.changed ? 'Solo este día' : '', it.ct.pending ? 'Sin confirmar' : ''].filter(Boolean).join(' · ');
+    return '<div class="dayv-item' + (it.ct.pending ? ' pending' : '') + '">' +
+      '<div class="item-main" data-action="agenda-cell"' + attrs + '>' +
+      '<div class="dayv-name">' + esc(it.name) + '</div>' +
+      '<div class="dayv-text">' + esc(time || it.ct.text) + '</div>' +
+      (sub ? '<div class="item-sub">' + esc(sub) + '</div>' : '') + '</div>' +
+      '<button type="button" class="icon-btn" data-action="agenda-cell"' + attrs + ' aria-label="Editar ' + esc(it.name) + '" title="Editar">' + TODO_PENCIL + '</button>' +
+      '<button type="button" class="icon-btn" data-action="day-cell-delete"' + attrs + ' aria-label="Eliminar ' + esc(it.name) + ' de este día" title="Eliminar">' + TRASH_SVG + '</button></div>';
+  }
+
+  function dayEventHtml(e, own) {
+    // En el bloque de un hijo no se repite su nombre delante del evento.
+    var label = own ? (EVENT_ICON[e.kind] || '') + ' ' + (e.title || EVENT_KINDS[e.kind]) : eventLabel(e);
+    var when = e.kind === 'cumple' ? 'Cada año'
+      : (e.end_date !== e.start_date ? fmtDate(e.start_date) + ' a ' + fmtDate(e.end_date) : 'Todo el día');
+    var id = ' data-id="' + esc(e.id) + '"';
+    return '<div class="dayv-item"><div class="item-main" data-action="agenda-edit-event"' + id + '>' +
+      '<div class="dayv-text">' + esc(label) + '</div>' +
+      '<div class="item-sub">' + esc(EVENT_KINDS[e.kind] || 'Evento') + ' · ' + when + '</div></div>' +
+      '<button type="button" class="icon-btn" data-action="agenda-edit-event"' + id + ' aria-label="Editar evento" title="Editar">' + TODO_PENCIL + '</button>' +
+      trashBtnHtml('agenda-delete-event', e.id) + '</div>';
+  }
+
+  // Un bloque (hijo o Casa / Padres): sus eventos, sus horarios por orden de hora y el botón de añadir.
+  function dayBlockHtml(b, date, events) {
+    var ed = S.agendaEdit;
+    var extras = b.key === 'extras';
+    var items = [], free = [], emptied = [], hidden = [];
+    for (var line = 1; line <= b.lines; line++) {
+      var row = agendaRow(b.key, line);
+      var it = { rk: b.key + '|' + line, line: line, name: dayLineName(b, row, line), ct: cellText(b, row, date) };
+      if (!(extras && line === 1) && agendaRowHidden(it.rk)) {
+        if (it.ct.text) hidden.push(it.name);
+        continue;
+      }
+      if (it.ct.text) {
+        var p = parseDayText(it.ct.text);
+        it.at = p.sh === '' ? -1 : p.sh * 60 + p.sm;
+        items.push(it);
+      } else {
+        free.push(it);
+        if (it.ct.changed && standardText(row, date)) emptied.push(it);
+      }
+    }
+    items.sort(function (x, y) { return x.at - y.at || x.line - y.line; });
+
+    var html = '<section class="card dayv-block ' + b.cls + '"><h2>' + esc(extras ? 'Casa / Padres' : b.name) + '</h2>';
+    events.forEach(function (e) {
+      html += ed && ed.type === 'event' && ed.id === e.id ? agendaEditorHtml() : dayEventHtml(e, !extras);
+    });
+    var editing = ed && ed.type === 'cell' && ed.date === date ? ed.row : null;
+    items.forEach(function (x) { html += x.rk === editing ? agendaEditorHtml() : dayCellHtml(x, date); });
+    if (!items.length && !events.length) html += '<p class="empty">Nada este día.</p>';
+    emptied.forEach(function (x) {
+      if (x.rk === editing) return;
+      html += '<div class="dayv-emptied"><span>' + esc(x.name) + ': eliminado este día</span>' +
+        '<button type="button" class="btn mini" data-action="day-cell-restore" data-row="' + esc(x.rk) + '" data-date="' + date + '">Recuperar</button></div>';
+    });
+    if (hidden.length) html += '<p class="muted">Con horario, pero en líneas ocultas de la vista semanal: ' + esc(hidden.join(', ')) + '</p>';
+
+    if (free.some(function (x) { return x.rk === editing; }) || (ed && ed.type === 'event' && !ed.id && ed.block === b.key)) {
+      html += agendaEditorHtml();
+    } else if (ed && ed.type === 'add' && ed.block === b.key) {
+      html += '<div class="dayv-add"><p>¿Qué quieres añadir?</p><div class="dayv-opts">' +
+        free.map(function (x) {
+          return '<button type="button" class="btn" data-action="agenda-cell" data-row="' + esc(x.rk) + '" data-date="' + date + '">' + esc(x.name) + '</button>';
+        }).join('') +
+        '<button type="button" class="btn" data-action="agenda-new-event" data-date="' + date + '" data-block="' + esc(b.key) + '" data-who="' + esc(extras ? 'Todos' : b.name) + '">Evento o cita</button>' +
+        '<button type="button" class="btn link" data-action="agenda-cancel">Cancelar</button></div></div>';
+    } else {
+      html += '<button type="button" class="btn dayv-plus" data-action="day-add" data-block="' + esc(b.key) + '">+ Añadir</button>';
+    }
+    return html + '</section>';
+  }
+
+  function dayGoogleHtml(date) {
+    if (!gcalConnected()) return '';
+    var ym = date.slice(0, 7);
+    if (S.gcalMonths[ym] === undefined) loadGcalMonth(ym);
+    var data = S.gcalMonths[ym];
+    var html = '<section class="card dayv-block"><h2>Google Calendar</h2>';
+    if (data === 'loading') return html + '<p class="muted">Cargando eventos de Google…</p></section>';
+    if (!Array.isArray(data)) return html + '<p>' + esc((data && data.error) || 'No se pudieron leer los eventos') + '</p></section>';
+    var list = data.filter(function (ev) { return eventDays(ev).indexOf(date) >= 0; });
+    return html + (list.length ? list.map(function (ev) { return gcalEventHtml(ev, date); }).join('')
+      : '<p class="empty">No hay eventos este día.</p>') + '</section>';
+  }
+
+  function renderDay() {
+    var date = agendaDate();
+    var html = agendaSwitchHtml();
+    if (S.agendaMissing) {
+      $('agenda-content').innerHTML = html + '<div class="card"><p>Para usar la agenda falta ejecutar en Supabase el archivo <b>supabase/22_fecha_pago_y_agenda_semanal.sql</b>.</p></div>';
+      return;
+    }
+    var today = date === todayIso();
+    html += '<div class="month-nav"><button type="button" class="btn" data-action="day-prev">‹ Anterior</button>' +
+      '<b class="dayv-date">' + (today ? 'Hoy, ' + DIAS[weekdayOf(date) - 1].toLowerCase() : DIAS[weekdayOf(date) - 1]) + '<span>' +
+      parseInt(date.slice(8, 10), 10) + ' de ' + MESES[+date.slice(5, 7) - 1] + '</span></b>' +
+      '<button type="button" class="btn" data-action="day-next">Siguiente ›</button></div>';
+    if (!today) html += '<div class="item-actions"><button type="button" class="btn" data-action="day-today">Ir a hoy</button></div>';
+    // Los eventos de un hijo van en su bloque; los de todos o de los padres, en Casa / Padres.
+    var names = S.children.map(function (c) { return c.name; });
+    var events = eventsOn(date);
+    html += '<div class="dayv">' + agendaBlocks().map(function (b) {
+      return dayBlockHtml(b, date, events.filter(function (e) {
+        return b.key === 'extras' ? names.indexOf(e.who) < 0 : e.who === b.name;
+      }));
+    }).join('') + dayGoogleHtml(date) + '</div>';
+    $('agenda-content').innerHTML = html;
+  }
+
   function afterAgendaSave(msg) {
     S.agendaEdit = null;
     if (msg) toast(msg);
-    return loadAll().then(function () { renderAll(); setTab('agenda'); });
+    // En Diaria se vuelve al mismo punto de la pantalla, no arriba del todo.
+    var y = agendaView() === 'dia' ? window.pageYOffset : 0;
+    return loadAll().then(function () { renderAll(); setTab('agenda'); if (y) window.scrollTo(0, y); });
   }
 
   // Devuelve la fila (la crea si aún no existe).
@@ -4540,22 +4693,27 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { toast('Fecha no válida', true); return; }
     if (end < start) { toast('La fecha final es anterior a la inicial', true); return; }
     setBusy(form, true);
-    sb.from('agenda_events').insert({
-      household_id: S.householdId,
+    var id = form.getAttribute('data-id');
+    var data = {
       kind: form.elements.ekind.value,
       who: storedName(form.elements.ewho.value),
       title: form.elements.etitle.value.trim(),
       start_date: start,
-      end_date: form.elements.ekind.value === 'cumple' ? start : end,
-      created_by: meId()
-    }).then(function (r) {
+      end_date: form.elements.ekind.value === 'cumple' ? start : end
+    };
+    if (!id) { data.household_id = S.householdId; data.created_by = meId(); }
+    (id ? sb.from('agenda_events').update(data).eq('id', id) : sb.from('agenda_events').insert(data)).then(function (r) {
       if (r.error) throw r.error;
       return afterAgendaSave('Guardado');
     }).catch(function (e) { failForm(form, e); });
   }
 
   function deleteAgendaEvent(id) {
-    if (!window.confirm('¿Borrar este evento?')) return;
+    var ev = agendaEventById(id);
+    var msg = '¿Borrar este evento?';
+    if (ev && ev.kind === 'cumple') msg = '¿Borrar este cumpleaños? Se quita de todos los años.';
+    else if (ev && ev.end_date !== ev.start_date) msg = '¿Borrar este evento? Va del ' + fmtDate(ev.start_date) + ' al ' + fmtDate(ev.end_date) + ' y se quita de todos esos días.';
+    if (!window.confirm(msg)) return;
     sb.from('agenda_events').delete().eq('id', id).then(function (r) {
       if (r.error) throw r.error;
       return afterAgendaSave('Borrado');
@@ -4564,6 +4722,7 @@
 
   function renderAgenda() {
     if (agendaView() === 'semana') renderWeek();
+    else if (agendaView() === 'dia') renderDay();
     else renderMonthAgenda();
   }
 
@@ -8017,7 +8176,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '185';
+  var APP_VERSION = '186';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8640,7 +8799,18 @@
       case 'undo-extra': undoExtra(id); break;
       case 'connect-calendar': connectCalendar(); break;
       case 'agenda-view':
-        S.agendaView = el.getAttribute('data-view');
+        var nextView = el.getAttribute('data-view');
+        if (nextView === 'dia') {
+          S.agendaDate = null; // "Diaria" abre siempre en hoy
+        } else if (agendaView() === 'dia' && S.agendaDate) {
+          // Al salir de un día, la semana o el mes se abren donde está ese día.
+          S.weekStart = mondayOf(S.agendaDate);
+          S.gcalMonth = S.agendaDate.slice(0, 7);
+          S.gcalDay = S.agendaDate;
+        }
+        S.agendaEdit = null;
+        S.gcalCopy = null;
+        S.agendaView = nextView;
         try { localStorage.setItem('gf_agenda_view', S.agendaView); } catch (e) { /* ignorar */ }
         renderAgenda();
         break;
@@ -8653,6 +8823,27 @@
       case 'week-prev': S.weekStart = addDays(weekStart(), -7); S.agendaEdit = null; renderAgenda(); break;
       case 'week-next': S.weekStart = addDays(weekStart(), 7); S.agendaEdit = null; renderAgenda(); break;
       case 'week-today': S.weekStart = null; S.agendaEdit = null; renderAgenda(); break;
+      case 'agenda-day':
+      case 'gcal-day':
+        S.agendaView = 'dia';
+        goToAgendaDay(el.getAttribute('data-date'));
+        window.scrollTo(0, 0);
+        break;
+      case 'day-prev': goToAgendaDay(addDays(agendaDate(), -1)); break;
+      case 'day-next': goToAgendaDay(addDays(agendaDate(), 1)); break;
+      case 'day-today': goToAgendaDay(todayIso()); break;
+      case 'day-add': S.agendaEdit = { type: 'add', block: el.getAttribute('data-block') }; renderAgenda(); break;
+      case 'day-cell-delete':
+        if (window.confirm('¿Eliminar este horario solo de este día? El habitual de las demás semanas no cambia.')) {
+          saveAgendaCell(el.getAttribute('data-row'), el.getAttribute('data-date'), '', null, 'Eliminado de este día');
+        }
+        break;
+      case 'day-cell-restore': resetAgendaCell(el.getAttribute('data-row'), el.getAttribute('data-date')); break;
+      case 'agenda-edit-event':
+        S.agendaEdit = { type: 'event', id: id };
+        renderAgenda();
+        scrollToForm('agenda-event-form');
+        break;
       case 'agenda-cell':
         S.agendaEdit = { type: 'cell', row: el.getAttribute('data-row'), date: el.getAttribute('data-date') };
         renderAgenda();
@@ -8665,7 +8856,7 @@
         scrollToForm('agenda-row-form');
         break;
       case 'agenda-new-event':
-        S.agendaEdit = { type: 'event', date: el.getAttribute('data-date') || '' };
+        S.agendaEdit = { type: 'event', date: el.getAttribute('data-date') || '', block: el.getAttribute('data-block'), who: el.getAttribute('data-who') };
         renderAgenda();
         scrollToForm('agenda-event-form');
         break;
@@ -8734,12 +8925,6 @@
       case 'gcal-month-prev': S.gcalMonth = shiftMonth(gcalMonth(), -1); S.gcalDay = null; renderAgenda(); break;
       case 'gcal-month-next': S.gcalMonth = shiftMonth(gcalMonth(), 1); S.gcalDay = null; renderAgenda(); break;
       case 'gcal-month-today': S.gcalMonth = null; S.gcalDay = null; renderAgenda(); break;
-      case 'gcal-day':
-        var gd = el.getAttribute('data-date');
-        if (gd.slice(0, 7) !== gcalMonth()) S.gcalMonth = gd.slice(0, 7);
-        S.gcalDay = gd;
-        renderAgenda();
-        break;
       case 'delete-debt-payment': deleteDebtPayment(id); break;
       case 'toggle-auth': setAuthMode(S.authMode === 'login' ? 'signup' : 'login'); break;
       case 'logout': logout(); break;

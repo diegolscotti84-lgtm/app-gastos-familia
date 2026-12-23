@@ -1415,3 +1415,25 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 /* Versión 184: papelera a la derecha de Copiar y Pegar en cada día del horario */
 .tp-head .icon-btn.tp-trash { width: 34px; height: 30px; border-radius: 999px; background: var(--soft); color: var(--ink); }
 .tp-head .icon-btn.tp-trash svg { width: 17px; height: 17px; }
+
+/* Versión 186: agenda diaria, un bloque por hijo y otro de Casa / Padres */
+.wk-day[data-action] { cursor: pointer; }
+.dayv-date { text-align: center; line-height: 1.2; }
+.dayv-date span { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+.dayv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
+@media (min-width: 760px) { .dayv { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dayv-block { margin: 0; padding: 10px 12px; border-left: 5px solid var(--row-color, var(--line)); }
+.dayv-block > h2 { margin: 0 0 4px; font-size: 17px; color: var(--row-color, var(--ink)); }
+.dayv-item { display: flex; align-items: center; gap: 4px; padding: 7px 0; border-top: 1px solid var(--line); }
+.dayv-item .icon-btn { width: 38px; height: 38px; }
+.dayv-item.pending { background: #fff3cd; margin: 0 -6px; padding: 7px 6px; border-radius: 6px; }
+[data-theme="dark"] .dayv-item.pending { background: #4a3b12; }
+.dayv-name { font-size: 13px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.dayv-text { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.dayv-emptied { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 13px; color: var(--muted); }
+.dayv-block .empty { margin: 4px 0 8px; padding: 0; text-align: left; }
+.dayv-plus { width: 100%; margin-top: 6px; min-height: 38px; font-size: 14px; }
+.dayv-add p { margin: 8px 0 6px; font-weight: 600; }
+.dayv-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.dayv-opts .btn { width: auto; min-height: 38px; padding: 6px 12px; font-size: 14px; }
+.dayv-block form.card { margin: 8px 0; }
