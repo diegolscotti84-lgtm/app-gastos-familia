@@ -7962,11 +7962,19 @@
     var upd = { done: !item.done, done_on: item.done ? null : todayIso() };
     // Al volver a la lista, la cantidad empieza otra vez en x1.
     if (item.done && item.qty != null && item.qty !== 1) upd.qty = 1;
+    // Cambio en pantalla al momento y solo se repinta la lista: así no se desplaza la página.
+    var before = { done: item.done, done_on: item.done_on, qty: item.qty };
+    item.done = upd.done; item.done_on = upd.done_on;
+    if (upd.qty != null) item.qty = upd.qty;
+    repaintShopList();
     sb.from('shopping_items').update(upd)
       .eq('id', id).then(function (r) {
         if (r.error) throw r.error;
-        return refreshListas();
-      }).catch(function (e) { toast(errMsg(e), true); });
+      }).catch(function (e) {
+        item.done = before.done; item.done_on = before.done_on; item.qty = before.qty;
+        repaintShopList();
+        toast(errMsg(e), true);
+      });
   }
 
   function deleteShop(id) {
@@ -8539,7 +8547,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '207';
+  var APP_VERSION = '208';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
