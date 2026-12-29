@@ -2783,6 +2783,39 @@
     return 'r' + Math.max(it.split_pct, 100 - it.split_pct);
   }
 
+  // Las 3 transferencias del mes (inicio, mitad, final). Suman siempre el total: lo que no tiene fecha va al
+  // inicio y, si un ajuste a favor deja un tramo en negativo, se descuenta del siguiente (versión 188).
+  function transferParts(byStage) {
+    var carry = byStage.sin;
+    return PAY_STAGES.map(function (st, i) {
+      var v = byStage[st.key] + carry;
+      carry = 0;
+      if (v < 0 && i < PAY_STAGES.length - 1) { carry = v; v = 0; }
+      return v;
+    });
+  }
+
+  // Tramo del mes en el que estamos: 0 a 2; -1 = el mes aún no ha empezado; 3 = ya terminó.
+  function transferStageNow(month) {
+    var cur = currentMonth();
+    if (month < cur) return 3;
+    if (month > cur) return -1;
+    var day = parseInt(todayIso().slice(8, 10), 10);
+    return day <= 10 ? 0 : day <= 20 ? 1 : 2;
+  }
+
+  function monthLastDay(month) {
+    return month + '-' + pad(new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate());
+  }
+
+  // Fechas que cubre la transferencia de un mes: desde hoy (día en que se saca el PDF) hasta fin de mes.
+  // Los gastos van por mes natural, no por el mes de nómina. Un mes ya pasado o lejano sale entero.
+  function transferPeriod(month) {
+    var today = todayIso(), end = monthLastDay(month);
+    var near = today.slice(0, 7) === month || today.slice(0, 7) === shiftMonth(month, -1);
+    return { from: near ? today : month + '-01', to: end };
+  }
+
   // Cuánto transfiero yo este mes desde mi cuenta personal a la común.
   function transferBlockHtml(month) {
     var entries = houseEntries(month).filter(function (en) { return !houseMonthOnCard(en.item.id, month); });
@@ -2854,33 +2887,26 @@
     });
 
     // Etapa del mes: qué tramo toca ahora en el mes que se mira.
-    var cur = currentMonth();
-    var stageNow = -1; // -1 = el mes aún no ha empezado; 3 = ya terminó
-    if (month < cur) stageNow = 3;
-    else if (month === cur) {
-      var day = parseInt(todayIso().slice(8, 10), 10);
-      stageNow = day <= 10 ? 0 : day <= 20 ? 1 : 2;
-    }
-    var stages = '<div class="xfer-stages">';
-    var acc = byStage.sin; // lo que no tiene fecha se cuenta al principio, por prudencia
+    var stageNow = transferStageNow(month);
+    var parts = transferParts(byStage);
+    var stages = '<div class="xfer-total"><span>Total a transferir</span><b>' + GF.formatCents(total) + '</b></div>' +
+      '<p class="xfer-split-h">O en 3 transferencias:</p><div class="xfer-stages">';
     PAY_STAGES.forEach(function (st, i) {
-      acc += byStage[st.key];
       stages += '<div class="xfer-stage' + (i === stageNow ? ' now' : '') + (i < stageNow ? ' done' : '') + '">' +
         '<div><b>' + st.label + '</b> <span class="muted">(' + st.range + ')</span></div>' +
-        '<div>' + GF.formatCents(byStage[st.key] + (i === 0 ? byStage.sin : 0)) + ' · acumulado <b>' + GF.formatCents(acc) + '</b></div></div>';
+        '<div><b>' + GF.formatCents(parts[i]) + '</b></div></div>';
     });
     stages += '</div>';
     var hint = '';
     if (stageNow === -1) {
-      hint = 'Antes del día 1 conviene tener transferido el tramo de inicio: <b>' +
-        GF.formatCents(byStage.inicio + byStage.sin) + '</b>.';
+      hint = 'Antes del día 1 conviene tener transferido el tramo de inicio: <b>' + GF.formatCents(parts[0]) + '</b>.';
     } else if (stageNow <= 2) {
-      var upTo = byStage.sin;
-      for (var k = 0; k <= stageNow; k++) upTo += byStage[PAY_STAGES[k].key];
+      var upTo = 0;
+      for (var k = 0; k <= stageNow; k++) upTo += parts[k];
       hint = 'Hoy estás en <b>' + PAY_STAGES[stageNow].label.toLowerCase() + '</b>: deberías llevar transferido <b>' +
         GF.formatCents(upTo) + '</b>' +
         (stageNow < 2 ? '. Siguiente tramo (desde el día ' + PAY_STAGES[stageNow + 1].from + '): ' +
-          GF.formatCents(byStage[PAY_STAGES[stageNow + 1].key]) : '') + '.';
+          GF.formatCents(parts[stageNow + 1]) : '') + '.';
     }
     if (byStage.sin) hint += ' <span class="muted">Los gastos sin fecha (' + GF.formatCents(byStage.sin) + ') se cuentan al inicio.</span>';
 
@@ -2888,9 +2914,9 @@
       (S.transferOpen ? '▾ ' : '▸ ') + 'Lo que transfiero este mes · ' + esc(monthLabel(month)) + '</button>';
     if (!S.transferOpen) return '<div class="card">' + head + '</div>';
     return '<div class="card">' + head +
-      '<p class="muted">Elige qué parte de cada gasto te toca y cuándo se suele pagar. La suma es lo que transfieres a la cuenta común.</p>' +
-      (rows ? stages + '<p>' + hint + '</p>' + rows : '<p class="empty">Este mes no hay gastos de casa.</p>') +
-      '<p>Total a transferir: <b>' + GF.formatCents(total) + '</b></p>' +
+      (rows ? stages + '<p>' + hint + '</p>' +
+        '<p class="muted">Elige qué parte de cada gasto te toca y cuándo se suele pagar. La suma es lo que transfieres a la cuenta común.</p>' + rows
+        : '<p class="empty">Este mes no hay gastos de casa.</p>') +
       '<div class="xfer-pdf"><span class="muted">PDF con el detalle de ' + esc(monthLabel(month)) + ':</span>' +
       S.members.map(function (m) {
         return '<button type="button" class="btn mini" data-action="xfer-pdf" data-id="' + esc(m.user_id) + '" data-month="' + esc(month) + '">📄 ' + esc(m.display_name) + '</button>';
@@ -2924,10 +2950,21 @@
     var adj = closingAdjustFor(uid, month);
     var c = closingOf(prev);
     var cr = c && c.detail && c.detail.result;
+    var period = transferPeriod(month);
+    stage.inicio += adj;
+    var parts = transferParts(stage);
+    var stageNow = transferStageNow(month);
+    var left = parts.slice(Math.max(0, stageNow)).reduce(function (t, v) { return t + v; }, 0);
     var h = '<div class="pdf-doc">' +
       '<h1>Transferencia a la cuenta común</h1>' +
-      '<p class="pdf-sub"><b>' + esc(name) + '</b> · ' + esc(monthLabel(month)) + ' · periodo del ' + fmtDate(cycleStart(month)) + ' al ' + fmtDate(cycleEnd(month)) + '</p>' +
+      '<p class="pdf-sub"><b>' + esc(name) + '</b> · ' + esc(monthLabel(month)) + ' · del ' + fmtDate(period.from) + ' al ' + fmtDate(period.to) + '</p>' +
       '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj) + '</b></div>' +
+      '<h2>O en 3 transferencias</h2><table class="pdf-t pdf-parts"><tbody>' +
+      PAY_STAGES.map(function (st, i) {
+        return '<tr><td><b>' + st.label + '</b>' + (i === 0 && adj ? ' (con el ajuste de ' + esc(monthLabel(prev)) + ')' : '') + '</td><td>' + (i < stageNow ? 'ya tocaba, desde el ' : i === stageNow ? 'toca ahora, desde el ' : 'antes del ') +
+          fmtDate(month + '-' + pad(st.from)) + '</td><td class="num"><b>' + GF.formatCents(parts[i]) + '</b></td></tr>';
+      }).join('') + (stageNow > 0 && stageNow < 3 ? '<tr class="pdf-sum"><td colspan="2">Queda desde hoy, ' + fmtDate(period.from) +
+        ' (si ya hiciste lo anterior)</td><td class="num">' + GF.formatCents(left) + '</td></tr>' : '') + '</tbody></table>' +
       '<h2>Cómo se calcula</h2>' +
       '<p>Cada gasto fijo del mes se reparte según lo acordado (50 / 50 la casa, 70 / 30 los niños, 100 % los gastos personales). ' +
       'La parte de ' + esc(name) + ' es el importe del gasto por su porcentaje. La suma de todas sus partes' + (adj ? ', más el ajuste del cierre de ' + esc(monthLabel(prev)) + ',' : '') +
@@ -2957,13 +2994,6 @@
             return '<tr><td>' + esc(fmtDate(String(l.date || ''))) + '</td><td>' + esc(txt) + '</td><td class="num">' + GF.formatCents(l.total) + '</td><td>' + esc(how) + '</td><td class="num">' + GF.formatCents(l.amount) + '</td></tr>';
           }).join('') + '</tbody></table>';
       }
-    }
-    var hasStage = stage.mitad || stage.final;
-    if (hasStage) {
-      h += '<h2>Cuándo conviene transferir</h2><table class="pdf-t"><tbody>' +
-        '<tr><td>Antes del día 1 (inicio de mes' + (adj ? ' y ajuste' : '') + ')</td><td class="num">' + GF.formatCents(stage.inicio + stage.sin + adj) + '</td></tr>' +
-        '<tr><td>Antes del día 11 (mitad de mes)</td><td class="num">' + GF.formatCents(stage.mitad) + '</td></tr>' +
-        '<tr><td>Antes del día 21 (final de mes)</td><td class="num">' + GF.formatCents(stage.final) + '</td></tr></tbody></table>';
     }
     h += '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj) + '</b></div>' +
       '<p class="pdf-foot">Generado con la app el ' + fmtDate(todayIso()) + '. Importes en euros.</p></div>';
@@ -8224,7 +8254,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '187';
+  var APP_VERSION = '188';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

@@ -1437,3 +1437,9 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .dayv-opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .dayv-opts .btn { width: auto; min-height: 38px; padding: 6px 12px; font-size: 14px; }
 .dayv-block form.card { margin: 8px 0; }
+
+/* Versión 188: Lo que transfiero, primero el total y debajo las 3 transferencias */
+.xfer-total { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; padding: 10px 12px; border: 2px solid var(--accent); border-radius: 12px; }
+.xfer-total b { font-size: 1.5rem; }
+.xfer-split-h { margin: 10px 0 0; font-weight: 600; }
+.pdf-parts td { padding: 6px 4px; }
