@@ -1523,7 +1523,7 @@
       '<div class="bal-row3">' +
       '<button type="button" class="bal-tile bal-tap" data-action="focus-opening"><span class="bal-l">Saldo inicial</span><span class="bal-v">' + (opening ? GF.formatCents(opening) : 'Pulsa aquí') + '</span></button>' +
       balTileHtml('in', 'in', 'Entradas', GF.formatCents(tin)) +
-      (tret ? balTileHtml('retirada', 'out', 'Salidas', '−' + GF.formatCents(tret)) : '') +
+      balTileHtml('retirada', 'out', 'Salidas', (tret ? '−' : '') + GF.formatCents(tret)) +
       '</div>' +
       '<div class="bal-row2">' +
       balTileHtml('fijo', 'out', 'Gastos fijos', '−' + GF.formatCents(tfijo)) +
@@ -8520,7 +8520,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '203';
+  var APP_VERSION = '204';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
