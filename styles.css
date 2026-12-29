@@ -1450,3 +1450,6 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .bal-tap .bal-l, .bal-tap .bal-v { display: block; }
 .bal-tap .bal-arrow { display: inline; color: var(--accent); }
 .bal-list { grid-column: 1 / -1; }
+
+/* Versión 190: Balance, botones de ingreso y salida */
+.inout-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }

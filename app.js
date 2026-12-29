@@ -307,7 +307,7 @@
         S.debts = res[4].data || [];
         S.debtPayments = res[5].data || [];
         S.installments = res[6].data || [];
-        S.movements = res[7].data || [];
+        S.movements = (res[7].data || []).map(readMovement);
         S.houseItems = res[8].data || [];
         S.housePayments = res[9].data || [];
         S.shoppingItems = res[10].data || [];
@@ -1399,6 +1399,10 @@
         });
         return;
       }
+      if (x.kind === 'retirada') {
+        rows.push({ id: x.id, date: x.movement_date, text: x.description || 'Salida', sub: 'Salida · a ' + memberName(x.member_id), type: 'retirada', cents: -x.amount_cents });
+        return;
+      }
       rows.push({
         id: x.id,
         date: x.movement_date,
@@ -1421,13 +1425,13 @@
     rows.forEach(function (r) { if (r.warn) warnBy[r.warn] = (warnBy[r.warn] || 0) - r.cents; });
     rows.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (b.cents - a.cents); });
     S.balanceShown = { month: month, rows: rows };
-    var tin = 0, tfijo = 0, textra = 0, tpers = 0;
+    var tin = 0, tfijo = 0, textra = 0, tpers = 0, tret = 0;
     rows.forEach(function (r) {
       if (r.type === 'in') tin += r.cents; else if (r.type === 'fijo') tfijo -= r.cents;
-      else if (r.type === 'personal') tpers -= r.cents; else textra -= r.cents;
+      else if (r.type === 'personal') tpers -= r.cents; else if (r.type === 'retirada') tret -= r.cents; else textra -= r.cents;
     });
     var opening = openingBalance(month);
-    var saldoComun = opening + tin - tfijo - textra;
+    var saldoComun = opening + tin - tret - tfijo - textra;
     var saldo = saldoComun - tpers;
     // Gastos fijos del mes que aún no están pagados: lo que falta por salir.
     var pend = 0;
@@ -1438,7 +1442,7 @@
       '<button type="button" class="info-btn bal-info-btn' + (S.balInfo.top ? ' on' : '') + '" data-action="toggle-bal-info" data-key="top" aria-label="Qué significa" title="Qué significa">i</button></div>' +
       (S.balInfo.top ? '<div class="bal-info">' +
         '<p>Es el dinero de la <b>cuenta común (Santander)</b> en este mes.</p>' +
-        '<p><b>Saldo inicial</b> (si lo pones abajo) + <b>Entradas</b> (lo que ingresáis) − <b>Gastos fijos</b> y <b>Gastos extra</b> pagados desde la cuenta = <b>Saldo actual</b>.</p>' +
+        '<p><b>Saldo inicial</b> (si lo pones abajo) + <b>Entradas</b> (lo que ingresáis) − <b>Gastos fijos</b> y <b>Gastos extra</b> pagados desde la cuenta − <b>Salidas</b> (dinero que pasáis a vuestra cuenta) = <b>Saldo actual</b>.</p>' +
         '<p><b>Gastos fijos pendientes</b>: lo que aún falta por salir este mes. El <b>saldo previsto</b> es cómo quedará la cuenta cuando salgan.</p>' +
         '<p>Los avisos naranjas son gastos personales (de una sola persona) que salieron del Santander. Los de gastos fijos (seguros…) ya van dentro de lo que transfiere su dueño, así que no hay que devolverlos otra vez. Pulsa el aviso para verlos.</p>' +
         '<p><b>Detalle</b> muestra cada movimiento y cómo va cambiando el saldo.</p></div>' : '') +
@@ -1450,6 +1454,7 @@
       balTileHtml('in', 'in', 'Entradas', GF.formatCents(tin)) +
       balTileHtml('fijo', 'out', 'Gastos fijos', '−' + GF.formatCents(tfijo)) +
       balTileHtml('extra', 'out', 'Gastos extra' + (incl ? ' (cuenta común)' : ''), '−' + GF.formatCents(textra)) +
+      (tret ? balTileHtml('retirada', 'out', 'Salidas', '−' + GF.formatCents(tret)) : '') +
       balTileListHtml(rows) +
       (incl ? '<div class="bal-tile pers"><div class="bal-l">Tarjetas personales</div><div class="bal-v">−' + GF.formatCents(tpers) + '</div></div>' +
         '<div class="bal-tile"><div class="bal-l">Saldo Santander</div><div class="bal-v">' + GF.formatCents(saldoComun) + '</div></div>' : '') +
@@ -1509,9 +1514,10 @@
       '<span class="bal-v">' + value + '</span></button>';
   }
   function balTileListHtml(rows) {
-    var names = { 'in': 'Entradas', fijo: 'Gastos fijos', extra: 'Gastos extra' };
+    var names = { 'in': 'Entradas', fijo: 'Gastos fijos', extra: 'Gastos extra', retirada: 'Salidas' };
     if (!names[S.balTile]) return '';
     var list = rows.filter(function (r) { return r.type === S.balTile; });
+    if (S.balTile === 'retirada' && !list.length) return ''; // sin salidas no se muestra su recuadro
     var sum = list.reduce(function (t, r) { return t + Math.abs(r.cents); }, 0);
     return '<div class="bal-list">' + (list.length
       ? '<table class="table bal-table"><tbody>' + list.map(function (r) {
@@ -2014,7 +2020,7 @@
 
   // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
   function movementRowHtml(x) {
-    var out = x.kind === 'salida';
+    var out = x.kind === 'salida', ret = x.kind === 'retirada';
     var open = !!S.movOpen[x.id];
     var det = '';
     if (open) {
@@ -2022,7 +2028,7 @@
         ? '<div class="gx-line">' + (forWhoText(x) ? 'Para <b>' + esc(forWhoText(x)) + '</b> · ' : '') +
             (movOnCard(x) ? cardTagHtml(x.payment_method, x.movement_date) : accountTagHtml(x.member_id)) +
             (isPrivateMovement(x) ? ' ' + PERSONAL_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
-        : '<div class="gx-line">Ingreso de <b>' + esc(memberName(x.member_id)) + '</b>' +
+        : '<div class="gx-line">' + (ret ? 'De la cuenta común a <b>' : 'Ingreso de <b>') + esc(memberName(x.member_id)) + '</b>' +
           (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>';
       det += '<div class="gx-acts">' +
         (x.receipt_path
@@ -2035,10 +2041,10 @@
       cls: out ? (x.validated ? 'validated' : '') : 'income',
       check: out ? validatedBoxHtml(x) : '',
       toggle: 'toggle-mov-open', id: x.id, open: open,
-      title: esc(x.description || (out ? 'Gasto' : 'Ingreso')),
-      tag: out ? shortSplit(x) : '',
+      title: esc(x.description || (out ? 'Gasto' : ret ? 'Salida' : 'Ingreso')),
+      tag: out ? shortSplit(x) : ret ? 'a ' + memberName(x.member_id) : '',
       date: fmtDate(x.movement_date),
-      amount: (out ? '−' : '+') + GF.formatCents(x.amount_cents),
+      amount: (out || ret ? '−' : '+') + GF.formatCents(x.amount_cents),
       edit: '<button type="button" class="gx-pen' + (S.movementEditId === x.id ? ' on' : '') + '" data-action="edit-movement" data-id="' + esc(x.id) +
         '" aria-label="Editar" title="Editar">' + (S.movementEditId === x.id ? ICON_CLOSE : ICON_PENCIL) + '</button>',
       detail: det
@@ -2095,7 +2101,8 @@
       rows.push('<tr><td>Ajuste del cierre de ' + esc(monthLabel(shiftMonth(month, -1))) + '</td><td></td><td class="num">' + GF.formatCents(adj) + '</td></tr>');
     }
     var ins = S.movements.filter(function (x) { return x.kind === 'ingreso' && x.member_id === uid && movementMonth(x) === month; });
-    var have = ins.reduce(function (t, x) { return t + x.amount_cents; }, 0);
+    var outs = S.movements.filter(function (x) { return x.kind === 'retirada' && x.member_id === uid && movementMonth(x) === month; });
+    var have = ins.reduce(function (t, x) { return t + x.amount_cents; }, 0) - outs.reduce(function (t, x) { return t + x.amount_cents; }, 0);
     return '<div class="xw-box"><p class="muted">Lo que le toca poner a ' + esc(memberName(uid)) + ' (su parte de cada gasto fijo):</p>' +
       '<table class="table acc-table"><tbody>' + rows.join('') +
       '<tr class="share-tot"><td>Le toca poner</td><td></td><td class="num">' + GF.formatCents(need) + '</td></tr></tbody></table>' +
@@ -2103,12 +2110,15 @@
       (ins.length ? ins.map(function (x) {
         return '<tr><td>' + esc(fmtDate(x.movement_date)) + ' · ' + esc(x.description || 'Ingreso') + '</td><td class="num">' + GF.formatCents(x.amount_cents) + '</td></tr>';
       }).join('') : '<tr><td>No hay ingresos apuntados a su nombre este mes.</td><td></td></tr>') +
-      '<tr class="share-tot"><td>Ha ingresado</td><td class="num">' + GF.formatCents(have) + '</td></tr></tbody></table></div>';
+      outs.map(function (x) {
+        return '<tr><td>' + esc(fmtDate(x.movement_date)) + ' · ' + esc(x.description || 'Salida') + ' <span class="bal-s">salida</span></td><td class="num">−' + GF.formatCents(x.amount_cents) + '</td></tr>';
+      }).join('') +
+      '<tr class="share-tot"><td>' + (outs.length ? 'Ha ingresado, menos sus salidas' : 'Ha ingresado') + '</td><td class="num">' + GF.formatCents(have) + '</td></tr></tbody></table></div>';
   }
 
   // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
   function cuentaCardHtml(month) {
-    var ingresos = {}, total = { ingreso: 0, salida: 0 };
+    var ingresos = {}, total = { ingreso: 0, salida: 0, retirada: 0 };
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
     var houseCommon = 0;
     S.housePayments.forEach(function (hp) {
@@ -2120,14 +2130,17 @@
       if (x.kind === 'salida' && (paidByPerson(x) || movOnCard(x))) return; // tarjeta personal o de crédito: no sale de la cuenta común
       total[x.kind] += x.amount_cents;
       if (x.kind === 'ingreso' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] += x.amount_cents;
+      // Lo que alguien saca a su cuenta deja de contar como puesto por esa persona.
+      if (x.kind === 'retirada' && ingresos[x.member_id] !== undefined) ingresos[x.member_id] -= x.amount_cents;
     });
     var html = '<div class="card bal-card">' + balCardHead('Cuenta común', month, 'common') +
       (S.balInfo.common ? '<div class="bal-info">' +
         '<p><b>Periodo</b>: los días cuyos movimientos cuentan para este mes (de nómina a nómina). Con "Cambiar" lo ajustas.</p>' +
         '<p><b>Barra de cada uno</b>: "2.611,99 € de 2.055,24 €" quiere decir que esa persona ha ingresado 2.611,99 € en la cuenta común y le tocaba poner 2.055,24 €. ' +
         'Lo que le toca sale de <b>Lo que transfiero este mes</b>: está en la pestaña <b>Gastos Fijos</b>, al final (botón plegado). Es la suma de su parte de cada gasto fijo, más el ajuste del cierre del mes anterior si lo hay.</p>' +
-        '<p><b>Saldo del mes</b>: ingresos menos salidas (gastos fijos y extra pagados desde la cuenta común). Si es positivo, sobra dinero en la cuenta; si es negativo, falta.</p>' +
-        '<p><b>Ingresos</b>: cada transferencia o nómina que entra en la cuenta común. Apúntalas con "+ Ingreso" para que cuenten en la barra.</p></div>' : '');
+        '<p><b>Saldo del mes</b>: ingresos menos salidas (gastos fijos y extra pagados desde la cuenta común, y el dinero que pasáis a vuestra cuenta). Si es positivo, sobra dinero en la cuenta; si es negativo, falta.</p>' +
+        '<p><b>Ingresos</b>: cada transferencia o nómina que entra en la cuenta común. Apúntalas con "+ Ingreso" para que cuenten en la barra.</p>' +
+        '<p><b>Salidas</b>: dinero que pasa de la cuenta común a la cuenta de uno de los dos, por ejemplo si entró de más. Apúntalas con "− Salida". No son un gasto: bajan el saldo y se restan de lo que ha puesto esa persona.</p></div>' : '');
     if (S.balOpen.common) html += '<div class="bal-period"><span class="bal-period-l">Periodo</span><span class="bal-period-v">' + fmtDate(cycleStart(month)) + ' – ' + fmtDate(cycleEnd(month)) + '</span>' +
       '<button type="button" class="btn mini" data-action="cycle-edit">Cambiar</button></div>' +
       (S.cycleEdit ? cycleFormHtml(month) : '');
@@ -2136,7 +2149,7 @@
       var need = transferTotalFor(m.user_id, month);
       var have = ingresos[m.user_id] || 0;
       var miss = Math.max(0, need - have);
-      var pct = need ? Math.min(100, Math.round(have * 100 / need)) : (have ? 100 : 0);
+      var pct = need ? Math.max(0, Math.min(100, Math.round(have * 100 / need))) : (have > 0 ? 100 : 0);
       html += '<div class="bal-who"><div class="bal-who-row"><span class="bal-who-n">' + esc(m.display_name) + '</span>' +
         '<span class="bal-who-v"><b>' + GF.formatCents(have) + '</b> <span class="muted">de ' + GF.formatCents(need) + '</span></span>' +
         (miss > 0 ? '<span class="bal-chip warn">faltan ' + GF.formatCents(miss) + '</span>' : '<span class="bal-chip ok">✓ completo</span>') +
@@ -2145,19 +2158,22 @@
         (S.xferWho === m.user_id ? '▾ Ocultar de dónde sale' : '▸ De dónde sale') + '</button>' +
         (S.xferWho === m.user_id ? xferWhoHtml(m.user_id, month) : '') + '</div>';
     });
-    var saldo = total.ingreso - total.salida;
+    var saldo = total.ingreso - total.salida - total.retirada;
     if (!S.balOpen.common) html += '</div>';
     else html += '<div class="bal-saldo' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-saldo-row"><span>Saldo del mes</span><b>' + GF.formatCents(saldo) + '</b></div>' +
-      '<div class="bal-saldo-s">Ingresos ' + GF.formatCents(total.ingreso) + ' − salidas ' + GF.formatCents(total.salida) + '</div>' +
+      '<div class="bal-saldo-s">Ingresos ' + GF.formatCents(total.ingreso) + ' − gastos ' + GF.formatCents(total.salida) + (total.retirada ? ' − salidas ' + GF.formatCents(total.retirada) : '') + '</div>' +
       (houseCommon ? '<div class="bal-saldo-s">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa</div>' : '') + '</div></div>';
-    // Recuadro aparte para la gestión de ingresos, para que no se mezcle con lo de arriba.
-    var ins = S.movements.filter(function (x) { return x.kind === 'ingreso' && movementMonth(x) === month; });
-    html += '<section class="card income-box"><h2>Ingresos · ' + esc(monthLabel(month)) + '</h2>' +
-      '<p>Total ingresado: <b>' + GF.formatCents(total.ingreso) + '</b>' + (ins.length ? ' (' + ins.length + (ins.length === 1 ? ' ingreso' : ' ingresos') + ')' : '') + '</p>' +
-      '<button type="button" class="btn primary block" data-action="new-movement" data-kind="ingreso">+ Ingreso</button>';
-    if (S.movementKind === 'ingreso') html += movementFormHtml('ingreso');
-    if (!ins.length) html += '<p class="empty">No hay ingresos este mes.</p>';
-    ins.forEach(function (x) { html += movementRowHtml(x); });
+    // Recuadro aparte para la gestión de ingresos y salidas, para que no se mezcle con lo de arriba.
+    var mine = S.movements.filter(function (x) { return (x.kind === 'ingreso' || x.kind === 'retirada') && movementMonth(x) === month; });
+    var nIn = mine.filter(function (x) { return x.kind === 'ingreso'; }).length, nOut = mine.length - nIn;
+    html += '<section class="card income-box"><h2>Ingresos y salidas · ' + esc(monthLabel(month)) + '</h2>' +
+      '<p>Total ingresado: <b>' + GF.formatCents(total.ingreso) + '</b>' + (nIn ? ' (' + nIn + (nIn === 1 ? ' ingreso' : ' ingresos') + ')' : '') +
+      (nOut ? '<br>Total de salidas: <b>−' + GF.formatCents(total.retirada) + '</b> (' + nOut + (nOut === 1 ? ' salida' : ' salidas') + ')' : '') + '</p>' +
+      '<div class="inout-btns"><button type="button" class="btn primary" data-action="new-movement" data-kind="ingreso">+ Ingreso</button>' +
+      '<button type="button" class="btn" data-action="new-movement" data-kind="retirada">− Salida</button></div>';
+    if (S.movementKind === 'ingreso' || S.movementKind === 'retirada') html += movementFormHtml(S.movementKind);
+    if (!mine.length) html += '<p class="empty">No hay ingresos ni salidas este mes.</p>';
+    mine.forEach(function (x) { html += movementRowHtml(x); });
     return html + '</section>';
   }
 
@@ -3090,26 +3106,27 @@
 
   // Formulario de ingreso o salida de la cuenta común; con x, edita ese movimiento.
   function movementFormHtml(kind, x) {
-    var isSalida = kind === 'salida';
+    var isSalida = kind === 'salida', isRet = kind === 'retirada';
     var me = meId();
     var splitOpts = splitOptionsHtml(true, x && isSalida ? splitSelOf(x) : '50|');
     var curBudget = x ? movementMonth(x) : budgetMonth();
     var cats = GF.CATEGORIES.slice();
     if (x && x.category && cats.indexOf(x.category) < 0) cats.push(x.category);
     return '<form id="movement-form" class="card form"' + (x ? ' data-id="' + esc(x.id) + '"' : '') + '>' +
-      '<h2>' + (x ? (isSalida ? 'Editar gasto extra' : 'Editar ingreso') : (isSalida ? 'Nuevo gasto extra' : 'Nuevo ingreso')) + '</h2>' +
+      '<h2>' + (x ? (isSalida ? 'Editar gasto extra' : isRet ? 'Editar salida' : 'Editar ingreso') : (isSalida ? 'Nuevo gasto extra' : isRet ? 'Nueva salida' : 'Nuevo ingreso')) + '</h2>' +
       '<input type="hidden" name="kind" value="' + kind + '">' +
-      '<label>Descripción<input name="mdesc" maxlength="120" required value="' + (x ? esc(x.description) : '') + '" placeholder="' +
-      (isSalida ? 'Ej: Supermercado' : 'Ej: Ingreso mensual') + '"></label>' +
+      '<label>Descripción<input name="mdesc" maxlength="120" required value="' + (x ? esc(x.description) : isRet ? 'Transferencia a mi cuenta' : '') + '" placeholder="' +
+      (isSalida ? 'Ej: Supermercado' : isRet ? 'Ej: Devolución de lo que entró de más' : 'Ej: Ingreso mensual') + '"></label>' +
       '<label>Importe (€)<input name="mamount" inputmode="decimal" placeholder="0,00" required value="' + (x ? GF.centsToInput(x.amount_cents) : '') + '"></label>' +
       '<label>Fecha<input name="mdate" type="date" value="' + (x ? esc(x.movement_date) : todayIso()) + '" required></label>' +
       (isSalida ? '' : '<label>Cuenta para el mes de<select name="mbudget">' + [-1, 0, 1].map(function (k) {
         var mm = shiftMonth(curBudget, k);
         return '<option value="' + mm + '"' + (k === 0 ? ' selected' : '') + '>' + esc(monthLabel(mm)) + '</option>';
       }).join('') + '</select></label>' +
-      '<p class="muted">La nómina que entra a final de mes cuenta para el mes siguiente.</p>') +
+      (isRet ? '<p class="muted">Elige el mismo mes en el que cuenta el ingreso que entró de más.</p>' : '<p class="muted">La nómina que entra a final de mes cuenta para el mes siguiente.</p>')) +
       (isSalida ? '<label>Cuenta con la que se pagó<select name="mmember">' + accountOptions(x ? x.member_id : null) + '</select></label>'
-        : '<label>Quién ingresa<select name="mmember">' + memberOptions(x ? x.member_id : me, null) + '</select></label>') +
+        : '<label>' + (isRet ? 'A la cuenta de' : 'Quién ingresa') + '<select name="mmember">' + memberOptions(x ? x.member_id : me, null) + '</select></label>' +
+          (isRet ? '<p class="muted">Sale de la cuenta común (Santander). No cuenta como gasto: baja el saldo y se resta de lo que ha puesto esa persona.</p>' : '')) +
       (isSalida ? '<label>Categoría<select name="mcategory">' + cats.map(function (c) {
         return '<option value="' + esc(c) + '"' + (x && x.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
       }).join('') + '</select></label>' +
@@ -3229,11 +3246,19 @@
     var editId = form.getAttribute('data-id');
     if (!editId) payload.created_by = meId();
     // budget_month existe tras el SQL 22: solo se guarda si no coincide con el mes calculado.
-    if (kind === 'ingreso' && form.elements.mbudget && form.elements.mbudget.value !== cycleMonthOf(date)) {
+    if (kind !== 'salida' && form.elements.mbudget && form.elements.mbudget.value !== cycleMonthOf(date)) {
       payload.budget_month = form.elements.mbudget.value;
-    } else if (editId && kind === 'ingreso') {
+    } else if (editId && kind !== 'salida') {
       var old = S.movements.filter(function (m) { return m.id === editId; })[0];
       if (old && old.budget_month) payload.budget_month = null;
+    }
+    if (kind === 'retirada') {
+      // Se guarda como salida de la cuenta común con su categoría (ver readMovement).
+      payload.kind = 'salida';
+      payload.category = RETIRADA_CAT;
+      payload.split_member = payload.member_id;
+      payload.split_pct = 100;
+      payload.member_id = null;
     }
     if (kind === 'salida') {
       payload.category = form.elements.mcategory.value;
@@ -3271,7 +3296,7 @@
       if (r && r.error) throw r.error;
       S.movementKind = null;
       S.movementEditId = null;
-      toast(editId ? 'Cambios guardados' : (kind === 'salida' ? 'Gasto extra registrado' : 'Ingreso registrado'));
+      toast(editId ? 'Cambios guardados' : (kind === 'salida' ? 'Gasto extra registrado' : kind === 'retirada' ? 'Salida registrada' : 'Ingreso registrado'));
       return loadAll();
     }).then(function () {
       renderAll();
@@ -3281,7 +3306,7 @@
         openSheet(true);
         return;
       }
-      setTab(kind === 'ingreso' ? 'balance' : 'gastos');
+      setTab(kind === 'salida' ? 'gastos' : 'balance');
     }).catch(function (e) { failForm(form, e); });
   }
 
@@ -5069,6 +5094,15 @@
 
   // Mes de presupuesto de hoy.
   function budgetMonth() { return cycleMonthOf(todayIso()); }
+
+  // Salida (versión 190): dinero que pasa de la cuenta común a la cuenta de una persona. No es un gasto.
+  // En la base de datos se guarda como 'salida' con esta categoría y sin cuenta (sale del Santander);
+  // la persona que lo recibe va en split_member. Aquí se lee como kind 'retirada' para que ningún cálculo la tome por gasto.
+  var RETIRADA_CAT = 'Salida a cuenta personal';
+  function readMovement(x) {
+    if (x.kind !== 'salida' || x.category !== RETIRADA_CAT || x.member_id || x.house_item_id || !x.split_member) return x;
+    return Object.assign({}, x, { kind: 'retirada', member_id: x.split_member });
+  }
 
   // Mes en el que cuenta un movimiento de la cuenta común: el elegido a mano, o
   // para los ingresos (nóminas) el mes de nómina, y para las salidas el mes natural.
@@ -6945,7 +6979,7 @@
       bs.rows.forEach(function (r) {
         run += r.cents;
         var cells = sheetCell(fmtDate(r.date)) + sheetCell(r.text) +
-          sheetCell(r.type === 'in' ? 'Entrada' : r.type === 'fijo' ? 'Gasto fijo' : r.type === 'personal' ? 'Tarjeta personal' : 'Gasto extra') + sheetCell(r.sub) +
+          sheetCell(r.type === 'in' ? 'Entrada' : r.type === 'fijo' ? 'Gasto fijo' : r.type === 'personal' ? 'Tarjeta personal' : r.type === 'retirada' ? 'Salida' : 'Gasto extra') + sheetCell(r.sub) +
           sheetCell(GF.formatCents(r.cents), 'num') + sheetCell(GF.formatCents(run), 'num');
         br.push(r.id ? { id: r.id, kind: 'mov', cells: cells } : r.itemId ? { id: r.itemId, kind: 'house', cells: cells } : cells);
       });
@@ -7115,7 +7149,7 @@
           if (dim === 'entradas') plain(mv && mv.member_id ? memberName(mv.member_id) : 'Otros ingresos', r.cents);
           return;
         }
-        if (dim === 'entradas') return;
+        if (dim === 'entradas' || r.type === 'retirada') return; // una salida a una cuenta personal no es un gasto
         var c = -r.cents;
         var cat = r.type === 'fijo' ? 'Fijos · ' + (it ? houseGroupLabel(it) : 'otros') : (mv && mv.category) || 'Sin categoría';
         var pctA = mv ? movPctA(mv) : it ? housePctA(it, bs.month) : null;
@@ -8277,7 +8311,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '189';
+  var APP_VERSION = '190';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
