@@ -61,6 +61,7 @@
     houseOpen: {},
     movOpen: {},
     balInfo: {},
+    balTile: null,
     balOpen: {},
     debtForgiveness: [],
     transferPicks: [],
@@ -1446,9 +1447,10 @@
       '<p class="muted bal-mode">' + (incl ? 'Cuenta común más los gastos extra pagados con las tarjetas ING de cada uno.' : 'Solo la cuenta común (Santander).') + '</p>' : '') +
       '<div class="bal-grid">' +
       (opening ? '<div class="bal-tile"><div class="bal-l">Saldo inicial</div><div class="bal-v">' + GF.formatCents(opening) + '</div></div>' : '') +
-      '<div class="bal-tile in"><div class="bal-l">Entradas</div><div class="bal-v">' + GF.formatCents(tin) + '</div></div>' +
-      '<div class="bal-tile out"><div class="bal-l">Gastos fijos</div><div class="bal-v">−' + GF.formatCents(tfijo) + '</div></div>' +
-      '<div class="bal-tile out"><div class="bal-l">Gastos extra' + (incl ? ' (cuenta común)' : '') + '</div><div class="bal-v">−' + GF.formatCents(textra) + '</div></div>' +
+      balTileHtml('in', 'in', 'Entradas', GF.formatCents(tin)) +
+      balTileHtml('fijo', 'out', 'Gastos fijos', '−' + GF.formatCents(tfijo)) +
+      balTileHtml('extra', 'out', 'Gastos extra' + (incl ? ' (cuenta común)' : ''), '−' + GF.formatCents(textra)) +
+      balTileListHtml(rows) +
       (incl ? '<div class="bal-tile pers"><div class="bal-l">Tarjetas personales</div><div class="bal-v">−' + GF.formatCents(tpers) + '</div></div>' +
         '<div class="bal-tile"><div class="bal-l">Saldo Santander</div><div class="bal-v">' + GF.formatCents(saldoComun) + '</div></div>' : '') +
       '<div class="bal-tile total wide' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">' + (incl ? 'Saldo con tarjetas' : 'Saldo actual cuenta común') + '</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
@@ -1497,6 +1499,27 @@
       '<label class="bal-neg"><input name="oneg" type="checkbox"' + (opening < 0 ? ' checked' : '') + '>Negativo</label>' +
       '<button type="submit" class="btn primary">Guardar</button></div></form>';
     el.innerHTML = html;
+  }
+
+  // Recuadros de Balance que se pulsan para ver de qué movimientos sale su importe (S.balTile = el abierto).
+  function balTileHtml(type, cls, label, value) {
+    var on = S.balTile === type;
+    return '<button type="button" class="bal-tile bal-tap ' + cls + (on ? ' on' : '') + '" data-action="toggle-bal-tile" data-type="' + type +
+      '" aria-expanded="' + (on ? 'true' : 'false') + '"><span class="bal-l">' + label + ' <span class="bal-arrow">' + (on ? '▾' : '▸') + '</span></span>' +
+      '<span class="bal-v">' + value + '</span></button>';
+  }
+  function balTileListHtml(rows) {
+    var names = { 'in': 'Entradas', fijo: 'Gastos fijos', extra: 'Gastos extra' };
+    if (!names[S.balTile]) return '';
+    var list = rows.filter(function (r) { return r.type === S.balTile; });
+    var sum = list.reduce(function (t, r) { return t + Math.abs(r.cents); }, 0);
+    return '<div class="bal-list">' + (list.length
+      ? '<table class="table bal-table"><tbody>' + list.map(function (r) {
+        return '<tr><td>' + esc(r.date.slice(8, 10) + '/' + r.date.slice(5, 7)) + '</td>' +
+          '<td><div class="bal-c">' + esc(r.text) + '</div><div class="bal-s">' + esc(r.sub) + '</div></td>' +
+          '<td class="num bal-a">' + GF.formatCents(Math.abs(r.cents)) + '</td></tr>';
+      }).join('') + '<tr class="share-tot"><td></td><td>Total ' + names[S.balTile].toLowerCase() + '</td><td class="num">' + GF.formatCents(sum) + '</td></tr></tbody></table>'
+      : '<p class="empty">No hay nada en ' + names[S.balTile].toLowerCase() + ' este mes.</p>') + '</div>';
   }
 
   // Gasto del mes de cada persona por reparto: gastos fijos del mes (lo pagado o, si falta, lo previsto)
@@ -8254,7 +8277,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '188';
+  var APP_VERSION = '189';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8656,6 +8679,10 @@
       case 'toggle-bal-open':
         var ok = el.getAttribute('data-key');
         S.balOpen[ok] = !S.balOpen[ok];
+        renderBalance();
+        break;
+      case 'toggle-bal-tile':
+        S.balTile = S.balTile === el.getAttribute('data-type') ? null : el.getAttribute('data-type');
         renderBalance();
         break;
       case 'toggle-bal-info':

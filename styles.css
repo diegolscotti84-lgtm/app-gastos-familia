@@ -1443,3 +1443,10 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .xfer-total b { font-size: 1.5rem; }
 .xfer-split-h { margin: 10px 0 0; font-weight: 600; }
 .pdf-parts td { padding: 6px 4px; }
+
+/* Balance: recuadros que se pulsan para ver su desglose */
+.bal-tap { display: block; width: 100%; min-height: 48px; text-align: left; font: inherit; color: inherit; border: 2px solid transparent; cursor: pointer; }
+.bal-tap.on { border-color: var(--accent); }
+.bal-tap .bal-l, .bal-tap .bal-v { display: block; }
+.bal-tap .bal-arrow { display: inline; color: var(--accent); }
+.bal-list { grid-column: 1 / -1; }
