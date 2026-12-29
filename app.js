@@ -1113,7 +1113,7 @@
     return '<div class="debt-ring' + (done ? ' done' : '') + '"><svg viewBox="0 0 40 40" aria-hidden="true">' +
       '<circle cx="20" cy="20" r="' + r + '" class="trk"/>' +
       '<circle cx="20" cy="20" r="' + r + '" class="val" stroke-dasharray="' + (c * pct / 100).toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 20 20)"/>' +
-      '</svg><span>' + pct + '%</span></div>';
+      '</svg><span>' + (pct >= 100 && done ? '✓' : pct + '%') + '</span></div>';
   }
 
   function renderDeudas() {
@@ -8520,7 +8520,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '204';
+  var APP_VERSION = '205';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
