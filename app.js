@@ -2978,13 +2978,13 @@
 
     var head = '<button type="button" class="btn block" data-action="toggle-transfer">' +
       (S.transferOpen ? '▾ ' : '▸ ') + 'Lo que transfiero este mes · ' + esc(monthLabel(month)) + '</button>';
-    if (!S.transferOpen) return '<div class="card">' + head + '</div>';
-    return '<div class="card">' + head +
+    var pdfRow = '<div class="xfer-pdf"><button type="button" class="btn mini" data-action="xfer-pdf-all" data-month="' + esc(month) + '">📄 Descargar los 2 PDF de ' + esc(monthLabel(month)) + '</button></div>';
+    if (!S.transferOpen) return '<div class="card">' + head + pdfRow + '</div>';
+    return '<div class="card">' + head + pdfRow +
       (rows ? stages + '<p>' + hint + '</p>' +
         '<p class="muted">Elige qué parte de cada gasto te toca y cuándo se suele pagar. La suma es lo que transfieres a la cuenta común.</p>' + rows
         : '<p class="empty">Este mes no hay gastos de casa.</p>') +
-      '<div class="xfer-pdf"><span class="muted">PDF con el detalle de ' + esc(monthLabel(month)) + ':</span>' +
-      '<button type="button" class="btn mini" data-action="xfer-pdf-all" data-month="' + esc(month) + '">📄 Descargar los 2 PDF</button>' +
+      '<div class="xfer-pdf"><span class="muted">PDF de cada uno:</span>' +
       S.members.map(function (m) {
         return '<button type="button" class="btn mini" data-action="xfer-pdf" data-id="' + esc(m.user_id) + '" data-month="' + esc(month) + '">📄 ' + esc(m.display_name) + '</button>';
       }).join('') + '</div></div>';
@@ -3018,14 +3018,27 @@
     var c = closingOf(prev);
     var cr = c && c.detail && c.detail.result;
     var period = transferPeriod(month);
-    stage.inicio += adj;
+    // Gastos fijos del mes anterior que no se han cobrado: entran en la transferencia de este mes.
+    var pend = { label: 'Gastos fijos de ' + monthLabel(prev) + ' pendientes de cobro', rows: [], sum: 0 };
+    houseEntries(prev).forEach(function (en) {
+      var it = en.item;
+      if (it.tickets || housePaymentOf(it.id, prev)) return; // el súper se cuenta con sus tickets
+      var pct = pickFor(it.id, prev, uid);
+      if (pct === null) pct = defaultPctFor(it, uid);
+      var part = Math.round(en.amount * pct / 100);
+      if (!part) return;
+      pend.rows.push({ name: it.name, amount: en.amount, pct: pct, part: part, when: payWhenLabel(it) });
+      pend.sum += part;
+    });
+    var pendSum = pend.sum;
+    stage.inicio += adj + pendSum;
     var parts = transferParts(stage);
     var stageNow = transferStageNow(month);
     var left = parts.slice(Math.max(0, stageNow)).reduce(function (t, v) { return t + v; }, 0);
     var h = '<div class="pdf-doc">' +
       '<h1>Transferencia a la cuenta común</h1>' +
       '<p class="pdf-sub"><b>' + esc(name) + '</b> · ' + esc(monthLabel(month)) + ' · del ' + fmtDate(period.from) + ' al ' + fmtDate(period.to) + '</p>' +
-      '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj) + '</b></div>' +
+      '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj + pendSum) + '</b></div>' +
       '<h2>O en 3 transferencias</h2><table class="pdf-t pdf-parts"><tbody>' +
       PAY_STAGES.map(function (st, i) {
         return '<tr><td><b>' + st.label + '</b>' + (i === 0 && adj ? ' (con el ajuste de ' + esc(monthLabel(prev)) + ')' : '') + '</td><td>' + (i < stageNow ? 'ya tocaba, desde el ' : i === stageNow ? 'toca ahora, desde el ' : 'antes del ') +
@@ -3043,6 +3056,12 @@
           return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.when) + '</td><td class="num">' + GF.formatCents(r.amount) + '</td><td class="num">' + r.pct + ' %</td><td class="num">' + GF.formatCents(r.part) + '</td></tr>';
         }).join('') + '<tr class="pdf-sum"><td colspan="4">Subtotal</td><td class="num">' + GF.formatCents(g.sum) + '</td></tr></tbody></table>';
     });
+    if (pend.rows.length) {
+      h += '<h2>' + esc(pend.label) + '</h2><table class="pdf-t"><thead><tr><th>Gasto</th><th>Cuándo se paga</th><th class="num">Importe</th><th class="num">%</th><th class="num">Le toca</th></tr></thead><tbody>' +
+        pend.rows.map(function (r) {
+          return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.when) + '</td><td class="num">' + GF.formatCents(r.amount) + '</td><td class="num">' + r.pct + ' %</td><td class="num">' + GF.formatCents(r.part) + '</td></tr>';
+        }).join('') + '<tr class="pdf-sum"><td colspan="4">Subtotal</td><td class="num">' + GF.formatCents(pend.sum) + '</td></tr></tbody></table>';
+    }
     if (adj) {
       h += '<h2>Ajuste del cierre de ' + esc(monthLabel(prev)) + '</h2><table class="pdf-t"><tbody>';
       if (cr) {
@@ -3062,7 +3081,7 @@
           }).join('') + '</tbody></table>';
       }
     }
-    h += '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj) + '</b></div>' +
+    h += '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj + pendSum) + '</b></div>' +
       '<p class="pdf-foot">Generado con la app el ' + fmtDate(todayIso()) + '. Importes en euros.</p></div>';
     var area = $('print-area');
     area.innerHTML = h;
@@ -8366,7 +8385,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '193';
+  var APP_VERSION = '194';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
