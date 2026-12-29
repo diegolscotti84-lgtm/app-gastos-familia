@@ -894,6 +894,11 @@
   }
   // El pago de un gasto fijo en un mes va a la tarjeta de crédito (deuda), no a este mes.
   function houseMonthOnCard(itemId, month) { return houseOnCard(housePaymentOf(itemId, month)); }
+  // Gastos que se pagan por fuera de la cuenta común (tarjeta de crédito personal): no entran en lo que se transfiere ni en el PDF.
+  function outsideTransfer(it) {
+    return /Tarjeta\s+Cr[eé]dito\s+ING/i.test(String(it.name || '')) && /para\s+Florencia/i.test(String(it.name || ''));
+  }
+  function notTransferred(it, month) { return houseMonthOnCard(it.id, month) || outsideTransfer(it); }
   // Ticket del súper (gasto fijo por tickets) pagado con una tarjeta de crédito (versión 178): el súper ya está en
   // "Lo que transfiero" de los dos, así que no suma a la deuda de la tarjeta (se pagaría dos veces). Cuenta como
   // salida de la cuenta común: el Santander devuelve ese dinero a la tarjeta con una transferencia (que no se apunta).
@@ -1678,7 +1683,7 @@
   function transferPartsFor(uid, month) {
     var r = { casa: 0, ninos: 0, personal: 0, pend: 0, adj: 0, total: 0 };
     houseEntries(month).forEach(function (en) {
-      if (houseMonthOnCard(en.item.id, month)) return;
+      if (notTransferred(en.item, month)) return;
       var pct = pickFor(en.item.id, month, uid);
       if (pct === null) pct = defaultPctFor(en.item, uid);
       var v = Math.round(en.amount * pct / 100);
@@ -2225,7 +2230,7 @@
   function xferWhoHtml(uid, month) {
     var rows = [], need = 0;
     houseEntries(month).forEach(function (en) {
-      if (houseMonthOnCard(en.item.id, month)) return;
+      if (notTransferred(en.item, month)) return;
       var pct = pickFor(en.item.id, month, uid);
       if (pct === null) pct = defaultPctFor(en.item, uid);
       var part = Math.round(en.amount * pct / 100);
@@ -2911,7 +2916,7 @@
   function transferTotalFor(uid, month) {
     var total = closingAdjustFor(uid, month) + pendingPrevFor(uid, month);
     houseEntries(month).forEach(function (en) {
-      if (houseMonthOnCard(en.item.id, month)) return;
+      if (notTransferred(en.item, month)) return;
       var pct = pickFor(en.item.id, month, uid);
       if (pct === null) pct = defaultPctFor(en.item, uid);
       total += Math.round(en.amount * pct / 100);
@@ -3010,7 +3015,7 @@
 
   // Cuánto transfiero yo este mes desde mi cuenta personal a la común.
   function transferBlockHtml(month) {
-    var entries = houseEntries(month).filter(function (en) { return !houseMonthOnCard(en.item.id, month); });
+    var entries = houseEntries(month).filter(function (en) { return !notTransferred(en.item, month); });
     var total = 0;
     var byStage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
     var groups = { casa: [], otros: [] };
@@ -3124,7 +3129,7 @@
     var stage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
     houseEntries(month).forEach(function (en) {
       var it = en.item;
-      if (houseMonthOnCard(it.id, month)) return;
+      if (notTransferred(it, month)) return;
       var pct = pickFor(it.id, month, uid);
       if (pct === null) pct = defaultPctFor(it, uid);
       var part = Math.round(en.amount * pct / 100);
@@ -8512,7 +8517,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '200';
+  var APP_VERSION = '201';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
