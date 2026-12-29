@@ -608,6 +608,8 @@
         trashBtnHtml('delete-settlement', st.id) +
         '</div>';
     });
+    // Descarga de los PDF de transferencia también aquí, en Balance.
+    html += transferBlockHtml(viewMonth());
     $('saldo-content').innerHTML = html;
   }
 
@@ -8385,7 +8387,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '194';
+  var APP_VERSION = '195';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
