@@ -262,7 +262,10 @@
   }
 
   function loadAll() {
-    return loadAllBase().then(loadChangeLog);
+    // loadAllBase devuelve si hay hogar; loadChangeLog no debe cambiar ese valor.
+    return loadAllBase().then(function (hasHousehold) {
+      return loadChangeLog().then(function () { return hasHousehold; });
+    });
   }
 
   // Registro de cambios en gastos fijos (tabla house_change_log). Si falta la tabla, no rompe nada.
@@ -8517,7 +8520,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '201';
+  var APP_VERSION = '202';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
