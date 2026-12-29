@@ -2018,6 +2018,33 @@
       : (100 - x.split_pct) + ' % yo / ' + x.split_pct + ' % pareja');
   }
 
+  // Aviso al abrir un ingreso (versión 191): si esa persona ha metido más de lo que le toca poner ese mes,
+  // cuánto tiene que pasar del Santander a su ING. Se calcula igual que la barra "Cuenta común" y descuenta las
+  // salidas ya apuntadas. Sale solo en su ingreso más grande del mes, y no en meses ya cerrados.
+  function incomeExcessHtml(x) {
+    var month = movementMonth(x), uid = x.member_id;
+    if (!memberRow(uid) || closingOf(month)) return '';
+    var need = transferTotalFor(uid, month);
+    if (need <= 0) return '';
+    var have = 0, out = 0, top = x;
+    S.movements.forEach(function (m) {
+      if (m.member_id !== uid || movementMonth(m) !== month) return;
+      if (m.kind === 'retirada') out += m.amount_cents;
+      if (m.kind !== 'ingreso') return;
+      have += m.amount_cents;
+      if (m.amount_cents > top.amount_cents || (m.amount_cents === top.amount_cents && m.id < top.id)) top = m;
+    });
+    var extra = have - need, left = extra - out;
+    if (top.id !== x.id || extra <= 0) return '';
+    var to = esc(accountShort(uid));
+    return '<div class="inc-note' + (left > 0 ? '' : ' ok') + '"><div class="inc-note-t">' +
+      (left > 0 ? 'Transferir <b>' + GF.formatCents(left) + '</b> a ' + to : '✓ Ya está transferido a ' + to + ' lo que sobraba') + '</div>' +
+      '<div>Ha entrado ' + GF.formatCents(have) + ' y le toca poner ' + GF.formatCents(need) + ': sobran <b>' + GF.formatCents(extra) + '</b>.</div>' +
+      (out ? '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b>.</div>' : '') +
+      (left < 0 ? '<div>Se han transferido ' + GF.formatCents(-left) + ' de más.</div>' : '') +
+      (left > 0 ? '<div>Cuando lo transfieras, apúntalo con "− Salida".</div>' : '') + '</div>';
+  }
+
   // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
   function movementRowHtml(x) {
     var out = x.kind === 'salida', ret = x.kind === 'retirada';
@@ -2029,7 +2056,7 @@
             (movOnCard(x) ? cardTagHtml(x.payment_method, x.movement_date) : accountTagHtml(x.member_id)) +
             (isPrivateMovement(x) ? ' ' + PERSONAL_TAG : '') + (x.category ? ' · ' + esc(x.category) : '') + '</div>'
         : '<div class="gx-line">' + (ret ? 'De la cuenta común a <b>' : 'Ingreso de <b>') + esc(memberName(x.member_id)) + '</b>' +
-          (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>';
+          (movementMonth(x) !== x.movement_date.slice(0, 7) ? ' · cuenta para ' + esc(monthLabel(movementMonth(x))) : '') + '</div>' + (ret ? '' : incomeExcessHtml(x));
       det += '<div class="gx-acts">' +
         (x.receipt_path
           ? '<button type="button" class="gx-pill" data-action="view-receipt" data-path="' + esc(x.receipt_path) + '">' + ICON_TICKET + 'Ver ticket</button>'
@@ -8311,7 +8338,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '190';
+  var APP_VERSION = '191';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

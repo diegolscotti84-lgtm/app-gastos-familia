@@ -1453,3 +1453,8 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 
 /* Versión 190: Balance, botones de ingreso y salida */
 .inout-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+
+/* Versión 191: aviso de lo que hay que transferir, dentro del ingreso */
+.inc-note { margin-top: 7px; padding: 8px 10px; border-radius: 10px; background: var(--pend-bg); border-left: 3px solid var(--pend-line); color: var(--gx-ink); }
+.inc-note.ok { background: var(--paid-bg); border-left-color: var(--paid-line); }
+.inc-note-t { font-size: 15px; font-weight: 600; }
