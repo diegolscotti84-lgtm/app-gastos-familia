@@ -1450,14 +1450,18 @@
       '<span>Incluir tarjetas personales (ING)</span></label>' +
       '<p class="muted bal-mode">' + (incl ? 'Cuenta común más los gastos extra pagados con las tarjetas ING de cada uno.' : 'Solo la cuenta común (Santander).') + '</p>' : '') +
       '<div class="bal-grid">' +
+      '<div class="bal-row3">' +
       (opening ? '<div class="bal-tile"><div class="bal-l">Saldo inicial</div><div class="bal-v">' + GF.formatCents(opening) + '</div></div>' : '') +
       balTileHtml('in', 'in', 'Entradas', GF.formatCents(tin)) +
+      (tret ? balTileHtml('retirada', 'out', 'Salidas', '−' + GF.formatCents(tret)) : '') +
+      '</div>' +
+      '<div class="bal-row2">' +
       balTileHtml('fijo', 'out', 'Gastos fijos', '−' + GF.formatCents(tfijo)) +
       balTileHtml('extra', 'out', 'Gastos extra' + (incl ? ' (cuenta común)' : ''), '−' + GF.formatCents(textra)) +
-      (tret ? balTileHtml('retirada', 'out', 'Salidas', '−' + GF.formatCents(tret)) : '') +
+      '</div>' +
       balTileListHtml(rows) +
-      (incl ? '<div class="bal-tile pers"><div class="bal-l">Tarjetas personales</div><div class="bal-v">−' + GF.formatCents(tpers) + '</div></div>' +
-        '<div class="bal-tile"><div class="bal-l">Saldo Santander</div><div class="bal-v">' + GF.formatCents(saldoComun) + '</div></div>' : '') +
+      (incl ? '<div class="bal-row2"><div class="bal-tile pers"><div class="bal-l">Tarjetas personales</div><div class="bal-v">−' + GF.formatCents(tpers) + '</div></div>' +
+        '<div class="bal-tile"><div class="bal-l">Saldo Santander</div><div class="bal-v">' + GF.formatCents(saldoComun) + '</div></div></div>' : '') +
       '<div class="bal-tile total wide' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">' + (incl ? 'Saldo con tarjetas' : 'Saldo actual cuenta común') + '</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
       '</div>' +
       '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
@@ -8400,7 +8404,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '197';
+  var APP_VERSION = '198';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {

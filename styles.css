@@ -698,7 +698,13 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Versión 75: pestañas Gastos Fijos / Gastos Extra en dos líneas y nueva pestaña Balance */
 .bottom-nav span { line-height: 1.1; text-align: center; }
 .bottom-nav button { padding: 4px 1px; }
-.bal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+.bal-grid { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.bal-row3, .bal-row2 { display: grid; gap: 6px; }
+.bal-row3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bal-row2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bal-row3 .bal-tile { padding: 8px 6px; min-width: 0; }
+.bal-row3 .bal-l { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bal-row3 .bal-v { font-size: clamp(.78rem, 3.6vw, 1rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bal-tile { border-radius: 12px; padding: 8px 10px; background: var(--tile); }
 .bal-l { font-size: 11px; color: var(--muted); }
 .bal-v { font-size: 1.05rem; font-weight: 800; }
