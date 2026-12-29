@@ -1645,6 +1645,7 @@
         '<p><b>50 / 50</b>: a medias. <b>Niños 70 / 30</b>: ' + esc(memberName(a)) + ' paga el primer porcentaje y ' + esc(memberName(b)) + ' el segundo. ' +
         '<b>Personal</b>: es entero de esa persona.</p>' +
         '<p>El número pequeño al lado de cada reparto es cuántos gastos hay. Lo pagado con las tarjetas ING personales no cuenta aquí: eso está en "Cuentas entre vosotros".</p></div>' : '');
+    if (S.balOpen.share) return html + transferShareHtml(month, a, b) + '</div>';
     if (!S.balOpen.share) return html + '</div>';
     if (!order.length) return html + '<p class="empty">No hay gastos este mes.</p></div>';
     order.sort(function (x, y) { return groups[x].sort - groups[y].sort; });
@@ -1671,6 +1672,48 @@
       '</td><td class="num">' + GF.formatCents(tt) + '</td></tr></tbody></table>';
     if (tbd) html += '<p class="warn-txt">⚠ ' + GF.formatCents(tbd) + ' con reparto "a determinar" no se asignan a nadie. Ponles reparto para que cuenten.</p>';
     return html + '</div>';
+  }
+
+  // Lo que aporta cada uno a la cuenta común, por partes (mismo cálculo que "Lo que transfiero" y el PDF).
+  function transferPartsFor(uid, month) {
+    var r = { casa: 0, ninos: 0, personal: 0, pend: 0, adj: 0, total: 0 };
+    houseEntries(month).forEach(function (en) {
+      if (houseMonthOnCard(en.item.id, month)) return;
+      var pct = pickFor(en.item.id, month, uid);
+      if (pct === null) pct = defaultPctFor(en.item, uid);
+      var v = Math.round(en.amount * pct / 100);
+      var g = splitGroup(en.item);
+      if (g === 'casa') r.casa += v; else if (g === 'otros') r.personal += v; else r.ninos += v;
+    });
+    r.pend = pendingPrevFor(uid, month);
+    r.adj = closingAdjustFor(uid, month);
+    r.total = r.casa + r.ninos + r.personal + r.pend + r.adj;
+    return r;
+  }
+
+  // Cuadro único: casa, niños, personal, pendientes de diciembre y ajuste, con el total que se transfiere.
+  function transferShareHtml(month, a, b) {
+    var pa = transferPartsFor(a, month), pb = transferPartsFor(b, month);
+    var tt = pa.total + pb.total;
+    var pctOf = function (v) { return tt ? Math.round(v * 100 / tt) : 0; };
+    var row = function (label, x, y) {
+      return '<tr><td>' + esc(label) + '</td><td class="num">' + GF.formatCents(x) + '</td><td class="num">' + GF.formatCents(y) + '</td><td class="num">' + GF.formatCents(x + y) + '</td></tr>';
+    };
+    var h = '<div class="bal-kpis">' +
+      '<div class="bal-kpi"><div class="bal-kpi-l">' + esc(memberName(a)) + '</div><div class="bal-kpi-v">' + GF.formatCents(pa.total) + '</div>' +
+        '<div class="bal-kpi-s">' + pctOf(pa.total) + ' % · a transferir</div></div>' +
+      '<div class="bal-kpi"><div class="bal-kpi-l">' + esc(memberName(b)) + '</div><div class="bal-kpi-v">' + GF.formatCents(pb.total) + '</div>' +
+        '<div class="bal-kpi-s">' + pctOf(pb.total) + ' % · a transferir</div></div></div>';
+    h += '<table class="table share-table"><thead><tr><th>Qué aporta</th><th class="num">' + esc(memberName(a)) + '</th><th class="num">' +
+      esc(memberName(b)) + '</th><th class="num">Total</th></tr></thead><tbody>' +
+      row('Casa 50 / 50', pa.casa, pb.casa) +
+      row('Niños (70 / 30)', pa.ninos, pb.ninos) +
+      row('Personal (100 %)', pa.personal, pb.personal) +
+      row('Pendiente de diciembre', pa.pend, pb.pend) +
+      row('Ajuste del cierre', pa.adj, pb.adj) +
+      '<tr class="share-tot"><td>Total a transferir</td><td class="num">' + GF.formatCents(pa.total) + '</td><td class="num">' +
+      GF.formatCents(pb.total) + '</td><td class="num">' + GF.formatCents(tt) + '</td></tr></tbody></table>';
+    return h;
   }
 
   // Cabecera de las tarjetas de Balance: título, mes en pequeño y la "i" que abre la explicación.
@@ -8469,7 +8512,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '199';
+  var APP_VERSION = '200';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
