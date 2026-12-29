@@ -1521,7 +1521,7 @@
       '<p class="muted bal-mode">' + (incl ? 'Cuenta común más los gastos extra pagados con las tarjetas ING de cada uno.' : 'Solo la cuenta común (Santander).') + '</p>' : '') +
       '<div class="bal-grid">' +
       '<div class="bal-row3">' +
-      (opening ? '<div class="bal-tile"><div class="bal-l">Saldo inicial</div><div class="bal-v">' + GF.formatCents(opening) + '</div></div>' : '') +
+      '<button type="button" class="bal-tile bal-tap" data-action="focus-opening"><span class="bal-l">Saldo inicial</span><span class="bal-v">' + (opening ? GF.formatCents(opening) : 'Pulsa aquí') + '</span></button>' +
       balTileHtml('in', 'in', 'Entradas', GF.formatCents(tin)) +
       (tret ? balTileHtml('retirada', 'out', 'Salidas', '−' + GF.formatCents(tret)) : '') +
       '</div>' +
@@ -8520,7 +8520,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '202';
+  var APP_VERSION = '203';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8919,6 +8919,11 @@
         S.infoWeek = !S.infoWeek;
         renderAgenda();
         break;
+      case 'focus-opening': {
+        var ob = document.querySelector('#opening-form input[name=obal]');
+        if (ob) { ob.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { ob.focus(); }, 300); }
+        break;
+      }
       case 'toggle-bal-open':
         var ok = el.getAttribute('data-key');
         S.balOpen[ok] = !S.balOpen[ok];
