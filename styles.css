@@ -1464,3 +1464,8 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .inc-note { margin-top: 7px; padding: 8px 10px; border-radius: 10px; background: var(--pend-bg); border-left: 3px solid var(--pend-line); color: var(--gx-ink); }
 .inc-note.ok { background: var(--paid-bg); border-left-color: var(--paid-line); }
 .inc-note-t { font-size: 15px; font-weight: 600; }
+
+/* v199: registro de cambios en gastos fijos (Balance) */
+.bal-log summary { cursor: pointer; }
+.bal-log-row { padding: 6px 0; border-top: 1px solid var(--line); }
+.bal-log-m { font-size: 0.85rem; }

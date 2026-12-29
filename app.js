@@ -56,6 +56,7 @@
     welcomeShown: false,
     geminiModels: null,
     debtLedger: [],
+    houseChangeLog: [],
     transferOpen: false,
     infoCasa: false,
     houseOpen: {},
@@ -261,6 +262,50 @@
   }
 
   function loadAll() {
+    return loadAllBase().then(loadChangeLog);
+  }
+
+  // Registro de cambios en gastos fijos (tabla house_change_log). Si falta la tabla, no rompe nada.
+  function loadChangeLog() {
+    if (!S.householdId) return Promise.resolve();
+    return sb.from('house_change_log').select('*').eq('household_id', S.householdId)
+      .order('created_at', { ascending: false }).limit(30).then(function (r) {
+        S.houseChangeLog = r.error ? [] : (r.data || []);
+      }).catch(function () { S.houseChangeLog = []; });
+  }
+
+  // Lo que tiene que aportar cada uno en un mes, según los gastos fijos actuales.
+  function houseImpact(month) {
+    var o = {};
+    S.members.forEach(function (m) { o[m.user_id] = transferTotalFor(m.user_id, month); });
+    return o;
+  }
+
+  // Guarda una línea en el registro cuando cambia un gasto fijo: qué cambió y cuánto cambia cada aportación.
+  function writeHouseLog(name, prevIt, before, payload, isNew) {
+    var parts = [];
+    if (isNew) parts.push('gasto nuevo');
+    if (prevIt && payload.amount_cents != null && payload.amount_cents !== prevIt.amount_cents) {
+      parts.push('importe ' + GF.formatCents(prevIt.amount_cents) + ' → ' + GF.formatCents(payload.amount_cents));
+    }
+    if (prevIt && payload.split_pct != null && payload.split_pct !== prevIt.split_pct) {
+      parts.push('reparto ' + prevIt.split_pct + ' % → ' + payload.split_pct + ' %');
+    }
+    if (prevIt && payload.group_name && payload.group_name !== prevIt.group_name) parts.push('grupo cambiado');
+    if (!parts.length) return Promise.resolve();
+    var month = viewMonth();
+    var after = houseImpact(month);
+    var impact = {};
+    S.members.forEach(function (m) {
+      impact[m.user_id] = { before: before[m.user_id] || 0, after: after[m.user_id] || 0 };
+    });
+    return sb.from('house_change_log').insert({
+      household_id: S.householdId, created_by: meId(), item_name: name,
+      summary: parts.join(' · '), month: month, impact: impact
+    }).then(function () { return loadChangeLog(); }).catch(function () {});
+  }
+
+  function loadAllBase() {
     return sb.from('household_members').select('user_id, household_id, display_name, monthly_contribution_cents').then(function (r) {
       if (r.error) throw r.error;
       var rows = r.data || [];
@@ -1379,6 +1424,23 @@
 
   // ---------- cuenta común: ingresos y salidas ----------
   // ---------- Balance: entradas de la cuenta común menos gastos fijos y extras del mes ----------
+  function houseLogHtml() {
+    var log = S.houseChangeLog || [];
+    var h = '<details class="card bal-log"><summary><b>Cambios en gastos fijos</b> <span class="muted">(' + log.length + ')</span></summary>';
+    if (!log.length) return h + '<p class="empty">Todavía no hay cambios registrados.</p></details>';
+    log.forEach(function (x) {
+      var imp = x.impact || {};
+      var lines = Object.keys(imp).map(function (uid) {
+        var b = imp[uid].before || 0, a = imp[uid].after || 0, d = a - b;
+        return '<div class="bal-log-m">' + esc(memberName(uid)) + ': ' + GF.formatCents(b) + ' → ' + GF.formatCents(a) +
+          ' <b class="' + (d > 0 ? 'warn-txt' : d < 0 ? 'ok-txt' : '') + '">(' + (d > 0 ? '+' : d < 0 ? '−' : '') + GF.formatCents(Math.abs(d)) + ')</b></div>';
+      }).join('');
+      h += '<div class="bal-log-row"><div class="bal-c">' + esc(x.item_name) + ' · ' + esc(monthLabel(x.month)) + '</div>' +
+        '<div class="bal-s">' + esc(x.summary) + ' · ' + fmtDate(String(x.created_at).slice(0, 10)) + '</div>' + lines + '</div>';
+    });
+    return h + '</details>';
+  }
+
   function renderBalance() {
     var el = $('balance-content');
     if (!el || !S.household) return;
@@ -1507,6 +1569,8 @@
       '<span class="bal-eur">€</span>' +
       '<label class="bal-neg"><input name="oneg" type="checkbox"' + (opening < 0 ? ' checked' : '') + '>Negativo</label>' +
       '<button type="submit" class="btn primary">Guardar</button></div></form>';
+    // Registro de cambios en gastos fijos: por qué cambia lo que aporta cada uno.
+    html += houseLogHtml();
     // Lo que transfiero (y los 2 PDF) en la pestaña Balance.
     html += transferBlockHtml(month);
     el.innerHTML = html;
@@ -6564,6 +6628,7 @@
     // Un gasto oculto que deja de ser Personal (o cambia de dueño) vuelve a verse para los dos (SQL 40).
     var prevIt = id ? S.houseItems.filter(function (x) { return x.id === id; })[0] : null;
     if (prevIt && prevIt.hidden && (group !== 'personal' || member !== prevIt.split_member)) payload.hidden = false;
+    var logBefore = houseImpact(viewMonth());
     setBusy(form, true);
     var req = id
       ? sb.from('house_items').update(payload).eq('id', id).select('id').single()
@@ -6588,7 +6653,7 @@
       S.houseEditId = null;
       S.houseDraft = null;
       toast('Gasto guardado');
-      return loadAll();
+      return loadAll().then(function () { return writeHouseLog(name, prevIt, logBefore, payload, !id); });
     }).then(function () {
       renderAll();
       if (S.sheetEditId) { S.sheetEditId = null; renderTab(); openSheet(true); return; }
@@ -8404,7 +8469,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '198';
+  var APP_VERSION = '199';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
