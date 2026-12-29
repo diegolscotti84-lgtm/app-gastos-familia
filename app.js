@@ -5356,6 +5356,19 @@
     return x.split_member === uid ? x.split_pct : 100 - x.split_pct;
   }
 
+  // Marca manual de "finalizado" del supermercado en un mes (solo en este dispositivo).
+  function supCheckKey(itemId, month) { return 'supCheck:' + itemId + ':' + month; }
+  function supCheckOn(itemId, month) {
+    try { return localStorage.getItem(supCheckKey(itemId, month)) === '1'; } catch (e) { return false; }
+  }
+  function toggleSupCheck(itemId, month) {
+    try {
+      var k = supCheckKey(itemId, month);
+      if (localStorage.getItem(k) === '1') localStorage.removeItem(k); else localStorage.setItem(k, '1');
+    } catch (e) { toast('No se pudo guardar la marca', true); return; }
+    renderAll();
+  }
+
   function ticketBlockHtml(it, month) {
     var list = ticketsOf(it.id, month);
     var spent = 0, mine = 0, pt = 0;
@@ -5381,9 +5394,11 @@
     var ring = '<span class="gx-ring' + (left < 0 ? ' over' : left === 0 ? ' done' : '') + '" title="' + pct + ' % gastado">' +
       '<svg viewBox="0 0 22 22"><circle class="trk" cx="11" cy="11" r="9"/><circle class="val" cx="11" cy="11" r="9" stroke-dasharray="' +
       (C * pct / 100).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 11 11)"/></svg></span>';
-    // Mes cerrado antes de llegar al importe: se queda como tilde con lo realmente gastado.
-    if (closingOf(month) && left > 0) {
-      ring = '<span class="gx-ring done" title="Cerrado con ' + GF.formatCents(spent) + '">✓</span>';
+    // Marca manual: la pone Diego al tocar el anillo (no se pone sola). Queda como tilde azul.
+    if (supCheckOn(it.id, month)) {
+      ring = '<button type="button" class="gx-ring check" data-action="sup-check" data-id="' + esc(it.id) + '" data-month="' + esc(month) + '" title="Marcado a mano. Pulsa para quitar">✓</button>';
+    } else {
+      ring = '<button type="button" class="gx-ring-btn" data-action="sup-check" data-id="' + esc(it.id) + '" data-month="' + esc(month) + '" title="Pulsa para marcar como finalizado">' + ring + '</button>';
     }
     var det = '';
     if (open) {
@@ -8524,7 +8539,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '206';
+  var APP_VERSION = '207';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8923,6 +8938,7 @@
         S.infoWeek = !S.infoWeek;
         renderAgenda();
         break;
+      case 'sup-check': toggleSupCheck(el.getAttribute('data-id'), el.getAttribute('data-month')); break;
       case 'focus-opening': {
         var ob = document.querySelector('#opening-form input[name=obal]');
         if (ob) { ob.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { ob.focus(); }, 300); }

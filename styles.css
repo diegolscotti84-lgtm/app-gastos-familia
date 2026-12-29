@@ -1469,4 +1469,5 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .bal-log summary { cursor: pointer; }
 .bal-log-row { padding: 6px 0; border-top: 1px solid var(--line); }
 .bal-log-m { font-size: 0.85rem; }
-.gx-ring.done { display: flex; align-items: center; justify-content: center; color: var(--paid-line); font-weight: 800; font-size: 15px; line-height: 1; }
+.gx-ring-btn { background: none; border: 0; padding: 0; cursor: pointer; }
+.gx-ring.check { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 800; font-size: 14px; line-height: 1; border: 0; padding: 0; }
