@@ -229,7 +229,7 @@
     var out = [];
     S.housePayments.forEach(function (hp) {
       // Se cuenta en el mes en que se pagó (fecha de pago), igual que el filtro de Gastos.
-      if (month && cycleMonthOf(hp.paid_on) !== month) return;
+      if (month && payMonth(hp) !== month) return;
       if (houseOnCard(hp)) return; // con tarjeta de crédito: se reparte cuando se pague la deuda
       var it = S.houseItems.filter(function (i) { return i.id === hp.item_id; })[0];
       if (!it) return;
@@ -927,7 +927,7 @@
       if (!d) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
       want.push({ key: 'h' + hp.id, debt: d, house_payment_id: hp.id, movement_id: null, cents: hp.amount_cents,
-        month: cycleMonthOf(hp.paid_on), origin: (it ? it.name : 'Gasto fijo') + ' · ' + fmtDate(hp.paid_on) });
+        month: payMonth(hp), origin: (it ? it.name : 'Gasto fijo') + ' · ' + fmtDate(hp.paid_on) });
     });
     S.movements.forEach(function (x) {
       if (x.kind !== 'salida' || superCardTicket(x)) return;
@@ -1415,7 +1415,7 @@
     });
     // Pagos de gastos fijos hechos desde la cuenta común (sin "quién pagó").
     S.housePayments.forEach(function (hp) {
-      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by || houseOnCard(hp)) return;
+      if (payMonth(hp) !== month || hp.paid_by || houseOnCard(hp)) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
       var who = commonPaidPersonal(it, hp);
       rows.push({ itemId: it ? it.id : null, date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents, warn: who });
@@ -2149,7 +2149,7 @@
     S.members.forEach(function (m) { ingresos[m.user_id] = 0; });
     var houseCommon = 0;
     S.housePayments.forEach(function (hp) {
-      if (cycleMonthOf(hp.paid_on) === month && !hp.paid_by && !houseOnCard(hp)) houseCommon += hp.amount_cents;
+      if (payMonth(hp) === month && !hp.paid_by && !houseOnCard(hp)) houseCommon += hp.amount_cents;
     });
     total.salida += houseCommon;
     S.movements.forEach(function (x) {
@@ -5001,7 +5001,7 @@
   function commonPersonalPays(month, who) {
     var out = [];
     S.housePayments.forEach(function (hp) {
-      if (cycleMonthOf(hp.paid_on) !== month || hp.paid_by || houseOnCard(hp)) return;
+      if (payMonth(hp) !== month || hp.paid_by || houseOnCard(hp)) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
       var n = commonPaidPersonal(it, hp);
       if (it && n && (!who || n === who)) out.push({ item: it, pay: hp, amount: hp.amount_cents });
@@ -5137,6 +5137,9 @@
     if (x.budget_month) return x.budget_month;
     return cycleMonthOf(x.movement_date);
   }
+
+  // Mes del Balance en el que cuenta el pago de un gasto fijo: el elegido a mano (budget_month, SQL 53) o el de su fecha.
+  function payMonth(hp) { return hp.budget_month || cycleMonthOf(hp.paid_on); }
 
   // Cuotas de la casa que caen en un mes: { item, amount }
   function houseEntries(month) {
@@ -6354,6 +6357,10 @@
           '<input type="hidden" name="ppay" value="' + esc(pay.id) + '">' +
           '<label>Importe pagado este mes (€)<input name="pamount" inputmode="decimal" required value="' + GF.centsToInput(pay.amount_cents) + '"></label>' +
           '<label>Fecha del pago<input name="pdate" type="date" required value="' + esc(pay.paid_on || todayIso()) + '"></label>' +
+          ('budget_month' in pay ? '<label>Cuenta en el Balance de<select name="pbudget">' + [-1, 0, 1].map(function (k) {
+            var mm = shiftMonth(payMonth(pay), k);
+            return '<option value="' + mm + '"' + (k === 0 ? ' selected' : '') + '>' + esc(monthLabel(mm)) + '</option>';
+          }).join('') + '</select></label>' : '') +
           '<label>Quién pagó<select name="ppaidby">' + payerOptions(pay.paid_by || null) + '</select></label>' +
           '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
           '<label>Cómo<select name="pmethod">' + methodOptions(pay.payment_method || null) + '</select></label>'
@@ -6629,13 +6636,20 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha del pago no válida', true); return false; }
     var paidBy = el.ppaidby.value || null;
     var method = el.pmethod.value || null;
-    if (cents === old.amount_cents && date === old.paid_on && paidBy === (old.paid_by || null) &&
+    // Mes del Balance: solo se guarda si se eligió a mano uno distinto del que toca por la fecha.
+    var bm = old.budget_month || null;
+    if (el.pbudget) {
+      bm = el.pbudget.value !== payMonth(old) || old.budget_month ? el.pbudget.value : null;
+      if (bm === cycleMonthOf(date)) bm = null;
+    }
+    if (bm === (old.budget_month || null) && cents === old.amount_cents && date === old.paid_on && paidBy === (old.paid_by || null) &&
         method === (old.payment_method || null)) return null;
     var row = {
       household_id: S.householdId, item_id: old.item_id, due_month: old.due_month,
       amount_cents: cents, paid_on: date, paid_by: paidBy, payment_method: method
     };
     if (old.receipt_path) row.receipt_path = old.receipt_path;
+    if (bm) row.budget_month = bm;
     return { old: old, row: row };
   }
 
@@ -6649,7 +6663,7 @@
       });
     }
     var restore = {};
-    ['household_id', 'item_id', 'due_month', 'amount_cents', 'paid_on', 'paid_by', 'payment_method', 'receipt_path'].forEach(function (k) {
+    ['household_id', 'item_id', 'due_month', 'amount_cents', 'paid_on', 'paid_by', 'payment_method', 'receipt_path', 'budget_month'].forEach(function (k) {
       if (k in old) restore[k] = old[k];
     });
     return sb.from('house_payments').delete().eq('id', old.id).then(function (d) {
@@ -8338,7 +8352,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '191';
+  var APP_VERSION = '192';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
