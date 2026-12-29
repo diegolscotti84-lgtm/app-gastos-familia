@@ -4805,9 +4805,38 @@
     });
     return out;
   }
+  // Gasto con "Importe distinto cada mes" (aunque todos los meses estén aún vacíos).
+  function housePerMonth(it) { return !!(it && it.month_amounts && typeof it.month_amounts === 'object'); }
+
   function houseAmountFor(it, month) {
     var own = houseMonthAmounts(it)[parseInt(month.slice(5, 7), 10)];
-    return own != null ? own : it.amount_cents;
+    if (own != null) return own;
+    return housePerMonth(it) ? houseLastAmount(it, month) : it.amount_cents;
+  }
+
+  // Mes vacío de un gasto con importe distinto cada mes: su importe es solo una estimación.
+  function houseIsEstimate(it, month) {
+    return housePerMonth(it) && houseMonthAmounts(it)[parseInt(month.slice(5, 7), 10)] == null;
+  }
+
+  // Último valor conocido antes de un mes: lo que se pagó de verdad o, si ese mes no está pagado, su importe puesto a mano.
+  function houseLastAmount(it, month) {
+    var own = houseMonthAmounts(it);
+    for (var k = 1; k <= 24; k++) {
+      var m = shiftMonth(month, -k);
+      var pay = housePaymentOf(it.id, m);
+      if (pay) return pay.amount_cents;
+      var v = own[parseInt(m.slice(5, 7), 10)];
+      if (v != null && it.start_month && isDue(it, m)) return v;
+    }
+    return it.amount_cents;
+  }
+
+  // Importe de una fila de gasto fijo; "est." si aún no se sabe el real.
+  function houseAmountLabel(en, pay) {
+    if (pay) return GF.formatCents(pay.amount_cents);
+    if (!en.est) return GF.formatCents(en.amount);
+    return en.amount ? 'est. ' + GF.formatCents(en.amount) : 'sin importe';
   }
 
   // Texto corto de los meses elegidos: "ene, abr, jul, oct".
@@ -4827,7 +4856,7 @@
     var own = houseMonthAmounts(it);
     if (!ms.some(function (n) { return own[n] != null && own[n] !== it.amount_cents; })) return houseMonthsLabel(ms);
     return ms.map(function (n) {
-      return MESES[n - 1].slice(0, 3) + ' ' + GF.formatCents(own[n] != null ? own[n] : it.amount_cents);
+      return MESES[n - 1].slice(0, 3) + ' ' + (own[n] != null ? GF.formatCents(own[n]) : 'sin importe');
     }).join(', ');
   }
 
@@ -5004,7 +5033,7 @@
           if (sc.item_id === it.id && sc.due_month === month) out.push({ item: it, amount: sc.amount_cents });
         });
       } else if (it.start_month && isDue(it, month)) {
-        out.push({ item: it, amount: houseAmountFor(it, month) });
+        out.push({ item: it, amount: houseAmountFor(it, month), est: houseIsEstimate(it, month) });
       }
     });
     return out;
@@ -6025,6 +6054,8 @@
                 (pay.payment_method ? ' · ' + esc(pay.payment_method) : '')
               : 'Sin pagar · pago previsto el <b>' + (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha') + '</b>') +
             houseFreqTag(it) + '</div>' +
+            (!pay && en.est ? '<div class="gx-line">' + (en.amount ? 'Importe estimado con el último valor.' : 'Aún no hay importe.') +
+              ' Pon el real al marcarlo como pagado.</div>' : '') +
             (pay && houseNextDate(it, pay) ? '<div class="gx-line">Próximo pago previsto: <b>' + fmtDate(houseNextDate(it, pay)) + '</b></div>' : '') +
             '<div class="gx-acts">' +
             (it.group_name === 'personal' && it.split_member === meId()
@@ -6049,7 +6080,7 @@
           dateEst: !pay,
           warn: warn ? '⚠ Pagado con la cuenta común, pero es un gasto de ' + esc(warn) +
             (personalNoCommon(it, month) ? '. Desde enero los gastos personales no salen de la cuenta común' : '') : '',
-          amount: GF.formatCents(pay ? pay.amount_cents : en.amount),
+          amount: houseAmountLabel(en, pay),
           edit: '<button type="button" class="gx-pen' + (S.houseEditId === it.id ? ' on' : '') + '" data-action="edit-house" data-id="' + esc(it.id) +
             '" aria-label="Editar" title="Editar">' + (S.houseEditId === it.id ? ICON_CLOSE : ICON_PENCIL) + '</button>',
           detail: det
@@ -6060,7 +6091,8 @@
             '<input type="hidden" name="hitem" value="' + esc(it.id) + '">' +
             '<input type="hidden" name="hmonth" value="' + esc(month) + '">' +
             '<label>Importe (€)<input name="hamount" inputmode="decimal" required value="' +
-            GF.centsToInput(en.amount) + '"></label>' +
+            (en.est && !en.amount ? '' : GF.centsToInput(en.amount)) + '"></label>' +
+            (en.est && en.amount ? '<p class="muted">Es una estimación con el último valor: cámbialo por el importe real de la factura.</p>' : '') +
             '<label>Fecha<input name="hdate" type="date" required value="' + todayIso() + '"></label>' +
             '<label>Quién pagó<select name="hpaidby">' + payerOptions(personalNoCommon(it, month) ? it.split_member : null) + '</select></label>' +
             (personalNoCommon(it, month) ? '<p class="muted">Gasto personal: desde enero no sale de la cuenta común.</p>' : '') +
@@ -6172,7 +6204,7 @@
           '). Al guardar pasa a los meses marcados' + (diff ? ', con el importe de cada mes' : '') + '.</p>';
       }
     }
-    var perMonth = Object.keys(monthAmts).length > 0;
+    var perMonth = housePerMonth(it) || Object.keys(monthAmts).length > 0;
     return '<form id="house-item-form" class="card form">' +
       '<h2>' + (it ? 'Editar gasto' : 'Nuevo gasto') + '</h2>' +
       (d ? '<p class="muted">Copiado de un gasto extra. Revisa los datos y pulsa Guardar; el gasto extra no se cambia.</p>' : '') +
@@ -6196,7 +6228,7 @@
       '<option value="mes"' + (perMonth ? ' selected' : '') + '>Importe distinto cada mes</option></select></label>' +
       '<label data-amt-single' + (selMonths && perMonth ? ' class="hidden"' : '') + '>Importe mensual o de cada pago (€)<input name="hamount" inputmode="decimal" value="' +
       (amountCents != null ? GF.centsToInput(amountCents) : '') + '"></label>' +
-      houseMonthAmountsHtml(selMonths, monthAmts, perMonth) + legacyNote +
+      houseMonthAmountsHtml(selMonths, monthAmts, perMonth, it) + legacyNote +
       '<label>Reparto<select name="hsplit">' + splitOptionsHtml(true, curSplit) + '</select></label>' +
       '<label>Cuándo se suele pagar (aprox.)<select name="hwhen">' + payWhenOptions(it ? it.pay_when : d ? d.pay_when : '') + '</select></label>' +
       '<label>Primer mes (AAAA-MM, vacío si aún no se sabe)<input name="hstart" type="month" value="' +
@@ -6234,13 +6266,22 @@
   }
 
   // Importe de cada mes marcado (solo con "Importe distinto cada mes").
-  function houseMonthAmountsHtml(sel, amts, perMonth) {
+  function houseMonthAmountsHtml(sel, amts, perMonth, it) {
     amts = amts || {};
+    // En los meses vacíos se ve en gris el estimado que se usará la próxima vez que toque ese mes.
+    var ph = function (n) {
+      if (!housePerMonth(it)) return 'Vacío';
+      var m = viewMonth();
+      while (parseInt(m.slice(5, 7), 10) !== n) m = shiftMonth(m, 1);
+      var c = houseLastAmount(it, m);
+      return c ? 'est. ' + GF.centsToInput(c) : 'Vacío';
+    };
     return '<div class="month-amts' + (sel && perMonth ? '' : ' hidden') + '" data-month-amts>' +
+      '<p class="muted">Deja vacío el mes que aún no sepas. Se usará el último valor como estimado hasta que pongas el real.</p>' +
       MESES.map(function (n, i) {
         var on = sel && sel.indexOf(i + 1) !== -1;
         return '<label class="month-amt' + (on ? '' : ' hidden') + '" data-mamt="' + (i + 1) + '">' +
-          n.charAt(0).toUpperCase() + n.slice(1) + ' (€)<input name="hmamt' + (i + 1) + '" inputmode="decimal" value="' +
+          n.charAt(0).toUpperCase() + n.slice(1) + ' (€)<input name="hmamt' + (i + 1) + '" inputmode="decimal" placeholder="' + ph(i + 1) + '" value="' +
           (amts[i + 1] != null ? GF.centsToInput(amts[i + 1]) : '') + '"></label>';
       }).join('') + '</div>';
   }
@@ -6260,13 +6301,15 @@
     });
   }
 
-  // Importes de cada mes marcado con "Importe distinto cada mes". null si es importe único; false si falta o no vale alguno.
+  // Importes de cada mes marcado con "Importe distinto cada mes". Los vacíos no se guardan (se estiman).
+  // null si es importe único; false si alguno no vale.
   function houseMonthAmountsFromForm(form, months) {
     if (!months || !form.elements.hamtmode || form.elements.hamtmode.value !== 'mes') return null;
     var out = {}, bad = false;
     months.forEach(function (n) {
       var el = form.elements['hmamt' + n];
-      var c = el && el.value.trim() ? GF.parseEuros(el.value) : null;
+      if (!el || !el.value.trim()) return;
+      var c = GF.parseEuros(el.value);
       if (c === null || c < 0) { bad = true; return; }
       out[n] = c;
     });
@@ -6316,9 +6359,14 @@
     if (months && !months.length) { toast('Marca al menos un mes', true); return; }
     if (freq === 'anual' && !months) { toast('Un gasto anual: marca los meses en que se paga', true); return; }
     var monthAmts = houseMonthAmountsFromForm(form, months);
-    if (monthAmts === false) { toast('Pon el importe de cada mes marcado', true); return; }
-    // Con importe distinto cada mes, el importe general es el del primer mes marcado.
-    var amount = monthAmts ? monthAmts[months[0]] : GF.parseEuros(form.elements.hamount.value);
+    if (monthAmts === false) { toast('Hay un importe de un mes que no es válido', true); return; }
+    // Con importe distinto cada mes, el importe general es el del primer mes con importe;
+    // si están todos vacíos, el que ya tenía el gasto (o 0).
+    var amount = GF.parseEuros(form.elements.hamount.value);
+    if (monthAmts) {
+      var known = months.filter(function (n) { return monthAmts[n] != null; });
+      amount = known.length ? monthAmts[known[0]] : amount || 0;
+    }
     if (amount === null || amount < 0) { toast('Importe no válido', true); return; }
     if (!start) start = null;
     var payload = {
@@ -6812,7 +6860,7 @@
       var rows = houseEntries(month).map(function (en) {
         var pay = housePaymentOf(en.item.id, month);
         return { id: en.item.id, kind: 'house', cells: sheetCell(en.item.name) + sheetCell(houseGroupLabel(en.item)) +
-          sheetCell(GF.formatCents(pay ? pay.amount_cents : en.amount), 'num') + sheetCell(splitLabel(en.item)) +
+          sheetCell(houseAmountLabel(en, pay), 'num') + sheetCell(splitLabel(en.item)) +
           sheetCell(pay ? 'Pagado' : 'Pendiente', pay ? 'st-paid' : 'st-pend') +
           sheetCell(pay ? (pay.paid_by ? memberName(pay.paid_by) : 'Cuenta común') : '') +
           sheetCell(pay ? pay.payment_method : '') + sheetCell(pay ? fmtDate(pay.paid_on) : '') };
@@ -8176,7 +8224,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '186';
+  var APP_VERSION = '187';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
