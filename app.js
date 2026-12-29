@@ -2784,8 +2784,21 @@
   }
 
   // Lo que le toca transferir a un miembro en un mes (suma de su parte de cada gasto de casa).
+  // Gastos fijos del mes anterior que no se han cobrado (su parte de cada uno). Igual que el PDF.
+  function pendingPrevFor(uid, month) {
+    var prev = shiftMonth(month, -1), sum = 0;
+    houseEntries(prev).forEach(function (en) {
+      var it = en.item;
+      if (it.tickets || housePaymentOf(it.id, prev)) return;
+      var pct = pickFor(it.id, prev, uid);
+      if (pct === null) pct = defaultPctFor(it, uid);
+      sum += Math.round(en.amount * pct / 100);
+    });
+    return sum;
+  }
+
   function transferTotalFor(uid, month) {
-    var total = closingAdjustFor(uid, month);
+    var total = closingAdjustFor(uid, month) + pendingPrevFor(uid, month);
     houseEntries(month).forEach(function (en) {
       if (houseMonthOnCard(en.item.id, month)) return;
       var pct = pickFor(en.item.id, month, uid);
@@ -8387,7 +8400,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '196';
+  var APP_VERSION = '197';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
