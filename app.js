@@ -2984,6 +2984,7 @@
         '<p class="muted">Elige qué parte de cada gasto te toca y cuándo se suele pagar. La suma es lo que transfieres a la cuenta común.</p>' + rows
         : '<p class="empty">Este mes no hay gastos de casa.</p>') +
       '<div class="xfer-pdf"><span class="muted">PDF con el detalle de ' + esc(monthLabel(month)) + ':</span>' +
+      '<button type="button" class="btn mini" data-action="xfer-pdf-all" data-month="' + esc(month) + '">📄 Descargar los 2 PDF</button>' +
       S.members.map(function (m) {
         return '<button type="button" class="btn mini" data-action="xfer-pdf" data-id="' + esc(m.user_id) + '" data-month="' + esc(month) + '">📄 ' + esc(m.display_name) + '</button>';
       }).join('') + '</div></div>';
@@ -2991,7 +2992,7 @@
 
   // PDF de "Lo que transfiero" de una persona (versión 177): se pinta en #print-area y se abre Imprimir,
   // donde se elige "Guardar como PDF". El nombre del archivo sale del título de la página.
-  function transferPdf(uid, month) {
+  function transferPdf(uid, month, after) {
     var name = memberName(uid);
     var groups = {}, order = [], total = 0;
     var stage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
@@ -3073,9 +3074,22 @@
       document.title = oldTitle;
       area.innerHTML = '';
       window.removeEventListener('afterprint', done);
+      if (after) setTimeout(after, 400);
     };
     window.addEventListener('afterprint', done);
     setTimeout(function () { window.print(); }, 50);
+  }
+
+  // Dos PDF seguidos (uno por persona) del mes que se ve en Lo que transfiero.
+  function transferPdfAll(month) {
+    var ids = S.members.map(function (m) { return m.user_id; });
+    var i = 0;
+    var next = function () {
+      if (i >= ids.length) return;
+      var uid = ids[i++];
+      transferPdf(uid, month, next);
+    };
+    next();
   }
 
   // Porcentajes que se pueden elegir en "mi parte": 0, 100 y los de los repartos configurados.
@@ -8352,7 +8366,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '192';
+  var APP_VERSION = '193';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8845,6 +8859,7 @@
         renderTab();
         break;
       case 'xfer-pdf': transferPdf(el.getAttribute('data-id'), el.getAttribute('data-month')); break;
+      case 'xfer-pdf-all': transferPdfAll(el.getAttribute('data-month')); break;
       case 'accounts-open': openAccounts(el.getAttribute('data-month')); break;
       case 'accounts-hide': $('accounts').classList.add('hidden'); break;
       case 'accounts-close': closeAccountsMonth(el.getAttribute('data-month')); break;
