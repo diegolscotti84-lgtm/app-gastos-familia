@@ -1469,3 +1469,4 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .bal-log summary { cursor: pointer; }
 .bal-log-row { padding: 6px 0; border-top: 1px solid var(--line); }
 .bal-log-m { font-size: 0.85rem; }
+.gx-ring.done { display: flex; align-items: center; justify-content: center; color: var(--paid-line); font-weight: 800; font-size: 15px; line-height: 1; }

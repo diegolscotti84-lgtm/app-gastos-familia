@@ -5381,6 +5381,10 @@
     var ring = '<span class="gx-ring' + (left < 0 ? ' over' : left === 0 ? ' done' : '') + '" title="' + pct + ' % gastado">' +
       '<svg viewBox="0 0 22 22"><circle class="trk" cx="11" cy="11" r="9"/><circle class="val" cx="11" cy="11" r="9" stroke-dasharray="' +
       (C * pct / 100).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 11 11)"/></svg></span>';
+    // Mes cerrado antes de llegar al importe: se queda como tilde con lo realmente gastado.
+    if (closingOf(month) && left > 0) {
+      ring = '<span class="gx-ring done" title="Cerrado con ' + GF.formatCents(spent) + '">✓</span>';
+    }
     var det = '';
     if (open) {
       det = '<div class="gx-line">Gastado <b>' + GF.formatCents(spent) + '</b> de ' + GF.formatCents(target) + ' en ' + list.length +
@@ -8520,7 +8524,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '205';
+  var APP_VERSION = '206';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
