@@ -2160,16 +2160,23 @@
     var extra = have - need, left = extra - out;
     if (top.id !== x.id || (extra <= 0 && !out)) return '';
     var to = esc(accountShort(uid));
-    // Con algo ya enviado, siempre las mismas líneas: lo transferido, lo que resta y, si se envió de más, lo que falta en la común.
-    var head = !out ? 'Transferir <b>' + GF.formatCents(left) + '</b> a ' + to
-      : '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b></div>' +
-        '<div>Resta enviar: <b>' + GF.formatCents(Math.max(0, left)) + '</b>' + (left > 0 ? ' a ' + to : '') + '</div>' +
-        (left < 0 ? '<div>Falta en la cuenta común: <b>' + GF.formatCents(-left) + '</b></div>' : '');
-    return '<div class="inc-note' + (left === 0 ? ' ok' : '') + '"><div class="inc-note-t">' + head + '</div>' +
-      '<div>Ha entrado ' + GF.formatCents(have) + ' y le toca poner ' + GF.formatCents(need) + ': ' +
-        (extra >= 0 ? 'sobran <b>' + GF.formatCents(extra) : 'faltan <b>' + GF.formatCents(-extra)) + '</b>.</div>' +
-      (left > 0 ? '<div>Cuando ' + (out ? 'envíes lo que resta' : 'lo transfieras') + ', apúntalo con "− Salida".</div>' : '') +
-      (left < 0 ? '<div>Se envió de más. Cuando vuelva a la cuenta común, apúntalo con "+ Ingreso".</div>' : '') + '</div>';
+    // Texto de letra pequeña, con las frases exactas que pidió Diego.
+    var sobran = 'Ha entrado ' + GF.formatCents(have) + ' y le toca poner ' + GF.formatCents(need) + ': ' +
+      (extra >= 0 ? 'sobran <b>' + GF.formatCents(extra) + '</b>.' : 'faltan <b>' + GF.formatCents(-extra) + '</b>.');
+    var lines;
+    if (!out) {
+      lines = '<div>' + sobran + '</div><div>Transferir <b>' + GF.formatCents(left) + '</b> a ' + to + '.</div>' +
+        '<div>Cuando lo transfieras, apúntalo con "− Salida".</div>';
+    } else if (left < 0) {
+      lines = '<div>' + sobran + ' Transferido: <b>' + GF.formatCents(out) + '</b></div>' +
+        '<div>Falta en la cuenta común: <b>' + GF.formatCents(-left) + '</b>.</div><div>Se envió de más.</div>';
+    } else if (left > 0) {
+      lines = '<div>' + sobran + ' Ya transferido: <b>' + GF.formatCents(out) + '</b></div>' +
+        '<div>Resta enviar: <b>' + GF.formatCents(left) + '</b></div>';
+    } else {
+      lines = '<div>' + sobran + ' Transferido: <b>' + GF.formatCents(out) + '</b></div>';
+    }
+    return '<div class="inc-note' + (left === 0 && out ? ' ok' : '') + '">' + lines + '</div>';
   }
 
   // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
@@ -8671,7 +8678,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '219';
+  var APP_VERSION = '220';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
