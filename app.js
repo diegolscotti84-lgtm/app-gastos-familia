@@ -1175,13 +1175,12 @@
       html += '<div class="debt-card' + (open ? ' open' : '') + (sums.done ? ' done' : '') + '">' +
         '<div class="debt-head" data-action="toggle-debt-open" data-id="' + esc(d.id) + '" role="button" aria-expanded="' + (open ? 'true' : 'false') + '">' +
         debtRingHtml(sums.pct, sums.done) +
-        '<div class="item-main"><div class="item-title">' + esc(d.name) + '</div>' +
-        '<div class="debt-sub"><span class="debt-pill">' + (d.assigned_to ? esc(memberName(d.assigned_to)) : '50 / 50') + '</span>' +
-        (sums.done ? '<span class="debt-ok">Saldada</span>' : '') +
-        '<span>Saldado <b>' + GF.formatCents(sums.paid) + '</b> de <span class="nw">' + GF.formatCents(sums.total) + '</span></span>' +
-        '</div></div>' +
+        '<div class="item-main"><div class="item-title">' + esc(d.name) + '</div></div>' +
         '<div class="debt-amt">' + GF.formatCents(sums.rem) + '<small>' + (sums.done ? 'pendiente' : 'quedan') + '</small></div>' +
         '<button type="button" class="icon-btn debt-ic" data-action="edit-debt" data-id="' + esc(d.id) + '" aria-label="Editar" title="Editar">' + ICON_PENCIL + '</button>' +
+        // Lo saldado, siempre en una sola línea a todo el ancho de la tarjeta.
+        '<div class="debt-sub"><span class="debt-pill">' + (d.assigned_to ? esc(memberName(d.assigned_to)) : '50 / 50') + '</span>' +
+        '<span class="nw">Saldado <b>' + GF.formatCents(sums.paid) + '</b> de ' + GF.formatCents(sums.total) + '</span></div>' +
         '</div>';
       if (open) html += debtBodyHtml(d, sums);
       html += '</div>';
@@ -1230,6 +1229,8 @@
         '<label>Importe (€)<input name="pamount" inputmode="decimal" required placeholder="0,00"></label>' +
         '<button type="button" class="btn block" data-action="debt-fill-rem" data-id="' + esc(d.id) + '">Poner todo lo que queda (' + GF.formatCents(sums.rem) + ')</button>' +
         '<label>Fecha<input name="pdate" type="date" required value="' + todayIso() + '"></label>' +
+        '<label>Tipo<select name="pkind"><option value="now">Aportación: baja lo que queda</option>' +
+        '<option value="prev">Pago de un mes anterior, a repartir: no baja lo que queda</option></select></label>' +
         '<label>Quién paga<select name="ppaidby">' + payerOptions(null) + '</select></label>' +
         '<label>Cómo<select name="pmethod">' + methodOptions(null) + '</select></label>' +
         (d.assigned_to ? '' : '<p class="muted">Si la paga uno solo, el otro queda debiéndole la mitad en «Diferencias entre vosotros».</p>') +
@@ -1252,6 +1253,16 @@
           : '<button type="button" class="gx-pen danger" data-action="delete-debt-payment" data-id="' + esc(x.id) + '" aria-label="Borrar aportación" title="Borrar aportación">' + TRASH_SVG + '</button>') +
         '</div>';
     });
+    var prev = S.debtLedger.filter(function (l) { return l.debt_id === d.id && isPrevPayment(l) && !isVoided(l); });
+    if (prev.length) {
+      html += '<div class="debt-list-t">Pagos de meses anteriores, a repartir</div>';
+      prev.forEach(function (l) {
+        html += '<div class="item"><div class="item-main"><div class="item-title">' + fmtDate(l.origin_date) + ' · ' + esc(l.origin.split(PREV_MARK)[1]) + '</div>' +
+          '<div class="item-sub">Pagó ' + esc(memberName(l.creditor_id)) + ' · ' + esc(memberName(l.debtor_id)) +
+          (l.settled_on ? ' ya devolvió ' : ' debe ') + GF.formatCents(l.amount_cents) + '</div></div>' +
+          (l.settled_on ? '' : '<button type="button" class="gx-pen danger" data-action="void-prev-payment" data-id="' + esc(l.id) + '" aria-label="Quitar pago" title="Quitar pago">' + TRASH_SVG + '</button>') + '</div>';
+      });
+    }
     var charges = instOf(d.id).filter(isCardCharge);
     if (charges.length) {
       html += '<div class="debt-list-t">Cargos de tarjeta sumados a la deuda</div>';
@@ -1276,9 +1287,32 @@
       amount_cents: amt, origin: d.name + ' · aportación', origin_date: date, created_by: meId() };
   }
 
+  // Pago de un mes anterior: solo se guarda la diferencia (debt_ledger), con el importe pagado en el texto.
+  // No cambia el total ni lo que queda de la deuda, que ya está al día.
+  var PREV_MARK = ' · pago anterior a repartir: ';
+  // debt_ledger no permite borrar: lo quitado se cierra y se marca así para no enseñarlo como saldado.
+  var VOID_MARK = ' (anulada)';
+  function isPrevPayment(l) { return String(l.origin).indexOf(PREV_MARK) >= 0; }
+  function isVoided(l) { return String(l.origin).slice(-VOID_MARK.length) === VOID_MARK; }
+  function voidLedger(l) {
+    return sb.from('debt_ledger').update({ settled_on: todayIso(), settled_by: meId(), origin: l.origin + VOID_MARK }).eq('id', l.id);
+  }
+
+  function voidPrevPayment(id) {
+    var l = S.debtLedger.filter(function (x) { return x.id === id; })[0];
+    if (!l || l.settled_on || !window.confirm('¿Quitar este pago y la diferencia de ' + GF.formatCents(l.amount_cents) + '?')) return;
+    voidLedger(l).then(function (r) {
+      if (r.error) throw r.error;
+      toast('Pago quitado');
+      return loadAll();
+    }).then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { toast(errMsg(e), true); });
+  }
+
   function ledgerHtml() {
-    var open = S.debtLedger.filter(function (x) { return !x.settled_on; });
-    var done = S.debtLedger.length - open.length;
+    var all = S.debtLedger.filter(function (x) { return !isVoided(x); });
+    var open = all.filter(function (x) { return !x.settled_on; });
+    var done = all.length - open.length;
     if (!open.length && !done) return '';
     var s = '<div class="card"><h2>Diferencias entre vosotros</h2>' +
       '<p class="muted">Cuando uno paga al 100 % una aportación que era de los dos, el otro queda debiendo su parte hasta que se salde.</p>';
@@ -3705,10 +3739,26 @@
     var debtId = form.elements.pdebt.value;
     var d = S.debts.filter(function (x) { return x.id === debtId; })[0];
     if (!d) return;
+    var prev = form.elements.pkind.value === 'prev';
     var rem = debtSums(d).rem;
-    if (cents > rem) { toast('Solo quedan ' + GF.formatCents(rem) + ' por saldar', true); return; }
+    if (!prev && cents > rem) { toast('Solo quedan ' + GF.formatCents(rem) + ' por saldar', true); return; }
     var who = form.elements.ppaidby.value || null; // vacío = cuenta común
     var led = debtLedgerRow(d, who, cents, date);
+    if (prev) {
+      if (!who) { toast('Elige qué persona lo pagó. Lo que pagó la cuenta común no se reparte', true); return; }
+      if (!led) { toast('Esta deuda es solo de quien la pagó: no hay nada que repartir', true); return; }
+      led.origin = d.name + PREV_MARK + GF.formatCents(cents);
+      setBusy(form, true);
+      sb.from('debt_ledger').insert(led).then(function (r) {
+        if (r.error) throw r.error;
+        toast('Guardado: ' + memberName(led.debtor_id) + ' debe ' + GF.formatCents(led.amount_cents) + ' a ' + memberName(who));
+        return loadAll();
+      }).then(function () {
+        renderAll();
+        setTab('deudas');
+      }).catch(function (e) { failForm(form, e); });
+      return;
+    }
     setBusy(form, true);
     sb.from('debt_payments').insert({
       household_id: S.householdId,
@@ -3745,7 +3795,7 @@
       if (r.error) throw r.error;
       toast('Aportación borrada');
       if (!open) return null;
-      return sb.from('debt_ledger').update({ settled_on: todayIso(), settled_by: meId() }).eq('id', open.id).then(function (r2) {
+      return voidLedger(open).then(function (r2) {
         if (r2.error) toast('Aportación borrada, pero no la diferencia entre vosotros: ' + errMsg(r2.error), true);
       });
     }).then(loadAll).then(function () {
@@ -8900,6 +8950,7 @@
         if (fd && $('debt-pay-form')) $('debt-pay-form').elements.pamount.value = GF.centsToInput(debtSums(fd).rem);
         break;
       case 'undo-installment': undoInstallment(id); break;
+      case 'void-prev-payment': voidPrevPayment(id); break;
       case 'settle-ledger': settleLedger(id); break;
       case 'toggle-forgive':
         S.forgiveOpenId = S.forgiveOpenId === id ? null : id;

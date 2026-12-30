@@ -1176,15 +1176,15 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 /* Deudas: tarjeta plegable con anillo de progreso (misma paleta que Gastos Fijos y Extra) */
 .debt-card { background: var(--gx-card); border: 1px solid var(--gx-line); border-radius: 16px; margin-bottom: 10px; overflow: hidden; }
 .debt-card.done { opacity: .7; }
-.debt-head { display: flex; align-items: center; gap: 10px; padding: 12px; cursor: pointer; }
+.debt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px; cursor: pointer; }
 .debt-head .item-title { font-size: 1.05rem; }
-.debt-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--gx-muted); font-size: .85rem; margin-top: 3px; }
+.debt-head .item-main { flex: 1 1 0; min-width: 0; }
+.debt-sub { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--gx-muted); font-size: .85rem; }
 .debt-pill { border: 1px solid var(--gx-line); border-radius: 999px; padding: 0 8px; }
 .debt-sub b { color: var(--gx-ink); white-space: nowrap; }
 #deudas-content .nw { white-space: nowrap; }
 .debt-plan summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
 .debt-list-t { font-weight: 700; margin: 12px 0 4px; }
-.debt-ok { background: var(--paid-bg); color: var(--paid-line); border-radius: 999px; padding: 0 8px; font-weight: 700; }
 .debt-amt { font-weight: 800; font-size: 1.05rem; text-align: right; white-space: nowrap; }
 .debt-amt small { display: block; font-weight: 500; font-size: .75rem; color: var(--gx-muted); }
 .debt-ring { flex: 0 0 42px; height: 42px; position: relative; }
