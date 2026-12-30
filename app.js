@@ -1684,7 +1684,7 @@
 
   // Lo que aporta cada uno a la cuenta común, por partes (mismo cálculo que "Lo que transfiero" y el PDF).
   function transferPartsFor(uid, month) {
-    var r = { casa: 0, ninos: 0, personal: 0, pend: 0, adj: 0, total: 0 };
+    var r = { casa: 0, ninos: 0, personal: 0, pend: 0, late: 0, adj: 0, total: 0 };
     houseEntries(month).forEach(function (en) {
       if (notTransferred(en.item, month)) return;
       var pct = pickFor(en.item.id, month, uid);
@@ -1694,8 +1694,9 @@
       if (g === 'casa') r.casa += v; else if (g === 'otros') r.personal += v; else r.ninos += v;
     });
     r.pend = pendingPrevFor(uid, month);
+    r.late = latePaidFor(uid, month);
     r.adj = closingAdjustFor(uid, month);
-    r.total = r.casa + r.ninos + r.personal + r.pend + r.adj;
+    r.total = r.casa + r.ninos + r.personal + r.pend + r.late + r.adj;
     return r;
   }
 
@@ -1717,7 +1718,8 @@
       row('Casa 50 / 50', pa.casa, pb.casa) +
       row('Niños (70 / 30)', pa.ninos, pb.ninos) +
       row('Personal (100 %)', pa.personal, pb.personal) +
-      row('Pendiente de diciembre', pa.pend, pb.pend) +
+      row('Pendiente de ' + monthLabel(shiftMonth(month, -1)), pa.pend, pb.pend) +
+      (pa.late || pb.late ? row('De meses anteriores, pagado con dinero de ' + monthLabel(month), pa.late, pb.late) : '') +
       row('Ajuste del cierre', pa.adj, pb.adj) +
       '<tr class="share-tot"><td>Total a transferir</td><td class="num">' + GF.formatCents(pa.total) + '</td><td class="num">' +
       GF.formatCents(pb.total) + '</td><td class="num">' + GF.formatCents(tt) + '</td></tr></tbody></table>';
@@ -2243,6 +2245,15 @@
       var personal = soleOwnerOf(en.item) === uid;
       rows.push('<tr' + (personal ? ' class="xw-pers"' : '') + '><td>' + esc(en.item.hidden && uid !== meId() ? 'Gasto personal oculto' : en.item.name) +
         (personal ? ' <span class="bal-s">personal</span>' : '') + '</td><td class="num">' + pct + ' %</td><td class="num">' + GF.formatCents(part) + '</td></tr>');
+    });
+    var pend = pendingPrevFor(uid, month);
+    if (pend) {
+      need += pend;
+      rows.push('<tr><td>Pendiente de ' + esc(monthLabel(shiftMonth(month, -1))) + '</td><td></td><td class="num">' + GF.formatCents(pend) + '</td></tr>');
+    }
+    latePaidRows(uid, month).forEach(function (x) {
+      need += x.part;
+      rows.push('<tr><td>' + esc(x.name) + ' <span class="bal-s">de ' + esc(monthLabel(x.due)) + '</span></td><td class="num">' + x.pct + ' %</td><td class="num">' + GF.formatCents(x.part) + '</td></tr>');
     });
     var adj = closingAdjustFor(uid, month);
     if (adj) {
@@ -2917,8 +2928,34 @@
     return sum;
   }
 
+  // Gastos fijos de un mes anterior que se pagaron con el dinero de este mes (el agua de diciembre pagada el 29,
+  // ya con la nómina de enero): la parte de uid de cada uno. Cuenta el mes elegido a mano en el pago
+  // ("Pagado con el dinero de"); sin elegir, el que toca por la fecha del pago (payMonth).
+  // Si no se eligió y el gasto vuelve a tocar este mes (Google, Spotify...), no se suma: ya está en la previsión.
+  // Fuera: lo pagado con la cuenta de una persona, con tarjeta de crédito y el súper (va por tickets).
+  function latePaidRows(uid, month) {
+    var due = {}, rows = [];
+    houseEntries(month).forEach(function (en) { due[en.item.id] = true; });
+    S.housePayments.forEach(function (hp) {
+      if (hp.due_month >= month || payMonth(hp) !== month || hp.paid_by || houseOnCard(hp)) return;
+      if (!hp.budget_month && due[hp.item_id]) return;
+      var it = S.houseItems.filter(function (x) { return x.id === hp.item_id; })[0];
+      if (!it || it.tickets || outsideTransfer(it)) return;
+      var pct = pickFor(it.id, hp.due_month, uid);
+      if (pct === null) pct = defaultPctFor(it, uid);
+      var part = Math.round(hp.amount_cents * pct / 100);
+      if (!part) return;
+      rows.push({ name: it.hidden && uid !== meId() ? 'Gasto personal oculto' : it.name, amount: hp.amount_cents, pct: pct, part: part,
+        due: hp.due_month, paid: hp.paid_on, when: 'Pagado el ' + fmtDate(hp.paid_on) });
+    });
+    return rows.sort(function (x, y) { return x.paid < y.paid ? -1 : x.paid > y.paid ? 1 : 0; });
+  }
+  function latePaidFor(uid, month) {
+    return latePaidRows(uid, month).reduce(function (t, x) { return t + x.part; }, 0);
+  }
+
   function transferTotalFor(uid, month) {
-    var total = closingAdjustFor(uid, month) + pendingPrevFor(uid, month);
+    var total = closingAdjustFor(uid, month) + pendingPrevFor(uid, month) + latePaidFor(uid, month);
     houseEntries(month).forEach(function (en) {
       if (notTransferred(en.item, month)) return;
       var pct = pickFor(en.item.id, month, uid);
@@ -3070,6 +3107,24 @@
         ' · detalle en Balance de ' + esc(monthLabel(prev)) + '</div></div>' +
         '<button type="button" class="btn mini" data-action="accounts-open" data-month="' + esc(prev) + '">Ver</button></div>';
     }
+    // Igual que en el PDF: lo que quedó sin cobrar el mes anterior y lo de otro mes pagado con el dinero de este.
+    var pendPrev = pendingPrevFor(meId(), month);
+    if (pendPrev) {
+      total += pendPrev;
+      byStage.inicio += pendPrev;
+      rows += '<h3 class="grp-h grp-casa">Pendiente de ' + esc(monthLabel(shiftMonth(month, -1))) + ' <span class="muted">· mi parte ' + GF.formatCents(pendPrev) + '</span></h3>';
+    }
+    var late = latePaidRows(meId(), month);
+    if (late.length) {
+      var lateSum = late.reduce(function (t, x) { return t + x.part; }, 0);
+      total += lateSum;
+      byStage.inicio += lateSum;
+      rows += '<h3 class="grp-h grp-casa">De meses anteriores, pagado con dinero de ' + esc(monthLabel(month)) + ' <span class="muted">· mi parte ' + GF.formatCents(lateSum) + '</span></h3>' +
+        late.map(function (x) {
+          return '<div class="item xfer-row"><div class="item-main"><div class="item-title">' + esc(x.name) + ' · ' + esc(monthLabel(x.due)) + '</div>' +
+            '<div class="item-sub">' + esc(x.when) + ' · ' + GF.formatCents(x.amount) + ' · mi parte <b>' + GF.formatCents(x.part) + '</b> (' + x.pct + ' %)</div></div></div>';
+        }).join('');
+    }
     var order = [['casa', 'Casa · 50 / 50']];
     Object.keys(groups).filter(function (k) { return k.charAt(0) === 'r'; })
       .sort(function (a, b) { return parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10); })
@@ -3165,7 +3220,9 @@
       pend.rows.push({ name: it.name, amount: en.amount, pct: pct, part: part, when: payWhenLabel(it) });
       pend.sum += part;
     });
-    var pendSum = pend.sum;
+    // Gastos de un mes anterior ya pagados, pero con el dinero de este mes.
+    var late = { rows: latePaidRows(uid, month), sum: latePaidFor(uid, month) };
+    var pendSum = pend.sum + late.sum;
     stage.inicio += adj + pendSum;
     var parts = transferParts(stage);
     var stageNow = transferStageNow(month);
@@ -3196,6 +3253,12 @@
         pend.rows.map(function (r) {
           return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.when) + '</td><td class="num">' + GF.formatCents(r.amount) + '</td><td class="num">' + r.pct + ' %</td><td class="num">' + GF.formatCents(r.part) + '</td></tr>';
         }).join('') + '<tr class="pdf-sum"><td colspan="4">Subtotal</td><td class="num">' + GF.formatCents(pend.sum) + '</td></tr></tbody></table>';
+    }
+    if (late.rows.length) {
+      h += '<h2>Gastos fijos de meses anteriores pagados con dinero de ' + esc(monthLabel(month)) + '</h2><table class="pdf-t"><thead><tr><th>Gasto</th><th>Cuándo se pagó</th><th class="num">Importe</th><th class="num">%</th><th class="num">Le toca</th></tr></thead><tbody>' +
+        late.rows.map(function (r) {
+          return '<tr><td>' + esc(r.name) + ' (' + esc(monthLabel(r.due)) + ')</td><td>' + esc(r.when) + '</td><td class="num">' + GF.formatCents(r.amount) + '</td><td class="num">' + r.pct + ' %</td><td class="num">' + GF.formatCents(r.part) + '</td></tr>';
+        }).join('') + '<tr class="pdf-sum"><td colspan="4">Subtotal</td><td class="num">' + GF.formatCents(late.sum) + '</td></tr></tbody></table>';
     }
     if (adj) {
       h += '<h2>Ajuste del cierre de ' + esc(monthLabel(prev)) + '</h2><table class="pdf-t"><tbody>';
@@ -5311,6 +5374,14 @@
 
   // Mes del Balance en el que cuenta el pago de un gasto fijo: el elegido a mano (budget_month, SQL 53) o el de su fecha.
   function payMonth(hp) { return hp.budget_month || cycleMonthOf(hp.paid_on); }
+  // Opciones de "Pagado con el dinero de": automático (por la fecha) o un mes elegido a mano, del anterior al siguiente al del gasto.
+  function budgetMonthOptions(due, selected) {
+    var months = [shiftMonth(due, -1), due, shiftMonth(due, 1)];
+    if (selected && months.indexOf(selected) < 0) months.push(selected);
+    return '<option value=""' + (selected ? '' : ' selected') + '>Automático (por la fecha del pago)</option>' + months.map(function (m) {
+      return '<option value="' + esc(m) + '"' + (m === selected ? ' selected' : '') + '>' + esc(monthLabel(m)) + '</option>';
+    }).join('');
+  }
 
   // Cuotas de la casa que caen en un mes: { item, amount }
   function houseEntries(month) {
@@ -6351,6 +6422,8 @@
             '<label>Quién pagó<select name="hpaidby">' + payerOptions(personalNoCommon(it, month) ? it.split_member : null) + '</select></label>' +
             (personalNoCommon(it, month) ? '<p class="muted">Gasto personal: desde enero no sale de la cuenta común.</p>' : '') +
             '<label>Cómo<select name="hmethod">' + methodOptions(null) + '</select></label>' +
+            '<label>Pagado con el dinero de<select name="hbudget">' + budgetMonthOptions(month, null) + '</select></label>' +
+            '<p class="muted">Si se pagó justo en el cambio de mes, con la nómina del mes siguiente, elige ese mes: entrará en su transferencia y en su PDF.</p>' +
             '<label>Foto del ticket (opcional)<input name="hreceipt" type="file" accept="image/*"></label>' +
             '<button type="submit" class="btn primary block">Guardar pago</button>' +
             '</form>';
@@ -6497,10 +6570,7 @@
           '<input type="hidden" name="ppay" value="' + esc(pay.id) + '">' +
           '<label>Importe pagado este mes (€)<input name="pamount" inputmode="decimal" required value="' + GF.centsToInput(pay.amount_cents) + '"></label>' +
           '<label>Fecha del pago<input name="pdate" type="date" required value="' + esc(pay.paid_on || todayIso()) + '"></label>' +
-          ('budget_month' in pay ? '<label>Cuenta en el Balance de<select name="pbudget">' + [-1, 0, 1].map(function (k) {
-            var mm = shiftMonth(payMonth(pay), k);
-            return '<option value="' + mm + '"' + (k === 0 ? ' selected' : '') + '>' + esc(monthLabel(mm)) + '</option>';
-          }).join('') + '</select></label>' : '') +
+          ('budget_month' in pay ? '<label>Pagado con el dinero de<select name="pbudget">' + budgetMonthOptions(pay.due_month, pay.budget_month || null) + '</select></label>' : '') +
           '<label>Quién pagó<select name="ppaidby">' + payerOptions(pay.paid_by || null) + '</select></label>' +
           '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
           '<label>Cómo<select name="pmethod">' + methodOptions(pay.payment_method || null) + '</select></label>'
@@ -6714,7 +6784,7 @@
         !window.confirm('Es un gasto personal de ' + memberName(pItem.split_member) +
           ' y desde enero no debería salir de la cuenta común. ¿Guardarlo igualmente como pagado con la cuenta común?')) return;
     setBusy(form, true);
-    sb.from('house_payments').insert({
+    var row = {
       household_id: S.householdId,
       item_id: itemId,
       due_month: form.elements.hmonth.value,
@@ -6722,7 +6792,9 @@
       paid_on: date,
       paid_by: form.elements.hpaidby.value || null,
       payment_method: method || null
-    }).select().single().then(function (r) {
+    };
+    if (form.elements.hbudget && form.elements.hbudget.value) row.budget_month = form.elements.hbudget.value;
+    sb.from('house_payments').insert(row).select().single().then(function (r) {
       if (r.error) throw r.error;
       var f = form.elements.hreceipt && form.elements.hreceipt.files && form.elements.hreceipt.files[0];
       return (f ? uploadPayReceipt(r.data.id, f) : Promise.resolve()).then(function () { return r; });
@@ -6777,12 +6849,9 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha del pago no válida', true); return false; }
     var paidBy = el.ppaidby.value || null;
     var method = el.pmethod.value || null;
-    // Mes del Balance: solo se guarda si se eligió a mano uno distinto del que toca por la fecha.
+    // Mes con cuyo dinero se pagó: se guarda si se eligió a mano; en automático (null) manda la fecha del pago.
     var bm = old.budget_month || null;
-    if (el.pbudget) {
-      bm = el.pbudget.value !== payMonth(old) || old.budget_month ? el.pbudget.value : null;
-      if (bm === cycleMonthOf(date)) bm = null;
-    }
+    if (el.pbudget) bm = el.pbudget.value || null;
     if (bm === (old.budget_month || null) && cents === old.amount_cents && date === old.paid_on && paidBy === (old.paid_by || null) &&
         method === (old.payment_method || null)) return null;
     var row = {
@@ -8503,7 +8572,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '212';
+  var APP_VERSION = '213';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
