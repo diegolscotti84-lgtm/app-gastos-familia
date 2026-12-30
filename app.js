@@ -2931,12 +2931,14 @@
   // Gastos fijos de un mes anterior que se pagaron con el dinero de este mes (el agua de diciembre pagada el 29,
   // ya con la nómina de enero): la parte de uid de cada uno. Cuenta el mes elegido a mano en el pago
   // ("Pagado con el dinero de"); sin elegir, el que toca por la fecha del pago (payMonth).
-  // Si el gasto vuelve a tocar este mes (Google, Spotify...), salen los dos: el del mes anterior aquí y el de este en su grupo.
+  // Si no se eligió y el gasto vuelve a tocar este mes (Google, Spotify...), no se suma: ya está en la previsión.
   // Fuera: lo pagado con la cuenta de una persona, con tarjeta de crédito y el súper (va por tickets).
   function latePaidRows(uid, month) {
-    var rows = [];
+    var due = {}, rows = [];
+    houseEntries(month).forEach(function (en) { due[en.item.id] = true; });
     S.housePayments.forEach(function (hp) {
       if (hp.due_month >= month || payMonth(hp) !== month || hp.paid_by || houseOnCard(hp)) return;
+      if (!hp.budget_month && due[hp.item_id]) return;
       var it = S.houseItems.filter(function (x) { return x.id === hp.item_id; })[0];
       if (!it || it.tickets || outsideTransfer(it)) return;
       var pct = pickFor(it.id, hp.due_month, uid);
@@ -8570,7 +8572,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '214';
+  var APP_VERSION = '215';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
