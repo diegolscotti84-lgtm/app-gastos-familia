@@ -910,9 +910,9 @@
     var it = S.houseItems.filter(function (h) { return h.id === x.house_item_id; })[0];
     return !!(it && it.tickets && cardDebtFor(x.payment_method, x.movement_date));
   }
-  // Gasto extra previsto (aún sin confirmar): no cuenta en el Balance de la cuenta común hasta que se valide.
+  // Gasto de la cuenta común sin validar: no cuenta en el Balance hasta que se marque como validado.
   function isPrevisto(x) {
-    return !x.validated && /\(previsto, pendiente de confirmar\)/.test(x.description || '');
+    return x.kind === 'salida' && !x.validated;
   }
   function movOnCard(x) { return !!(x && x.kind === 'salida' && cardDebtFor(x.payment_method, x.movement_date) && !superCardTicket(x)); }
   // Gasto que sale de la cuenta común (o que el Santander tiene que devolver a una tarjeta de crédito).
