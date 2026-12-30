@@ -5137,6 +5137,9 @@
     if (item.end_month && month > item.end_month) return false;
     if (!monthAllowed(item, month)) return false;
     if (item.frequency === 'mensual' || item.frequency === 'anual') return true;
+    // Cada 2 meses con meses marcados: mandan esos meses. Si además se contara desde el primer mes, un gasto
+    // que empieza en enero con los meses pares marcados no tocaría nunca.
+    if (houseMonthsOf(item)) return true;
     return (monthIndex(month) - monthIndex(item.start_month)) % 2 === 0;
   }
 
@@ -6356,7 +6359,10 @@
         html += '<div class="item house-na"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + houseFreqTag(it) + '</div>' +
-          '</div><div class="item-amount">No aplica</div></div>';
+          '</div><div class="item-amount">No aplica</div>' +
+          '<button type="button" class="gx-pen' + (S.houseEditId === it.id ? ' on' : '') + '" data-action="edit-house" data-id="' + esc(it.id) +
+          '" aria-label="Editar" title="Editar">' + (S.houseEditId === it.id ? ICON_CLOSE : ICON_PENCIL) + '</button></div>';
+        html += inlineEdit(it.id);
     };
     if (view === 'fecha') {
       // Por fecha: una sola lista, por fecha de pago (o la prevista si aún no está pagado).
@@ -8496,7 +8502,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '210';
+  var APP_VERSION = '211';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
