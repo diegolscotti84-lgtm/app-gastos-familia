@@ -2158,15 +2158,18 @@
       if (m.amount_cents > top.amount_cents || (m.amount_cents === top.amount_cents && m.id < top.id)) top = m;
     });
     var extra = have - need, left = extra - out;
-    if (top.id !== x.id || extra <= 0) return '';
+    if (top.id !== x.id || (extra <= 0 && !out)) return '';
     var to = esc(accountShort(uid));
-    return '<div class="inc-note' + (left > 0 ? '' : ' ok') + '"><div class="inc-note-t">' +
-      (left > 0 && out ? '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b></div><div>Falta enviar: <b>' + GF.formatCents(left) + '</b> a ' + to + '</div>'
-        : left > 0 ? 'Transferir <b>' + GF.formatCents(left) + '</b> a ' + to : '✓ Ya está transferido a ' + to + ' lo que sobraba') + '</div>' +
-      '<div>Ha entrado ' + GF.formatCents(have) + ' y le toca poner ' + GF.formatCents(need) + ': sobran <b>' + GF.formatCents(extra) + '</b>.</div>' +
-      (out && left <= 0 ? '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b>.</div>' : '') +
-      (left < 0 ? '<div>Se han transferido ' + GF.formatCents(-left) + ' de más.</div>' : '') +
-      (left > 0 ? '<div>Cuando ' + (out ? 'envíes lo que falta' : 'lo transfieras') + ', apúntalo con "− Salida".</div>' : '') + '</div>';
+    // Con algo ya enviado, siempre las mismas líneas: lo transferido, lo que resta y, si se envió de más, lo que falta en la común.
+    var head = !out ? 'Transferir <b>' + GF.formatCents(left) + '</b> a ' + to
+      : '<div>Ya transferido a ' + to + ': <b>' + GF.formatCents(out) + '</b></div>' +
+        '<div>Resta enviar: <b>' + GF.formatCents(Math.max(0, left)) + '</b></div>' +
+        (left < 0 ? '<div>Falta en la cuenta común: <b>' + GF.formatCents(-left) + '</b></div>' : '');
+    return '<div class="inc-note' + (left === 0 ? ' ok' : '') + '"><div class="inc-note-t">' + head + '</div>' +
+      '<div>Ha entrado ' + GF.formatCents(have) + ' y le toca poner ' + GF.formatCents(need) + ': ' +
+        (extra >= 0 ? 'sobran <b>' + GF.formatCents(extra) : 'faltan <b>' + GF.formatCents(-extra)) + '</b>.</div>' +
+      (left > 0 ? '<div>Cuando ' + (out ? 'envíes lo que resta' : 'lo transfieras') + ', apúntalo con "− Salida".</div>' : '') +
+      (left < 0 ? '<div>Se envió de más. Cuando vuelva a la cuenta común, apúntalo con "+ Ingreso".</div>' : '') + '</div>';
   }
 
   // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
@@ -8570,7 +8573,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '216';
+  var APP_VERSION = '217';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
