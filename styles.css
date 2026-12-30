@@ -344,6 +344,7 @@ main { padding: 10px 10px 90px; }
 
 .house-na { background: var(--na-bg); color: var(--muted); }
 .house-na .item-amount { color: var(--muted); font-style: italic; }
+.house-na .na-acts { justify-content: flex-start; }
 
 .cat-head { margin: 8px 0 2px; font-weight: bold; color: var(--muted); font-size: 13px; }
 

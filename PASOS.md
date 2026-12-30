@@ -203,3 +203,8 @@ Supabase, **SQL Editor**, **New query**: pega todo `supabase/51_gastos_personale
 
 Para la frecuencia **Anual** y el importe distinto en cada mes de pago (p. ej. el seguro del hogar en agosto, septiembre y octubre), ejecuta una vez el SQL:
 Supabase, **SQL Editor**, **New query**: pega todo `supabase/52_importes_por_mes_y_anual.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.
+
+## 19. Marcar un gasto fijo como "No aplica este mes"
+
+Para poder quitar un gasto fijo solo de un mes, ejecuta una vez el SQL:
+Supabase, **SQL Editor**, **New query**: pega todo `supabase/54_no_aplica_este_mes.sql` y pulsa **Run**. Debe decir "Success". No borra datos y se puede ejecutar dos veces.

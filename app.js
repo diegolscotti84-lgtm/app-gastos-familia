@@ -288,6 +288,7 @@
   function writeHouseLog(name, prevIt, before, payload, isNew) {
     var parts = [];
     if (isNew) parts.push('gasto nuevo');
+    if (payload.note) parts.push(payload.note);
     if (prevIt && payload.amount_cents != null && payload.amount_cents !== prevIt.amount_cents) {
       parts.push('importe ' + GF.formatCents(prevIt.amount_cents) + ' → ' + GF.formatCents(payload.amount_cents));
     }
@@ -3434,6 +3435,40 @@
     }).catch(function (e) { toast(errMsg(e), true); });
   }
 
+  // "No aplica este mes": el gasto no cuenta en ese mes (ni en lo que transferís) y sigue igual en los demás.
+  function toggleHouseSkip(itemId, month, btn) {
+    var it = S.houseItems.filter(function (h) { return h.id === itemId; })[0];
+    if (!it || !month) return;
+    if (!('skip_months' in it)) { toast('Falta ejecutar el SQL 54 en Supabase', true); return; }
+    var on = !houseSkipped(it, month);
+    var before = houseImpact(month);
+    if (btn) btn.disabled = true;
+    // Se lee la lista guardada antes de cambiarla, por si la otra persona acaba de marcar otro mes.
+    sb.from('house_items').select('skip_months').eq('id', itemId).single().then(function (r) {
+      if (r.error) throw r.error;
+      var list = (r.data.skip_months || []).filter(function (m) { return m !== month; });
+      if (on) list = list.concat(month).sort();
+      return sb.from('house_items').update({ skip_months: list.length ? list : null }).eq('id', itemId).select('id').single();
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      S.houseEditId = null;
+      S.housePayItem = null;
+      toast(it.name + (on ? ': no aplica en ' : ': vuelve a aplicar en ') + monthLabel(month));
+      return loadAll();
+    }).then(function () {
+      // El registro de cambios lo ven los dos: un gasto oculto no se apunta.
+      if (it.hidden) return;
+      return writeHouseLog(it.name, it, before, { note: on ? 'no aplica este mes' : 'vuelve a aplicar este mes' }, false);
+    }).then(function () {
+      renderAll();
+      if (S.sheetEditId) { S.sheetEditId = null; renderTab(); openSheet(true); return; }
+      setTab('casa');
+    }).catch(function (e) {
+      if (btn) btn.disabled = false;
+      toast(errMsg(e), true);
+    });
+  }
+
   function savePayWhen(itemId, value) {
     sb.from('house_items').update({ pay_when: value || null }).eq('id', itemId).then(function (r) {
       if (r.error) throw r.error;
@@ -5518,10 +5553,27 @@
     }).join('');
   }
 
+  // Mes marcado a mano como "No aplica este mes" (house_items.skip_months, SQL 54).
+  // Si ese mes ya tiene un pago, manda el pago: el gasto sí cuenta.
+  function houseSkipped(it, month) {
+    return !!it && Array.isArray(it.skip_months) && it.skip_months.indexOf(month) !== -1 && !housePaymentOf(it.id, month);
+  }
+
+  // Botón "No aplica este mes" / "Sí aplica este mes" de un gasto fijo en el mes que se ve.
+  // Vacío si no procede: ya pagado, no toca ese mes o es el súper (va por tickets).
+  function houseSkipBtnHtml(it, month, cls) {
+    var skipped = houseSkipped(it, month);
+    if (!skipped && (it.tickets || housePaymentOf(it.id, month) ||
+        !houseEntries(month).some(function (en) { return en.item.id === it.id; }))) return '';
+    return '<button type="button" class="' + cls + '" data-action="toggle-house-skip" data-id="' + esc(it.id) + '" data-month="' + esc(month) + '">' +
+      (skipped ? '↩ Sí aplica este mes' : '🚫 No aplica este mes') + '</button>';
+  }
+
   // Cuotas de la casa que caen en un mes: { item, amount }
   function houseEntries(month) {
     var out = [];
     S.houseItems.forEach(function (it) {
+      if (houseSkipped(it, month)) return;
       if (it.frequency === 'fraccionado') {
         S.houseSchedule.forEach(function (sc) {
           if (sc.item_id === it.id && sc.due_month === month) out.push({ item: it, amount: sc.amount_cents });
@@ -6382,9 +6434,9 @@
     var step = it.frequency === 'bimestral' ? 2 : 1;
     var y = +pay.paid_on.slice(0, 4), m = +pay.paid_on.slice(5, 7) + step, d = +pay.paid_on.slice(8, 10);
     while (m > 12) { m -= 12; y++; }
-    // Con meses concretos, el siguiente mes elegido.
+    // Con meses concretos, el siguiente mes elegido. Se saltan los marcados como "No aplica este mes".
     var ms = houseMonthsOf(it);
-    for (var guard = 0; ms && ms.indexOf(m) === -1 && guard < 24; guard++) {
+    for (var guard = 0; ((ms && ms.indexOf(m) === -1) || houseSkipped(it, y + '-' + pad(m))) && guard < 24; guard++) {
       m += step;
       while (m > 12) { m -= 12; y++; }
     }
@@ -6526,6 +6578,7 @@
               ? '<button type="button" class="gx-pill" data-action="view-receipt" data-path="' + esc(pay.receipt_path) + '">' + ICON_TICKET + 'Ver ticket</button>'
               : pay && 'receipt_path' in pay ? '<button type="button" class="gx-pill" data-action="add-receipt-cam" data-id="' + esc(pay.id) + '">' + ICON_CAM + 'Foto</button>' +
                 '<button type="button" class="gx-pill" data-action="add-receipt" data-id="' + esc(pay.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
+            houseSkipBtnHtml(it, month, 'gx-pill') +
             '<button type="button" class="gx-pill danger" data-action="delete-house" data-id="' + esc(it.id) + '">' + TRASH_SVG + 'Borrar</button>' +
             '</div>';
         }
@@ -6568,6 +6621,7 @@
         html += '<div class="item house-na"><div class="item-main">' +
           '<div class="item-title">' + esc(it.name) + '</div>' +
           '<div class="item-sub">' + splitLabel(it) + houseFreqTag(it) + '</div>' +
+          (houseSkipped(it, month) ? '<div class="gx-acts na-acts">' + houseSkipBtnHtml(it, month, 'gx-pill') + '</div>' : '') +
           '</div><div class="item-amount">No aplica</div>' +
           '<button type="button" class="gx-pen' + (S.houseEditId === it.id ? ' on' : '') + '" data-action="edit-house" data-id="' + esc(it.id) +
           '" aria-label="Editar" title="Editar">' + (S.houseEditId === it.id ? ICON_CLOSE : ICON_PENCIL) + '</button></div>';
@@ -6711,6 +6765,7 @@
           '<label>Cómo<select name="pmethod">' + methodOptions(pay.payment_method || null) + '</select></label>'
         : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
+      (it ? houseSkipBtnHtml(it, viewMonth(), 'btn block') : '') +
       (it ? '<button type="button" class="btn danger block" data-action="delete-house" data-id="' + esc(it.id) + '">Borrar gasto</button>' : '') +
       '<button type="button" class="btn block" data-action="cancel-house">Cancelar</button>' +
       '</form>';
@@ -8702,7 +8757,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '222';
+  var APP_VERSION = '223';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9100,6 +9155,7 @@
         renderCasa();
         break;
       case 'delete-house': deleteHouseItem(id); break;
+      case 'toggle-house-skip': toggleHouseSkip(id, el.getAttribute('data-month'), el); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
       case 'shop-qty': changeShopQty(id, parseInt(el.getAttribute('data-delta'), 10) || 0); break;
