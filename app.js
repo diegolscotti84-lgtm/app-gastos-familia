@@ -2162,8 +2162,8 @@
     var to = esc(accountShort(uid));
     // Con algo ya enviado, siempre las mismas líneas: lo transferido, lo que resta y, si se envió de más, lo que falta en la común.
     var head = !out ? 'Transferir <b>' + GF.formatCents(left) + '</b> a ' + to
-      : '<div>Ya transferido a ' + to + ': <b>' + GF.formatCents(out) + '</b></div>' +
-        '<div>Resta enviar: <b>' + GF.formatCents(Math.max(0, left)) + '</b></div>' +
+      : '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b></div>' +
+        '<div>Resta enviar: <b>' + GF.formatCents(Math.max(0, left)) + '</b>' + (left > 0 ? ' a ' + to : '') + '</div>' +
         (left < 0 ? '<div>Falta en la cuenta común: <b>' + GF.formatCents(-left) + '</b></div>' : '');
     return '<div class="inc-note' + (left === 0 ? ' ok' : '') + '"><div class="inc-note-t">' + head + '</div>' +
       '<div>Ha entrado ' + GF.formatCents(have) + ' y le toca poner ' + GF.formatCents(need) + ': ' +
@@ -8573,7 +8573,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '217';
+  var APP_VERSION = '218';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
