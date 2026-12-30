@@ -1180,6 +1180,10 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .debt-head .item-title { font-size: 1.05rem; }
 .debt-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--gx-muted); font-size: .85rem; margin-top: 3px; }
 .debt-pill { border: 1px solid var(--gx-line); border-radius: 999px; padding: 0 8px; }
+.debt-sub b { color: var(--gx-ink); white-space: nowrap; }
+#deudas-content .nw { white-space: nowrap; }
+.debt-plan summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.debt-list-t { font-weight: 700; margin: 12px 0 4px; }
 .debt-ok { background: var(--paid-bg); color: var(--paid-line); border-radius: 999px; padding: 0 8px; font-weight: 700; }
 .debt-amt { font-weight: 800; font-size: 1.05rem; text-align: right; white-space: nowrap; }
 .debt-amt small { display: block; font-weight: 500; font-size: .75rem; color: var(--gx-muted); }
@@ -1188,7 +1192,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .debt-ring circle { fill: none; stroke-width: 4; }
 .debt-ring .trk { stroke: var(--soft); }
 .debt-ring .val { stroke: var(--gx-acc); stroke-linecap: round; }
-.debt-ring.done .val { stroke: var(--paid-line); }
 .debt-ring span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; letter-spacing: -.3px; font-weight: 800; }
 .icon-btn.debt-ic { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--gx-line); color: var(--gx-ink); }
 .debt-body { border-top: 1px solid var(--gx-line); margin: 0 12px; padding: 10px 0 12px; }
@@ -1235,9 +1238,6 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .debt-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--pend-bg); border: 1px solid var(--pend-line); }
 .debt-total span { font-size: .9rem; font-weight: 700; color: var(--gx-muted); }
 .debt-total b { font-size: 1.6rem; font-weight: 800; color: var(--pend-line); white-space: nowrap; }
-.inst-line { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--gx-line); border-radius: 12px; font-size: .9rem; color: var(--gx-ink); }
-.inst-line label { flex: 1 1 auto; margin: 0; font-weight: 600; }
-.inst-line input { flex: 0 0 72px; width: 72px; padding: 6px 8px; font-size: .95rem; text-align: center; min-height: 0; }
 .debt-add { display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--accent); color: #fff; font-weight: 700; }
 .debt-add-caret { font-size: 11px; opacity: .85; }
 /* Resúmenes de Gastos Fijos y Gastos Extra: cada uno en una línea, con etiquetas de color */
