@@ -5938,80 +5938,26 @@
     });
   }
 
-  // Cámara en la propia app (getUserMedia): vista previa y botón de disparo.
-  var camStream = null;
-
-  function closeCamera() {
-    if (camStream) {
-      camStream.getTracks().forEach(function (t) { t.stop(); });
-      camStream = null;
-    }
-    var box = document.getElementById('camera-box');
-    if (box) box.parentNode.removeChild(box);
-  }
-
-  function openCamera() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      toast('Este navegador no permite la cámara. Usa "Elegir foto de la galería".', true);
-      return;
-    }
-    closeCamera();
-    var box = document.createElement('div');
-    box.id = 'camera-box';
-    box.className = 'camera-box';
-    box.innerHTML = '<video id="camera-video" autoplay playsinline muted></video>' +
-      '<div class="camera-actions"><button type="button" class="btn primary" id="camera-shot">Tomar foto</button>' +
-      '<button type="button" class="btn" id="camera-cancel">Cancelar</button></div>';
-    document.body.appendChild(box);
-    document.getElementById('camera-cancel').onclick = closeCamera;
-    document.getElementById('camera-shot').onclick = takeShot;
-    // Se pide la máxima resolución de la cámara trasera (antes salía a la resolución por defecto, unos 640x480).
-    navigator.mediaDevices.getUserMedia({ video: {
-      facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 2160 }
-    }, audio: false })
-      .then(function (stream) {
-        camStream = stream;
-        document.getElementById('camera-video').srcObject = stream;
-      })
-      .catch(function () {
-        closeCamera();
-        toast('No se pudo abrir la cámara. Revisa el permiso, o usa "Elegir foto de la galería".', true);
-      });
-  }
-
-  // Pasa la foto hecha a la lectura del ticket.
-  function useShot(blob) {
-    closeCamera();
-    if (!blob) { toast('No se pudo hacer la foto', true); return; }
-    blob.name = 'ticket-' + Date.now() + '.jpg';
-    readTicketFile(blob);
-  }
-
-  // Foto a partir de la imagen de la vista previa (plan B si el móvil no deja hacer foto a resolución completa).
-  function shotFromVideo(video) {
-    var canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(useShot, 'image/jpeg', 0.92);
-  }
-
-  function takeShot() {
-    var video = document.getElementById('camera-video');
-    if (!video || !video.videoWidth) { toast('Espera un segundo a que se vea la imagen', true); return; }
-    var btn = document.getElementById('camera-shot');
-    if (btn) { btn.disabled = true; btn.textContent = 'Tomando foto…'; }
-    var track = camStream && camStream.getVideoTracks()[0];
-    // Foto de verdad a la resolución completa del sensor (con enfoque), donde el navegador lo permite (Chrome en Android).
-    if (track && typeof window.ImageCapture === 'function') {
-      try {
-        new window.ImageCapture(track).takePhoto().then(function (blob) {
-          if (blob && blob.size) useShot(blob); else shotFromVideo(video);
-        }).catch(function () { shotFromVideo(video); });
-        return;
-      } catch (e) { /* plan B abajo */ }
-    }
-    shotFromVideo(video);
+  // El almacén admite 10 MB por foto. Las cámaras de mucha resolución pueden pasarse: solo entonces se reduce a ~12 MP.
+  function fitUpload(file) {
+    if (!(file.size > 9500000)) return Promise.resolve(file);
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var done = function (f) { URL.revokeObjectURL(url); resolve(f || file); };
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var scale = Math.min(1, Math.sqrt(12000000 / (img.width * img.height)));
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(done, 'image/jpeg', 0.9);
+        } catch (e) { done(null); }
+      };
+      img.onerror = function () { done(null); };
+      img.src = url;
+    });
   }
 
   // Tarjeta por sus últimos 4 dígitos.
@@ -6099,11 +6045,12 @@
       if (!file) return null;
       var ext = (file.name && file.name.split('.').pop()) || 'jpg';
       var path = S.householdId + '/' + r.data.id + '.' + ext.toLowerCase();
-      return sb.storage.from('tickets').upload(path, file, { upsert: true, contentType: file.type || 'image/jpeg' })
-        .then(function (up) {
-          if (up.error) throw up.error;
-          return sb.from('account_movements').update({ receipt_path: path }).eq('id', r.data.id);
-        }).then(function (u) { if (u.error) throw u.error; });
+      return fitUpload(file).then(function (f) {
+        return sb.storage.from('tickets').upload(path, f, { upsert: true, contentType: f.type || 'image/jpeg' });
+      }).then(function (up) {
+        if (up.error) throw up.error;
+        return sb.from('account_movements').update({ receipt_path: path }).eq('id', r.data.id);
+      }).then(function (u) { if (u.error) throw u.error; });
     }).then(function () {
       S.ticketRead = null;
       toast('Gasto guardado');
@@ -8547,7 +8494,7 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '208';
+  var APP_VERSION = '209';
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8879,11 +8826,19 @@
         S.viewMonth = null;
         renderTab();
         break;
-      case 'read-ticket': openCamera(); break;
-      case 'read-ticket-gallery': $('ticket-file').click(); break;
+      // La foto se hace con la cámara del propio móvil (trasera, pantalla completa): <input capture> en index.html.
+      // Se limpia el destino por si antes se canceló una foto de Supermercado.
+      case 'read-ticket':
+        S.ticketTargetId = null;
+        $('ticket-cam').click();
+        break;
+      case 'read-ticket-gallery':
+        S.ticketTargetId = null;
+        $('ticket-file').click();
+        break;
       case 'scan-ticket':
         S.ticketTargetId = id;
-        openCamera();
+        $('ticket-cam').click();
         break;
       case 'scan-ticket-gallery':
         S.ticketTargetId = id;
