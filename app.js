@@ -3181,9 +3181,8 @@
       }).join('') + '</div></div>';
   }
 
-  // PDF de "Lo que transfiero" de una persona (versión 177): se pinta en #print-area y se abre Imprimir,
-  // donde se elige "Guardar como PDF". El nombre del archivo sale del título de la página.
-  function transferPdf(uid, month, after) {
+  // Contenido (HTML) del PDF de "Lo que transfiero" de una persona (versión 177).
+  function transferPdfHtml(uid, month) {
     var name = memberName(uid);
     var groups = {}, order = [], total = 0;
     var stage = { inicio: 0, mitad: 0, final: 0, sin: 0 };
@@ -3280,12 +3279,118 @@
           }).join('') + '</tbody></table>';
       }
     }
-    h += '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj + pendSum) + '</b></div>' +
+    return h + '<div class="pdf-total">Total a transferir: <b>' + GF.formatCents(total + adj + pendSum) + '</b></div>' +
       '<p class="pdf-foot">Generado con la app el ' + fmtDate(todayIso()) + '. Importes en euros.</p></div>';
+  }
+
+  function transferPdfTitle(uid, month) { return 'Transferencia ' + monthLabel(month) + ' - ' + memberName(uid); }
+
+  // Librerías para crear el archivo PDF (versión 219): jsPDF y su complemento de tablas (licencia MIT), en vendor/.
+  // Solo se cargan cuando se pide un PDF.
+  var PDF_LIBS = ['vendor/jspdf-4.2.1.umd.min.js', 'vendor/jspdf-autotable-5.0.9.min.js'];
+  var pdfLibsP = null;
+  function loadPdfMaker() {
+    if (pdfLibsP) return pdfLibsP;
+    var load = function (lib) {
+      return new Promise(function (resolve, reject) {
+        var sc = document.createElement('script');
+        sc.src = lib;
+        sc.onload = resolve;
+        sc.onerror = function () { reject(new Error('Sin conexión para crear el PDF')); };
+        document.head.appendChild(sc);
+      });
+    };
+    pdfLibsP = load(PDF_LIBS[0]).then(function () { return load(PDF_LIBS[1]); }).then(function () {
+      if (!window.jspdf || !window.jspdf.jsPDF.API.autoTable) throw new Error('Creador de PDF no disponible');
+      return window.jspdf.jsPDF;
+    });
+    pdfLibsP.catch(function () { pdfLibsP = null; }); // sin conexión: se vuelve a intentar la próxima vez
+    return pdfLibsP;
+  }
+
+  // Pasa el contenido a un archivo PDF (A4): títulos, párrafos y tablas, en el mismo orden.
+  function transferPdfBlob(JsPDF, html, title) {
+    var doc = new JsPDF({ unit: 'mm', format: 'a4' });
+    doc.setProperties({ title: title });
+    var M = 14, W = 210 - 2 * M, y = M;
+    // La letra del PDF no tiene el signo menos tipográfico: se cambia por el guion.
+    var txt = function (el) { return el.textContent.replace(/\u2212/g, '-').replace(/\s+/g, ' ').trim(); };
+    var room = function (h) { if (y + h > 297 - M) { doc.addPage(); y = M; } };
+    var write = function (t, size, bold, color) {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(size).setTextColor(color);
+      var lh = size * 0.3528 * 1.35;
+      doc.splitTextToSize(t, W).forEach(function (line) { room(lh); doc.text(line, M, y + lh * 0.75); y += lh; });
+    };
+    var box = document.createElement('template');
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.content.firstElementChild.children, function (el) {
+      if (el.tagName === 'H1') { write(txt(el), 18, true, 17); y += 1; return; }
+      if (el.tagName === 'H2') {
+        y += 4; room(24); // el título no se queda solo al final de la página
+        write(txt(el), 12.5, true, 17);
+        doc.setDrawColor(150).setLineWidth(0.2).line(M, y + 0.6, M + W, y + 0.6);
+        y += 2; return;
+      }
+      if (el.classList.contains('pdf-total')) {
+        y += 2; room(13);
+        doc.setDrawColor(17).setLineWidth(0.6).roundedRect(M, y, W, 11, 1.5, 1.5);
+        doc.setFont('helvetica', 'bold').setFontSize(14).setTextColor(17).text(txt(el), M + 3, y + 7.3);
+        y += 13; return;
+      }
+      if (el.tagName === 'TABLE') {
+        var cells = function (tr) {
+          return Array.prototype.map.call(tr.cells, function (c) {
+            return { content: txt(c), colSpan: c.colSpan, styles: {
+              halign: c.classList.contains('num') ? 'right' : 'left',
+              fontStyle: c.tagName === 'TH' || tr.classList.contains('pdf-sum') || (c.children.length === 1 && c.textContent === c.firstElementChild.textContent) ? 'bold' : 'normal' } };
+          });
+        };
+        doc.autoTable({
+          startY: y, margin: { left: M, right: M, top: M, bottom: M }, theme: 'plain', rowPageBreak: 'avoid',
+          head: el.tHead ? Array.prototype.map.call(el.tHead.rows, cells) : [],
+          body: Array.prototype.map.call(el.tBodies[0].rows, cells),
+          styles: { font: 'helvetica', fontSize: 9.5, textColor: 17, cellPadding: 1.1, lineColor: 215, lineWidth: { bottom: 0.15 } },
+          headStyles: { fillColor: [238, 238, 238] }
+        });
+        y = doc.lastAutoTable.finalY + 1; return;
+      }
+      var foot = el.classList.contains('pdf-foot');
+      if (foot) y += 3;
+      write(txt(el), foot ? 9 : 10.5, el.classList.contains('pdf-note'), foot ? 85 : 40);
+      y += 1;
+    });
+    return doc.output('blob');
+  }
+
+  // Guarda en Descargas el PDF de cada persona indicada. Si no se puede crear el archivo (sin conexión), abre Imprimir.
+  function saveTransferPdfs(uids, month) {
+    toast(uids.length > 1 ? 'Creando los PDF…' : 'Creando el PDF…');
+    loadPdfMaker().then(function (JsPDF) {
+      return uids.map(function (uid) {
+        var title = transferPdfTitle(uid, month);
+        return { name: title + '.pdf', blob: transferPdfBlob(JsPDF, transferPdfHtml(uid, month), title) };
+      });
+    }).then(function (files) {
+      // Con una pausa entre los dos: seguidos, algunos navegadores solo guardan el primero.
+      files.forEach(function (f, i) {
+        setTimeout(function () {
+          downloadBlob(f.blob, f.name, i < files.length - 1 ? '' : files.length > 1 ? 'Los ' + files.length + ' PDF se guardan en Descargas' : 'PDF guardado en Descargas');
+        }, i * 1200);
+      });
+    }, function (e) {
+      toast(errMsg(e) + '. Se abre la impresión: elige "Guardar como PDF".', true);
+      var i = 0;
+      var next = function () { if (i < uids.length) printTransferPdf(uids[i++], month, next); };
+      next();
+    }).catch(function (e) { toast('No se pudo guardar el PDF: ' + errMsg(e), true); });
+  }
+
+  // Alternativa sin conexión: se pinta en #print-area y se abre Imprimir. El nombre del archivo sale del título de la página.
+  function printTransferPdf(uid, month, after) {
     var area = $('print-area');
-    area.innerHTML = h;
+    area.innerHTML = transferPdfHtml(uid, month);
     var oldTitle = document.title;
-    document.title = 'Transferencia ' + monthLabel(month) + ' - ' + name;
+    document.title = transferPdfTitle(uid, month);
     document.body.classList.add('printing');
     var done = function () {
       document.body.classList.remove('printing');
@@ -3298,17 +3403,10 @@
     setTimeout(function () { window.print(); }, 50);
   }
 
-  // Dos PDF seguidos (uno por persona) del mes que se ve en Lo que transfiero.
-  function transferPdfAll(month) {
-    var ids = S.members.map(function (m) { return m.user_id; });
-    var i = 0;
-    var next = function () {
-      if (i >= ids.length) return;
-      var uid = ids[i++];
-      transferPdf(uid, month, next);
-    };
-    next();
-  }
+  function transferPdf(uid, month) { saveTransferPdfs([uid], month); }
+
+  // Los dos PDF (uno por persona) del mes que se ve en Lo que transfiero.
+  function transferPdfAll(month) { saveTransferPdfs(S.members.map(function (m) { return m.user_id; }), month); }
 
   // Porcentajes que se pueden elegir en "mi parte": 0, 100 y los de los repartos configurados.
   function pickValues(current) {
@@ -7623,13 +7721,13 @@
     }).catch(function (e) { toast('No se pudo crear el Excel: ' + errMsg(e), true); });
   }
 
-  function downloadBlob(blob, name) {
+  function downloadBlob(blob, name, msg) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-    toast('Excel descargado: ' + name);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    if (msg !== '') toast(msg || 'Excel descargado: ' + name);
   }
 
   var SHOP_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
@@ -8573,7 +8671,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '218';
+  var APP_VERSION = '219';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
