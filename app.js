@@ -910,6 +910,10 @@
     var it = S.houseItems.filter(function (h) { return h.id === x.house_item_id; })[0];
     return !!(it && it.tickets && cardDebtFor(x.payment_method, x.movement_date));
   }
+  // Gasto extra previsto (aún sin confirmar): no cuenta en el Balance de la cuenta común hasta que se valide.
+  function isPrevisto(x) {
+    return !x.validated && /\(previsto, pendiente de confirmar\)/.test(x.description || '');
+  }
   function movOnCard(x) { return !!(x && x.kind === 'salida' && cardDebtFor(x.payment_method, x.movement_date) && !superCardTicket(x)); }
   // Gasto que sale de la cuenta común (o que el Santander tiene que devolver a una tarjeta de crédito).
   function paidByPerson(x) { return !!(x.member_id && !superCardTicket(x)); }
@@ -1448,7 +1452,7 @@
     var incl = balIncludePersonal();
     var personal = [];
     S.movements.forEach(function (x) {
-      if (movementMonth(x) !== month) return;
+      if (movementMonth(x) !== month || isPrevisto(x)) return;
       if (movOnCard(x)) return; // tarjeta de crédito: va a su deuda, no a la cuenta común
       // Gastos pagados con una tarjeta personal: solo cuentan con el interruptor encendido.
       if (x.kind === 'salida' && paidByPerson(x)) {
@@ -1632,7 +1636,7 @@
       addPct(amount, pct === null ? defaultPctFor(it, a) : pct);
     });
     S.movements.forEach(function (x) {
-      if (x.kind !== 'salida' || paidByPerson(x) || movOnCard(x) || movementMonth(x) !== month) return;
+      if (x.kind !== 'salida' || paidByPerson(x) || movOnCard(x) || movementMonth(x) !== month || isPrevisto(x)) return;
       if (x.split_tbd) { addPct(x.amount_cents, null); return; }
       var pctA = x.split_pct === 50 ? 50 : (x.split_member === a ? x.split_pct : x.split_member === b ? 100 - x.split_pct : 50);
       addPct(x.amount_cents, pctA);
