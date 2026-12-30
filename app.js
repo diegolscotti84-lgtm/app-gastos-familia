@@ -2159,11 +2159,12 @@
     if (top.id !== x.id || extra <= 0) return '';
     var to = esc(accountShort(uid));
     return '<div class="inc-note' + (left > 0 ? '' : ' ok') + '"><div class="inc-note-t">' +
-      (left > 0 ? 'Transferir <b>' + GF.formatCents(left) + '</b> a ' + to : '✓ Ya está transferido a ' + to + ' lo que sobraba') + '</div>' +
+      (left > 0 && out ? '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b></div><div>Falta enviar: <b>' + GF.formatCents(left) + '</b> a ' + to + '</div>'
+        : left > 0 ? 'Transferir <b>' + GF.formatCents(left) + '</b> a ' + to : '✓ Ya está transferido a ' + to + ' lo que sobraba') + '</div>' +
       '<div>Ha entrado ' + GF.formatCents(have) + ' y le toca poner ' + GF.formatCents(need) + ': sobran <b>' + GF.formatCents(extra) + '</b>.</div>' +
-      (out ? '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b>.</div>' : '') +
+      (out && left <= 0 ? '<div>Ya transferido: <b>' + GF.formatCents(out) + '</b>.</div>' : '') +
       (left < 0 ? '<div>Se han transferido ' + GF.formatCents(-left) + ' de más.</div>' : '') +
-      (left > 0 ? '<div>Cuando lo transfieras, apúntalo con "− Salida".</div>' : '') + '</div>';
+      (left > 0 ? '<div>Cuando ' + (out ? 'envíes lo que falta' : 'lo transfieras') + ', apúntalo con "− Salida".</div>' : '') + '</div>';
   }
 
   // Fila de un movimiento de la cuenta común (ingreso o gasto extra), con editar y borrar.
@@ -8502,7 +8503,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '211';
+  var APP_VERSION = '212';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
