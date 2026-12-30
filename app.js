@@ -433,7 +433,7 @@
   // ---------- renderizado ----------
   function renderAll() {
     var tv = document.getElementById('top-version');
-    if (tv) tv.textContent = 'v1.' + APP_VERSION;
+    if (tv) tv.textContent = 'v' + verLabel(APP_VERSION);
     applyKidsMode();
     // Título: imagen 'Family Management App' (clara u oscura según el tema); en modo niños, texto.
     $('household-title').classList.toggle('is-kids', isKids());
@@ -661,12 +661,12 @@
 
   function renderAjustes() {
     var v = document.getElementById('app-version');
-    if (v) v.textContent = APP_VERSION;
+    if (v) v.textContent = verLabel(APP_VERSION);
     var us = document.getElementById('update-status');
     if (us) {
       var um = null;
       try { um = localStorage.getItem('gf_update_msg'); } catch (e) { um = null; }
-      us.textContent = (um ? um + ' · ' : '') + 'Versión instalada: ' + APP_VERSION;
+      us.textContent = (um ? um + ' · ' : '') + 'Versión instalada: ' + verLabel(APP_VERSION);
     }
     var me = memberRow(meId());
     $('profile-name').value = me ? me.display_name : '';
@@ -5570,11 +5570,11 @@
   function checkGemini() {
     var key = geminiKey();
     var out = $('gemini-model');
-    if (!key) { out.textContent = 'Sin clave propia: los tickets se leen en el servidor con la clave de la app (versión ' + APP_VERSION + ').'; return; }
+    if (!key) { out.textContent = 'Sin clave propia: los tickets se leen en el servidor con la clave de la app (versión ' + verLabel(APP_VERSION) + ').'; return; }
     S.geminiModels = null;
     out.textContent = 'Consultando modelos...';
     pickGeminiModels(key, function (err, list) {
-      out.textContent = err ? err.message : ('Modelo que usa la app: ' + list[0] + ' (app versión ' + APP_VERSION + ')');
+      out.textContent = err ? err.message : ('Modelo que usa la app: ' + list[0] + ' (app versión ' + verLabel(APP_VERSION) + ')');
     });
   }
 
@@ -5708,7 +5708,7 @@
         if (!res.ok) {
           var detail = '';
           try { detail = JSON.parse(body).error.message; } catch (e) { detail = body.slice(0, 160); }
-          cb(new Error('Gemini (modelo ' + model + ', app versión ' + APP_VERSION + ') respondió error ' + res.status + ': ' + detail));
+          cb(new Error('Gemini (modelo ' + model + ', app versión ' + verLabel(APP_VERSION) + ') respondió error ' + res.status + ': ' + detail));
           return;
         }
         var data;
@@ -5908,7 +5908,7 @@
       if (ticketJob !== job) return; // ya cancelada o caducada: se ignora la respuesta tardía
       stopTicketJob();
       var secs = Math.round((Date.now() - job.started) / 1000);
-      S.ticketRead = err ? { status: 'error', message: err.message, info: job.via + ' · ' + secs + ' s · app ' + APP_VERSION } :
+      S.ticketRead = err ? { status: 'error', message: err.message, info: job.via + ' · ' + secs + ' s · app ' + verLabel(APP_VERSION) } :
         { status: 'ok', data: data || {}, file: file, fromSuper: fromSuper,
           info: 'Leído con ' + (model || '?') + ' · ' + job.via + ' · ' + secs + ' s' };
       renderTab();
@@ -8494,7 +8494,13 @@
 
   // Perdón de deuda: oculto de momento. Poner en true para reactivarlo (el código y las tablas siguen).
   var FEATURE_PERDON = false;
-  var APP_VERSION = '209';
+  // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
+  // En pantalla se muestra con punto: 210 -> 2.10.
+  var APP_VERSION = '210';
+  function verLabel(v) {
+    v = String(v);
+    return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
+  }
 
   // ---------- modo de color: claro, oscuro o automático (sistema) ----------
   function themePref() {
@@ -8595,8 +8601,8 @@
     } catch (e) { expect = null; }
     if (!expect) return;
     var msg = expect === APP_VERSION
-      ? 'Actualizada a la versión ' + APP_VERSION + '.'
-      : 'No se pudo actualizar: sigue instalada la versión ' + APP_VERSION + ' y la última es la ' + expect +
+      ? 'Actualizada a la versión ' + verLabel(APP_VERSION) + '.'
+      : 'No se pudo actualizar: sigue instalada la versión ' + verLabel(APP_VERSION) + ' y la última es la ' + verLabel(expect) +
         '. Prueba a borrar datos del sitio en el navegador.';
     try { localStorage.setItem('gf_update_msg', msg); } catch (e) { /* ignorar */ }
   }
