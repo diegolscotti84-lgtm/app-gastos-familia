@@ -1481,8 +1481,11 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 /* Versión 229: botón miniatura para ocultar las deudas pagadas */
 .hide-done-wrap { display: flex; justify-content: flex-end; margin-top: 8px; }
 .hide-done-wrap .btn { padding: 4px 10px; font-size: 12px; }
-/* Versión 231: en las diferencias sin plan, los botones van debajo del texto */
-.ledger-item { display: block; }
-.ledger-item .item-main { width: 100%; }
-.ledger-item .btn-row { display: flex; gap: 8px; margin-top: 10px; }
-.ledger-item .btn-row .btn { flex: 1 1 0; min-width: 0; }
+/* Versión 233: Diferencias entre vosotros plegable; botones pequeños a la derecha */
+.diff-head { width: 100%; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; flex-wrap: wrap; }
+.diff-title { font-weight: 700; font-size: 1.1rem; }
+.diff-sum { margin-left: auto; color: var(--gx-muted); font-size: .9rem; text-align: right; }
+.ledger-item { display: flex; align-items: center; gap: 8px; }
+.ledger-item .item-main { flex: 1 1 0; min-width: 0; }
+.ledger-item .btn-row { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
+.ledger-item .btn-row .btn { padding: 3px 6px; font-size: 11px; white-space: nowrap; min-height: 0; }
