@@ -871,6 +871,17 @@
     return html;
   }
 
+  // "Quién pagó" de un gasto fijo personal: además, "cuenta común, con el aporte de su dueño" (own_contribution, SQL 55).
+  function housePayerOptions(it, selected, covered) {
+    var owner = soleOwnerOf(it);
+    if (!owner || !canCoverPayments()) return payerOptions(selected);
+    return payerOptions(covered ? 'aporte' : selected) + '<option value="aporte"' + (covered ? ' selected' : '') + '>' +
+      esc(COMMON_ACCOUNT) + ', con el aporte de ' + esc(memberName(owner)) + '</option>';
+  }
+  function canCoverPayments() {
+    return S.housePayments.some(function (hp) { return 'own_contribution' in hp; });
+  }
+
   // Formas de pago: las de Ajustes (tabla payment_methods, archivo 29) o, sin ella, la lista fija.
   function payMethods() {
     if (S.payMethods && S.payMethods.length) return S.payMethods;
@@ -1484,7 +1495,7 @@
       if (payMonth(hp) !== month || hp.paid_by || houseOnCard(hp)) return;
       var it = S.houseItems.filter(function (h) { return h.id === hp.item_id; })[0];
       var who = commonPaidPersonal(it, hp);
-      rows.push({ itemId: it ? it.id : null, date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents, warn: who });
+      rows.push({ itemId: it ? it.id : null, date: hp.paid_on, text: it ? it.name : 'Gasto fijo', sub: 'Gasto fijo' + (hp.payment_method ? ' · ' + hp.payment_method : ''), type: 'fijo', cents: -hp.amount_cents, warn: who, covered: coveredBy(it, hp) });
     });
     // Gastos personales (100 % de una persona) que salieron de la cuenta común, por persona.
     var warnBy = {};
@@ -1510,7 +1521,7 @@
         '<p>Es el dinero de la <b>cuenta común (Santander)</b> en este mes.</p>' +
         '<p><b>Saldo inicial</b> (si lo pones abajo) + <b>Entradas</b> (lo que ingresáis) − <b>Gastos fijos</b> y <b>Gastos extra</b> pagados desde la cuenta − <b>Salidas</b> (dinero que pasáis a vuestra cuenta) = <b>Saldo actual</b>.</p>' +
         '<p><b>Gastos fijos pendientes</b>: lo que aún falta por salir este mes. El <b>saldo previsto</b> es cómo quedará la cuenta cuando salgan.</p>' +
-        '<p>Los avisos naranjas son gastos personales (de una sola persona) que salieron del Santander. Los de gastos fijos (seguros…) ya van dentro de lo que transfiere su dueño, así que no hay que devolverlos otra vez. Pulsa el aviso para verlos.</p>' +
+        '<p>Los avisos naranjas son gastos personales (de una sola persona) que salieron del Santander. Los de gastos fijos (seguros…) ya van dentro de lo que transfiere su dueño, así que no hay que devolverlos otra vez. Pulsa el aviso para verlos y marca «Cubierto con el aporte de…» para que deje de salir.</p>' +
         '<p><b>Detalle</b> muestra cada movimiento y cómo va cambiando el saldo.</p></div>' : '') +
       (SHOW_PERSONAL_CARDS ? '<label class="bal-switch"><input type="checkbox" data-bal-personal' + (incl ? ' checked' : '') + '>' +
       '<span>Incluir tarjetas personales (ING)</span></label>' +
@@ -1555,7 +1566,8 @@
           pts.push(run);
           return '<tr class="' + r.type + '"><td>' + esc(r.date.slice(8, 10) + '/' + r.date.slice(5, 7)) + '</td>' +
             '<td><div class="bal-c">' + esc(r.text) + '</div><div class="bal-s">' + esc(r.sub) + '</div>' +
-            (r.warn ? '<div class="bal-s warn-txt">⚠ Gasto de ' + esc(r.warn) + ' pagado con la cuenta común</div>' : '') + '</td>' +
+            (r.warn ? '<div class="bal-s warn-txt">⚠ Gasto de ' + esc(r.warn) + ' pagado con la cuenta común</div>' : '') +
+            (r.covered ? '<div class="bal-s ok-txt">✓ Cubierto con el aporte de ' + esc(r.covered) + '</div>' : '') + '</td>' +
             '<td class="num bal-a">' + (r.cents >= 0 ? '+' : '−') + GF.formatCents(Math.abs(r.cents)) + '</td>' +
             '<td class="num bal-r' + (run < 0 ? ' neg' : '') + '">' + GF.formatCents(run) + '</td></tr>';
         }).join('');
@@ -3433,6 +3445,20 @@
       renderAll();
       setTab(S.tab);
     }).catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // Pago personal hecho con la cuenta común: marca o quita "cubierto con el aporte de su dueño". No cambia importes.
+  function toggleHouseCovered(payId, btn) {
+    var hp = S.housePayments.filter(function (x) { return x.id === payId; })[0];
+    if (!hp) return;
+    var on = !hp.own_contribution;
+    if (btn) btn.disabled = true;
+    sb.from('house_payments').update({ own_contribution: on }).eq('id', payId).select('id').single().then(function (r) {
+      if (r.error) throw r.error;
+      toast(on ? 'Marcado como cubierto con su aporte' : 'Marca quitada: vuelve el aviso');
+      return loadAll();
+    }).then(function () { renderAll(); })
+      .catch(function (e) { if (btn) btn.disabled = false; toast(errMsg(e), true); });
   }
 
   // "No aplica este mes": el gasto no cuenta en ese mes (ni en lo que transferís) y sigue igual en los demás.
@@ -5396,9 +5422,17 @@
   // Aviso: el pago salió de la cuenta común (sin "quién pagó") pero el gasto es de una sola persona.
   // Devuelve el nombre de esa persona, o null si no hay nada que avisar.
   function commonPaidPersonal(item, pay) {
+    if (!pay || pay.own_contribution) return null;
+    return commonPersonalOwner(item, pay);
+  }
+  function commonPersonalOwner(item, pay) {
     if (!pay || pay.paid_by || houseOnCard(pay)) return null;
     var owner = soleOwnerOf(item);
     return owner ? memberName(owner) : null;
+  }
+  // Nombre del dueño si el pago salió de la cuenta común pero está marcado como cubierto con su aporte.
+  function coveredBy(item, pay) {
+    return pay && pay.own_contribution ? commonPersonalOwner(item, pay) : null;
   }
   // Pagos de gastos fijos del mes que salieron de la cuenta común siendo de una sola persona
   // (la misma condición que el aviso de Balance). who = nombre de la persona, o null para todos.
@@ -6495,6 +6529,7 @@
     if (wf) {
       html += '<div class="card warn-filter"><p class="warn-txt"><b>⚠ Solo gastos ' + (wf.who ? 'de ' + esc(wf.who) + ' ' : 'personales ') +
         'pagados con la cuenta común</b> (' + entries.length + (entries.length === 1 ? ' gasto' : ' gastos') + ' · ' + GF.formatCents(paid) + ')</p>' +
+        '<p class="muted">Si su dueño ya puso ese dinero en la cuenta común, pulsa «Cubierto con el aporte de…» y el aviso desaparece.</p>' +
         '<p class="muted">Para corregir uno: pulsa ↩ (deshacer pago) y vuelve a marcarlo pagado poniendo quién lo pagó.</p>' +
         '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
       if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
@@ -6557,6 +6592,7 @@
         }
         var pay = en.pay || housePaymentOf(it.id, month);
         var warn = commonPaidPersonal(it, pay);
+        var covered = coveredBy(it, pay);
         var open = !!S.houseOpen[it.id];
         // Fila compacta (casilla, concepto, reparto, fecha, importe y lápiz); al tocarla se despliega el detalle.
         var det = '';
@@ -6579,6 +6615,7 @@
               : pay && 'receipt_path' in pay ? '<button type="button" class="gx-pill" data-action="add-receipt-cam" data-id="' + esc(pay.id) + '">' + ICON_CAM + 'Foto</button>' +
                 '<button type="button" class="gx-pill" data-action="add-receipt" data-id="' + esc(pay.id) + '">' + ICON_TICKET + 'Subir ticket</button>' : '') +
             houseSkipBtnHtml(it, month, 'gx-pill') +
+            (covered ? '<button type="button" class="gx-pill" data-action="toggle-house-covered" data-id="' + esc(pay.id) + '">↩ Quitar «cubierto con el aporte»</button>' : '') +
             '<button type="button" class="gx-pill danger" data-action="delete-house" data-id="' + esc(it.id) + '">' + TRASH_SVG + 'Borrar</button>' +
             '</div>';
         }
@@ -6592,7 +6629,9 @@
           date: pay ? fmtDate(pay.paid_on) : (houseDueDate(it, month) ? fmtDate(houseDueDate(it, month)) : 'sin fecha'),
           dateEst: !pay,
           warn: warn ? '⚠ Pagado con la cuenta común, pero es un gasto de ' + esc(warn) +
-            (personalNoCommon(it, month) ? '. Desde enero los gastos personales no salen de la cuenta común' : '') : '',
+            (personalNoCommon(it, month) ? '. Desde enero los gastos personales no salen de la cuenta común' : '') +
+            ('own_contribution' in pay ? '<div class="gx-acts"><button type="button" class="gx-pill" data-action="toggle-house-covered" data-id="' + esc(pay.id) + '">✓ Cubierto con el aporte de ' + esc(warn) + '</button></div>' : '')
+            : covered ? '<span class="ok-txt">✓ Pagado con la cuenta común, cubierto con el aporte de ' + esc(covered) + '</span>' : '',
           amount: houseAmountLabel(en, pay),
           edit: '<button type="button" class="gx-pen' + (S.houseEditId === it.id ? ' on' : '') + '" data-action="edit-house" data-id="' + esc(it.id) +
             '" aria-label="Editar" title="Editar">' + (S.houseEditId === it.id ? ICON_CLOSE : ICON_PENCIL) + '</button>',
@@ -6607,8 +6646,8 @@
             (en.est && !en.amount ? '' : GF.centsToInput(en.amount)) + '"></label>' +
             (en.est && en.amount ? '<p class="muted">Es una estimación con el último valor: cámbialo por el importe real de la factura.</p>' : '') +
             '<label>Fecha<input name="hdate" type="date" required value="' + todayIso() + '"></label>' +
-            '<label>Quién pagó<select name="hpaidby">' + payerOptions(personalNoCommon(it, month) ? it.split_member : null) + '</select></label>' +
-            (personalNoCommon(it, month) ? '<p class="muted">Gasto personal: desde enero no sale de la cuenta común.</p>' : '') +
+            '<label>Quién pagó<select name="hpaidby">' + housePayerOptions(it, personalNoCommon(it, month) ? it.split_member : null, false) + '</select></label>' +
+            (personalNoCommon(it, month) ? '<p class="muted">Gasto personal: desde enero no sale de la cuenta común' + (canCoverPayments() ? '. Si se cobra ahí y su dueño ya puso el dinero, elige «con el aporte de…»' : '') + '.</p>' : '') +
             '<label>Cómo<select name="hmethod">' + methodOptions(null) + '</select></label>' +
             '<label>Pagado con el dinero de<select name="hbudget">' + budgetMonthOptions(month, null) + '</select></label>' +
             '<p class="muted">Si se pagó justo en el cambio de mes, con la nómina del mes siguiente, elige ese mes: entrará en su transferencia y en su PDF.</p>' +
@@ -6760,7 +6799,7 @@
           '<label>Importe pagado este mes (€)<input name="pamount" inputmode="decimal" required value="' + GF.centsToInput(pay.amount_cents) + '"></label>' +
           '<label>Fecha del pago<input name="pdate" type="date" required value="' + esc(pay.paid_on || todayIso()) + '"></label>' +
           ('budget_month' in pay ? '<label>Pagado con el dinero de<select name="pbudget">' + budgetMonthOptions(pay.due_month, pay.budget_month || null) + '</select></label>' : '') +
-          '<label>Quién pagó<select name="ppaidby">' + payerOptions(pay.paid_by || null) + '</select></label>' +
+          '<label>Quién pagó<select name="ppaidby">' + housePayerOptions(it, pay.paid_by || null, !!pay.own_contribution) + '</select></label>' +
           '<p class="muted">Si no salió de la cuenta común, elige la persona: así no resta del balance de la cuenta.</p>' +
           '<label>Cómo<select name="pmethod">' + methodOptions(pay.payment_method || null) + '</select></label>'
         : '') +
@@ -6970,6 +7009,7 @@
     var method = form.elements.hmethod.value;
     var itemId = form.elements.hitem.value;
     var pItem = S.houseItems.filter(function (x) { return x.id === itemId; })[0];
+    var covered = form.elements.hpaidby.value === 'aporte';
     if (!form.elements.hpaidby.value && personalNoCommon(pItem, form.elements.hmonth.value) &&
         !window.confirm('Es un gasto personal de ' + memberName(pItem.split_member) +
           ' y desde enero no debería salir de la cuenta común. ¿Guardarlo igualmente como pagado con la cuenta común?')) return;
@@ -6980,9 +7020,10 @@
       due_month: form.elements.hmonth.value,
       amount_cents: cents,
       paid_on: date,
-      paid_by: form.elements.hpaidby.value || null,
+      paid_by: covered ? null : form.elements.hpaidby.value || null,
       payment_method: method || null
     };
+    if (covered) row.own_contribution = true;
     if (form.elements.hbudget && form.elements.hbudget.value) row.budget_month = form.elements.hbudget.value;
     sb.from('house_payments').insert(row).select().single().then(function (r) {
       if (r.error) throw r.error;
@@ -7037,19 +7078,21 @@
     if (cents === null || cents < 0) { toast('Importe del pago no válido', true); return false; }
     var date = el.pdate.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha del pago no válida', true); return false; }
-    var paidBy = el.ppaidby.value || null;
+    var covered = el.ppaidby.value === 'aporte';
+    var paidBy = covered ? null : el.ppaidby.value || null;
     var method = el.pmethod.value || null;
     // Mes con cuyo dinero se pagó: se guarda si se eligió a mano; en automático (null) manda la fecha del pago.
     var bm = old.budget_month || null;
     if (el.pbudget) bm = el.pbudget.value || null;
     if (bm === (old.budget_month || null) && cents === old.amount_cents && date === old.paid_on && paidBy === (old.paid_by || null) &&
-        method === (old.payment_method || null)) return null;
+        method === (old.payment_method || null) && covered === !!old.own_contribution) return null;
     var row = {
       household_id: S.householdId, item_id: old.item_id, due_month: old.due_month,
       amount_cents: cents, paid_on: date, paid_by: paidBy, payment_method: method
     };
     if (old.receipt_path) row.receipt_path = old.receipt_path;
     if (bm) row.budget_month = bm;
+    if (covered) row.own_contribution = true;
     return { old: old, row: row };
   }
 
@@ -7063,7 +7106,7 @@
       });
     }
     var restore = {};
-    ['household_id', 'item_id', 'due_month', 'amount_cents', 'paid_on', 'paid_by', 'payment_method', 'receipt_path', 'budget_month'].forEach(function (k) {
+    ['household_id', 'item_id', 'due_month', 'amount_cents', 'paid_on', 'paid_by', 'payment_method', 'receipt_path', 'budget_month', 'own_contribution'].forEach(function (k) {
       if (k in old) restore[k] = old[k];
     });
     return sb.from('house_payments').delete().eq('id', old.id).then(function (d) {
@@ -8757,7 +8800,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '223';
+  var APP_VERSION = '224';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9155,6 +9198,7 @@
         renderCasa();
         break;
       case 'delete-house': deleteHouseItem(id); break;
+      case 'toggle-house-covered': toggleHouseCovered(id, el); break;
       case 'toggle-house-skip': toggleHouseSkip(id, el.getAttribute('data-month'), el); break;
       case 'add-shop': addShopItem(el.getAttribute('data-kind')); break;
       case 'toggle-shop': toggleShop(id); break;
