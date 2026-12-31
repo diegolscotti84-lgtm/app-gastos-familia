@@ -1695,7 +1695,16 @@
     var done = all.length - open.length;
     var plans = S.debtPlans || [];
     if (!open.length && !done && !plans.length) return '';
-    var s = '<div class="card"><h2>Diferencias entre vosotros</h2>' +
+    // Resumen plegado: quién debe a quién y cuánto, o cuántas diferencias hay pendientes.
+    var sumOpen = open.reduce(function (t, x) { return t + x.amount_cents; }, 0);
+    var sameWay = open.length && open.every(function (x) { return x.debtor_id === open[0].debtor_id && x.creditor_id === open[0].creditor_id; });
+    var summary = !open.length ? 'Sin pendientes' : sameWay
+      ? memberName(open[0].debtor_id) + ' debe a ' + memberName(open[0].creditor_id) + ' ' + GF.formatCents(sumOpen)
+      : open.length + (open.length === 1 ? ' pendiente' : ' pendientes') + ' · ' + GF.formatCents(sumOpen);
+    var head = '<button type="button" class="diff-head" data-action="toggle-diff" aria-expanded="' + (S.diffOpen ? 'true' : 'false') + '">' +
+      '<span class="diff-title">Diferencias entre vosotros</span><span class="diff-sum">' + esc(summary) + '</span><span>' + (S.diffOpen ? '▾' : '▸') + '</span></button>';
+    if (!S.diffOpen) return '<div class="card">' + head + '</div>';
+    var s = '<div class="card">' + head +
       '<p class="muted">Cuando uno paga al 100 % una aportación que era de los dos, el otro queda debiendo su parte hasta que se salde.</p>';
     if (!open.length && !plans.length) s += '<p class="empty">No hay diferencias pendientes.</p>';
     plans.forEach(function (p) { s += planCardHtml(p); });
@@ -1704,8 +1713,8 @@
         ' debe a ' + esc(memberName(x.creditor_id)) + ' <b>' + GF.formatCents(x.amount_cents) + '</b></div>' +
         '<div class="item-sub">' + esc(x.origin) + ' · ' + fmtDate(x.origin_date) + '</div></div>' +
         '<div class="btn-row">' +
-        '<button type="button" class="btn" data-action="ledger-pay-open" data-id="' + esc(x.id) + '">Aportación puntual</button>' +
-        '<button type="button" class="btn primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div></div>';
+        '<button type="button" class="btn mini" data-action="ledger-pay-open" data-id="' + esc(x.id) + '">Aportación puntual</button>' +
+        '<button type="button" class="btn mini primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div></div>';
       if (S.ledgerPayOpenId === x.id) s += ledgerPayFormHtml(x);
       (S.ledgerPayments || []).filter(function (p) { return p.ledger_id === x.id; }).forEach(function (p) {
         s += '<div class="item"><div class="item-main"><div class="item-sub">' + fmtDate(p.paid_on) + ' · aportación puntual de ' + esc(memberName(p.paid_by)) + '</div></div>' +
@@ -9211,7 +9220,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '232';
+  var APP_VERSION = '233';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9469,6 +9478,7 @@
       case 'plan-pay-del': deletePlanPayment(id); break;
       case 'plan-delete': deletePlan(id); break;
       case 'toggle-hide-done': S.hideDone = !S.hideDone; renderDeudas(); break;
+      case 'toggle-diff': S.diffOpen = !S.diffOpen; renderDeudas(); break;
       case 'ledger-pay-open': S.ledgerPayOpenId = S.ledgerPayOpenId === id ? null : id; renderDeudas(); break;
       case 'ledger-pay-del': deleteLedgerPayment(id); break;
       case 'void-prev-payment': voidPrevPayment(id); break;
