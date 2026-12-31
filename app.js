@@ -1161,6 +1161,7 @@
   // Un plan agrupa diferencias de la misma pareja (quien debe y a quien cobra).
   // Cada aportación se reparte a partes iguales entre las diferencias del plan que aún deben algo;
   // lo que no cabe en una pasa a las demás. La cuota fija la transfiere quien debe, y quien cobra la resta de su aportación.
+  function ledgerById(id) { return S.debtLedger.filter(function (x) { return x.id === id; })[0] || null; }
   function planById(id) { return (S.debtPlans || []).filter(function (p) { return p.id === id; })[0] || null; }
   function planItemsOf(planId) { return (S.planItems || []).filter(function (x) { return x.plan_id === planId; }); }
   function planLedgersOf(planId) {
