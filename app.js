@@ -1705,8 +1705,10 @@
     // Plegado: un resumen de cada plan con lo saldado y lo que queda.
     var miniPlans = plans.map(function (p) {
       var t = planTotalOf(p.id), pd = planLedgersOf(p.id).reduce(function (a, l) { return a + ledgerPaid(l.id); }, 0);
-      return '<div class="plan-mini"><b>' + esc(p.name) + '</b> · saldado ' + GF.formatCents(pd) + ' de ' + GF.formatCents(t) +
-        ' · quedan ' + GF.formatCents(Math.max(0, t - pd)) + ' · cuota ' + GF.formatCents(p.monthly_cents) + '</div>';
+      var pc = pd >= t ? 100 : (t ? Math.floor(pd * 100 / t) : 0);
+      return '<div class="plan-mini">' + debtRingHtml(pc, pd >= t) + '<div class="plan-mini-t"><b>' + esc(p.name) + '</b> · saldado ' +
+        GF.formatCents(pd) + ' de ' + GF.formatCents(t) + ' · quedan ' + GF.formatCents(Math.max(0, t - pd)) +
+        ' · cuota ' + GF.formatCents(p.monthly_cents) + '</div></div>';
     }).join('');
     if (!S.diffOpen) return '<div class="card">' + head + miniPlans + '</div>';
     var s = '<div class="card">' + head +
@@ -9225,7 +9227,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '234';
+  var APP_VERSION = '235';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
