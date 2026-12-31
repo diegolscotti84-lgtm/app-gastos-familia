@@ -1700,11 +1700,12 @@
     if (!open.length && !plans.length) s += '<p class="empty">No hay diferencias pendientes.</p>';
     plans.forEach(function (p) { s += planCardHtml(p); });
     open.filter(function (x) { return !planInAnyPlan(x.id); }).forEach(function (x) {
-      s += '<div class="item"><div class="item-main"><div class="item-title">' + esc(memberName(x.debtor_id)) +
+      s += '<div class="item ledger-item"><div class="item-main"><div class="item-title">' + esc(memberName(x.debtor_id)) +
         ' debe a ' + esc(memberName(x.creditor_id)) + ' <b>' + GF.formatCents(x.amount_cents) + '</b></div>' +
         '<div class="item-sub">' + esc(x.origin) + ' · ' + fmtDate(x.origin_date) + '</div></div>' +
+        '<div class="btn-row">' +
         '<button type="button" class="btn" data-action="ledger-pay-open" data-id="' + esc(x.id) + '">Aportación puntual</button>' +
-        '<button type="button" class="btn primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div>';
+        '<button type="button" class="btn primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div></div>';
       if (S.ledgerPayOpenId === x.id) s += ledgerPayFormHtml(x);
       (S.ledgerPayments || []).filter(function (p) { return p.ledger_id === x.id; }).forEach(function (p) {
         s += '<div class="item"><div class="item-main"><div class="item-sub">' + fmtDate(p.paid_on) + ' · aportación puntual de ' + esc(memberName(p.paid_by)) + '</div></div>' +
@@ -9210,7 +9211,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '230';
+  var APP_VERSION = '231';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
