@@ -1542,8 +1542,8 @@
       '<p>Aportado en ' + esc(monthLabel(month)) + ': <b>' + GF.formatCents(monthPaid) + '</b></p>' +
       '<p>Tú debes: <b>' + GF.formatCents(myRem) + '</b>' +
       (p ? ' · ' + esc(partnerName()) + ' debe: <b class="nw">' + GF.formatCents(partnerRem) + '</b>' : '') + '</p>' +
-      '<button type="button" class="btn mini hide-done-btn" data-action="toggle-hide-done">' +
-      (S.hideDone ? 'Mostrar pagadas' : 'Ocultar pagadas') + '</button></div>';
+      '<div class="hide-done-wrap"><button type="button" class="btn mini" data-action="toggle-hide-done">' +
+      (S.hideDone ? 'Mostrar pagadas' : 'Ocultar pagadas') + '</button></div></div>';
 
     if (!S.debts.length) html += '<p class="empty">Todavía no hay deudas. Pulsa Añadir deuda.</p>';
 
@@ -9211,7 +9211,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '231';
+  var APP_VERSION = '232';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
