@@ -1331,11 +1331,10 @@
       return '<div class="item-sub">· ' + esc(String(l.origin).replace(' · aportación', '')) + ': saldado ' +
         GF.formatCents(ledgerPaid(l.id)) + ' de ' + GF.formatCents(l.amount_cents) + '</div>';
     }).join('');
-    if (rem > 0) {
-      html += '<div class="inout-btns"><button type="button" class="btn primary" data-action="plan-pay-open" data-id="' + esc(plan.id) + '">+ Registrar pago</button>' +
-        '<button type="button" class="btn" data-action="plan-edit-toggle" data-id="' + esc(plan.id) + '">Cuota o añadir deuda</button></div>';
-    }
-    html += '<div class="inout-btns"><button type="button" class="btn" data-action="plan-delete" data-id="' + esc(plan.id) + '">Eliminar plan</button></div>';
+    html += '<div class="plan-acts">' +
+      (rem > 0 ? '<button type="button" class="btn mini primary" data-action="plan-pay-open" data-id="' + esc(plan.id) + '">+ Registrar pago</button>' : '') +
+      '<button type="button" class="plan-ic" data-action="plan-edit-toggle" data-id="' + esc(plan.id) + '" aria-label="Editar plan" title="Editar">' + ICON_PENCIL + '</button>' +
+      '<button type="button" class="plan-ic danger" data-action="plan-delete" data-id="' + esc(plan.id) + '" aria-label="Eliminar plan" title="Eliminar plan">' + TRASH_SVG + '</button></div>';
     if (S.planPayOpenId === plan.id && rem > 0) html += planPayFormHtml(plan, rem);
     if (S.planEditId === plan.id) html += planEditFormHtml(plan);
     planPaymentsOf(plan.id).slice().sort(function (m, n) { return m.paid_on < n.paid_on ? 1 : m.paid_on > n.paid_on ? -1 : 0; }).forEach(function (p) {
@@ -1703,7 +1702,13 @@
       : open.length + (open.length === 1 ? ' pendiente' : ' pendientes') + ' · ' + GF.formatCents(sumOpen);
     var head = '<button type="button" class="diff-head" data-action="toggle-diff" aria-expanded="' + (S.diffOpen ? 'true' : 'false') + '">' +
       '<span class="diff-title">Diferencias entre vosotros</span><span class="diff-sum">' + esc(summary) + '</span><span>' + (S.diffOpen ? '▾' : '▸') + '</span></button>';
-    if (!S.diffOpen) return '<div class="card">' + head + '</div>';
+    // Plegado: un resumen de cada plan con lo saldado y lo que queda.
+    var miniPlans = plans.map(function (p) {
+      var t = planTotalOf(p.id), pd = planLedgersOf(p.id).reduce(function (a, l) { return a + ledgerPaid(l.id); }, 0);
+      return '<div class="plan-mini"><b>' + esc(p.name) + '</b> · saldado ' + GF.formatCents(pd) + ' de ' + GF.formatCents(t) +
+        ' · quedan ' + GF.formatCents(Math.max(0, t - pd)) + ' · cuota ' + GF.formatCents(p.monthly_cents) + '</div>';
+    }).join('');
+    if (!S.diffOpen) return '<div class="card">' + head + miniPlans + '</div>';
     var s = '<div class="card">' + head +
       '<p class="muted">Cuando uno paga al 100 % una aportación que era de los dos, el otro queda debiendo su parte hasta que se salde.</p>';
     if (!open.length && !plans.length) s += '<p class="empty">No hay diferencias pendientes.</p>';
@@ -9220,7 +9225,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '233';
+  var APP_VERSION = '234';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
