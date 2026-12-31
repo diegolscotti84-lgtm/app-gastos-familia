@@ -1496,3 +1496,9 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .plan-ic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .plan-ic.danger { color: #f87171; }
 .plan-acts .btn.mini { padding: 4px 8px; font-size: 12px; }
+/* Versión 235: aro con el porcentaje en el resumen plegado del plan */
+.plan-mini { display: flex; align-items: center; gap: 10px; }
+.plan-mini .debt-ring { flex: 0 0 30px; height: 30px; }
+.plan-mini .debt-ring svg { width: 30px; height: 30px; }
+.plan-mini .debt-ring span { font-size: 8px; }
+.plan-mini-t { min-width: 0; }
