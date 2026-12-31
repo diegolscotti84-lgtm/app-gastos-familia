@@ -1214,7 +1214,9 @@
   function planFormHtml(x) {
     return '<form id="plan-form" class="card form compact"><b>Plan de pagos de ' + GF.formatCents(x.amount_cents) + '</b>' +
       '<input type="hidden" name="pledger" value="' + esc(x.id) + '">' +
-      '<label>Número de cuotas<input name="pinst" inputmode="numeric" required value="24"></label>' +
+      '<label>Número de cuotas<select name="pinst">' +
+      [3, 6, 9, 12, 18, 24, 36].map(function (n) { return '<option value="' + n + '"' + (n === 24 ? ' selected' : '') + '>' + n + ' cuotas</option>'; }).join('') +
+      '</select></label>' +
       '<label>Primera cuota (mes)<input name="pstart" type="month" required value="' + esc(shiftMonth(currentMonth(), 2)) + '"></label>' +
       '<p class="muted">La cuota fija es el importe entre las cuotas, redondeado hacia arriba. Cada aportación extra baja lo que queda.</p>' +
       '<button type="submit" class="btn primary block">Crear plan</button></form>';
@@ -1235,7 +1237,7 @@
     if (!l) return;
     var n = parseInt(form.elements.pinst.value, 10);
     var start = form.elements.pstart.value;
-    if (!(n > 0) || n > 120) { toast('Número de cuotas no válido', true); return; }
+    if ([3, 6, 9, 12, 18, 24, 36].indexOf(n) < 0) { toast('Número de cuotas no válido', true); return; }
     if (!/^\d{4}-\d{2}$/.test(start)) { toast('Mes no válido', true); return; }
     var monthly = Math.ceil(l.amount_cents / n);
     setBusy(form, true);
