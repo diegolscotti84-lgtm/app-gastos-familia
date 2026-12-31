@@ -1480,3 +1480,8 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .form label.chk-row > input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; flex: 0 0 22px; margin: 0; padding: 0; }
 /* Versión 229: botón miniatura para ocultar las deudas pagadas */
 .hide-done-btn { float: right; margin: 0 0 4px 8px; padding: 4px 8px; font-size: 12px; }
+/* Versión 231: en las diferencias sin plan, los botones van debajo del texto */
+.ledger-item { display: block; }
+.ledger-item .item-main { width: 100%; }
+.ledger-item .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+.ledger-item .btn-row .btn { flex: 1 1 0; min-width: 0; }
