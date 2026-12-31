@@ -1215,7 +1215,7 @@
     return '<form id="plan-form" class="card form compact"><b>Plan de pagos de ' + GF.formatCents(x.amount_cents) + '</b>' +
       '<input type="hidden" name="pledger" value="' + esc(x.id) + '">' +
       '<label>Número de cuotas<select name="pinst">' +
-      [3, 6, 9, 12, 18, 24, 36].map(function (n) { return '<option value="' + n + '"' + (n === 24 ? ' selected' : '') + '>' + n + ' cuotas</option>'; }).join('') +
+      [3, 6, 9, 12, 18, 24, 36].map(function (n) { return '<option value="' + n + '"' + (n === 12 ? ' selected' : '') + '>' + n + ' cuotas</option>'; }).join('') +
       '</select></label>' +
       '<label>Primera cuota (mes)<input name="pstart" type="month" required value="' + esc(shiftMonth(currentMonth(), 2)) + '"></label>' +
       '<p class="muted">La cuota fija es el importe entre las cuotas, redondeado hacia arriba. Cada aportación extra baja lo que queda.</p>' +
