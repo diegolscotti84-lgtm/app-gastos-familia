@@ -1465,3 +1465,9 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .bal-log-m { font-size: 0.85rem; }
 .gx-ring-btn { background: none; border: 0; padding: 0; cursor: pointer; }
 .gx-ring.check { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 800; font-size: 14px; line-height: 1; border: 0; padding: 0; }
+
+/* Versión 225: plan de pagos de cada diferencia entre vosotros */
+.plan-box { border-top: 1px dashed var(--gx-line); margin: 4px 0 10px; padding-top: 10px; }
+.plan-head { display: flex; align-items: center; gap: 10px; }
+.plan-head .item-main { min-width: 0; }
+.plan-box .chk { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; }
