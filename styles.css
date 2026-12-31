@@ -1474,3 +1474,7 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .chk-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--gx-line); font-size: 14px; }
 .chk-row input { width: 20px; height: 20px; flex: 0 0 auto; margin: 0; }
 .plan-preview { font-weight: 700; margin: 4px 0; }
+/* Versión 227: casillas del plan de pagos, texto a la izquierda y casilla a la derecha */
+.form label.chk-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.form label.chk-row > span { flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+.form label.chk-row > input[type="checkbox"] { width: 22px; height: 22px; flex: 0 0 22px; margin: 0; }
