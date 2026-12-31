@@ -1541,12 +1541,15 @@
       '<p>Saldado <b>' + GF.formatCents(totalPaid) + '</b> de ' + GF.formatCents(totalAll) + '</p>' +
       '<p>Aportado en ' + esc(monthLabel(month)) + ': <b>' + GF.formatCents(monthPaid) + '</b></p>' +
       '<p>Tú debes: <b>' + GF.formatCents(myRem) + '</b>' +
-      (p ? ' · ' + esc(partnerName()) + ' debe: <b class="nw">' + GF.formatCents(partnerRem) + '</b>' : '') + '</p></div>';
+      (p ? ' · ' + esc(partnerName()) + ' debe: <b class="nw">' + GF.formatCents(partnerRem) + '</b>' : '') + '</p>' +
+      '<button type="button" class="btn mini hide-done-btn" data-action="toggle-hide-done">' +
+      (S.hideDone ? 'Mostrar pagadas' : 'Ocultar pagadas') + '</button></div>';
 
     if (!S.debts.length) html += '<p class="empty">Todavía no hay deudas. Pulsa Añadir deuda.</p>';
 
     S.debts.forEach(function (d) {
       var sums = debtSums(d);
+      if (S.hideDone && sums.done) return;
       var open = S.openDebtId === d.id;
       // Tarjeta plegable: al tocar la cabecera se abre o se cierra. El lápiz edita.
       html += '<div class="debt-card' + (open ? ' open' : '') + (sums.done ? ' done' : '') + '">' +
@@ -9207,7 +9210,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '229';
+  var APP_VERSION = '230';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9464,6 +9467,7 @@
       case 'plan-edit-toggle': S.planEditId = S.planEditId === id ? null : id; renderDeudas(); break;
       case 'plan-pay-del': deletePlanPayment(id); break;
       case 'plan-delete': deletePlan(id); break;
+      case 'toggle-hide-done': S.hideDone = !S.hideDone; renderDeudas(); break;
       case 'ledger-pay-open': S.ledgerPayOpenId = S.ledgerPayOpenId === id ? null : id; renderDeudas(); break;
       case 'ledger-pay-del': deleteLedgerPayment(id); break;
       case 'void-prev-payment': voidPrevPayment(id); break;
