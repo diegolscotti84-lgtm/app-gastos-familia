@@ -1273,7 +1273,7 @@
           ' debe a ' + esc(memberName(x.creditor_id)) + ' <b>' + GF.formatCents(x.amount_cents) + '</b> · ' + esc(x.origin) + '</label>';
       }).join('') +
       '<label>Número de cuotas<select name="pinst">' +
-      [3, 6, 9, 12, 18, 24, 36].map(function (n) { return '<option value="' + n + '"' + (n === 12 ? ' selected' : '') + '>' + n + ' cuotas</option>'; }).join('') +
+      [3, 6, 9, 12, 18, 24, 30].map(function (n) { return '<option value="' + n + '"' + (n === 12 ? ' selected' : '') + '>' + n + ' cuotas</option>'; }).join('') +
       '</select></label>' +
       '<label>Primera cuota (mes)<input name="pstart" type="month" required value="' + esc(first) + '"></label>' +
       '<p class="muted">La cuota fija es el total entre las cuotas, redondeado hacia arriba. Cada aportación se reparte a partes iguales entre las deudas del plan que aún deben.</p>' +
@@ -1312,7 +1312,7 @@
     }
     var n = parseInt(form.elements.pinst.value, 10);
     var start = form.elements.pstart.value;
-    if ([3, 6, 9, 12, 18, 24, 36].indexOf(n) < 0) { toast('Número de cuotas no válido', true); return; }
+    if ([3, 6, 9, 12, 18, 24, 30].indexOf(n) < 0) { toast('Número de cuotas no válido', true); return; }
     if (!/^\d{4}-\d{2}$/.test(start)) { toast('Mes no válido', true); return; }
     var name = (form.elements.pname.value || '').trim() || 'Plan de pagos';
     var total = ls.reduce(function (t, l) { return t + l.amount_cents; }, 0);
