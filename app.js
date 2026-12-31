@@ -1290,7 +1290,8 @@
       '</select></label>' +
       '<label>Primera cuota (mes)<input name="pstart" type="month" required value="' + esc(first) + '"></label>' +
       '<p id="plan-preview" class="plan-preview">Marca las deudas para ver la cuota.</p>' +
-      '<button type="submit" class="btn primary block">Crear plan</button></form>';
+      '<button type="submit" class="btn primary block">Crear plan</button>' +
+      '<button type="button" class="btn block" data-action="plan-new-toggle">Cancelar</button></form>';
   }
 
   function planPayFormHtml(plan, rem) {
@@ -1301,7 +1302,8 @@
       '<label>Fecha<input name="pdate" type="date" required value="' + todayIso() + '"></label>' +
       '<label>Si es cuota, de qué mes<input name="pdue" type="month" value="' + esc(currentMonth()) + '"></label>' +
       '<p class="muted">Se reparte a partes iguales entre las deudas del plan que aún deben.</p>' +
-      '<button type="submit" class="btn primary block">Guardar pago</button></form>';
+      '<button type="submit" class="btn primary block">Guardar pago</button>' +
+      '<button type="button" class="btn block" data-action="plan-pay-open" data-id="' + esc(plan.id) + '">Cancelar</button></form>';
   }
 
   function planEditFormHtml(plan) {
@@ -1312,7 +1314,8 @@
       '<label>Añadir una deuda al plan<select name="padd"><option value="">No añadir ninguna</option>' +
       addable.map(function (l) { return '<option value="' + esc(l.id) + '">' + esc(l.origin) + ' · ' + GF.formatCents(l.amount_cents) + '</option>'; }).join('') +
       '</select></label>' +
-      '<button type="submit" class="btn primary block">Guardar</button></form>';
+      '<button type="submit" class="btn primary block">Guardar</button>' +
+      '<button type="button" class="btn block" data-action="plan-edit-toggle" data-id="' + esc(plan.id) + '">Cancelar</button></form>';
   }
 
   function savePlanCreate(form) {
