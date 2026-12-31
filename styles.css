@@ -1470,3 +1470,4 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .plan-box { border-top: 1px dashed var(--gx-line); margin: 4px 0 10px; padding-top: 10px; }
 .plan-head { display: flex; align-items: center; gap: 10px; }
 .plan-head .item-main { min-width: 0; }
+.plan-box .chk { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; }
