@@ -1264,20 +1264,32 @@
     return html + '</div>';
   }
 
+  // Vista previa: total marcado, y cuota fija que saldría con las cuotas elegidas.
+  function planPreview(form) {
+    var ids = Array.prototype.slice.call(form.querySelectorAll('input[name="pitems"]:checked')).map(function (c) { return c.value; });
+    var box = form.querySelector('#plan-preview');
+    if (!box) return;
+    if (!ids.length) { box.textContent = 'Marca las deudas para ver la cuota.'; return; }
+    var total = ids.reduce(function (t, id) { var l = ledgerById(id); return t + (l ? l.amount_cents : 0); }, 0);
+    var n = parseInt(form.elements.pinst.value, 10);
+    box.textContent = 'Total a saldar: ' + GF.formatCents(total) + ' · cuota de ' + GF.formatCents(Math.ceil(total / n)) +
+      ' al mes durante ' + n + ' cuotas';
+  }
+
   function planFormHtml(list) {
     var first = shiftMonth(currentMonth(), 2);
     return '<form id="plan-form" class="card form compact"><b>Nuevo plan de pagos</b>' +
       '<label>Nombre<input name="pname" maxlength="60" value="Plan de pagos"></label>' +
       '<b class="muted">Diferencias que incluye (todas de la misma persona a la misma)</b>' +
       list.map(function (x) {
-        return '<label class="chk"><input type="checkbox" name="pitems" value="' + esc(x.id) + '"> ' + esc(memberName(x.debtor_id)) +
-          ' debe a ' + esc(memberName(x.creditor_id)) + ' <b>' + GF.formatCents(x.amount_cents) + '</b> · ' + esc(x.origin) + '</label>';
+        return '<label class="chk-row"><span>' + esc(x.origin) + ' <b>' + GF.formatCents(x.amount_cents) + '</b></span>' +
+          '<input type="checkbox" name="pitems" value="' + esc(x.id) + '"></label>';
       }).join('') +
       '<label>Número de cuotas<select name="pinst">' +
       [3, 6, 9, 12, 18, 24, 30].map(function (n) { return '<option value="' + n + '"' + (n === 12 ? ' selected' : '') + '>' + n + ' cuotas</option>'; }).join('') +
       '</select></label>' +
       '<label>Primera cuota (mes)<input name="pstart" type="month" required value="' + esc(first) + '"></label>' +
-      '<p class="muted">La cuota fija es el total entre las cuotas, redondeado hacia arriba. Cada aportación se reparte a partes iguales entre las deudas del plan que aún deben.</p>' +
+      '<p id="plan-preview" class="plan-preview">Marca las deudas para ver la cuota.</p>' +
       '<button type="submit" class="btn primary block">Crear plan</button></form>';
   }
 
@@ -1599,6 +1611,12 @@
         '<div class="item-sub">' + esc(x.origin) + ' · ' + fmtDate(x.origin_date) + '</div></div>' +
         '<button type="button" class="btn primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div>';
     });
+    var looseOpen = open.filter(function (x) { return !planInAnyPlan(x.id); });
+    if (looseOpen.length) {
+      var toSettle = looseOpen.reduce(function (t, x) { return t + x.amount_cents; }, 0);
+      s += '<div class="item"><div class="item-main"><div class="item-title">Total a saldar: ' + GF.formatCents(toSettle) + '</div>' +
+        '<div class="item-sub">' + looseOpen.length + (looseOpen.length === 1 ? ' deuda sin plan' : ' deudas sin plan') + '</div></div></div>';
+    }
     s += '<button type="button" class="btn block" data-action="plan-new-toggle">' + (S.planFormOpen ? 'Cerrar' : 'Nuevo plan de pagos') + '</button>';
     if (S.planFormOpen) {
       var loose = open.filter(function (x) { return !planInAnyPlan(x.id); });
@@ -9948,6 +9966,7 @@
   }
 
   function onChange(ev) {
+    if (ev.target.form && ev.target.form.id === 'plan-form') { planPreview(ev.target.form); return; }
     if (ev.target.name === 'hamtmode') { syncHouseAmounts(ev.target.form); return; }
     if (ev.target.getAttribute && (ev.target.name === 'hmonth' || ev.target.hasAttribute('data-month-all'))) {
       syncMonthsPicker(ev.target, ev.target.hasAttribute('data-month-all'));
