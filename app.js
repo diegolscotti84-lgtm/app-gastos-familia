@@ -60,6 +60,7 @@
     planItems: [],
     planPayments: [],
     planAllocs: [],
+    ledgerPayments: [],
     houseChangeLog: [],
     transferOpen: false,
     infoCasa: false,
@@ -381,7 +382,8 @@
           sb.from('debt_plans').select('*').eq('household_id', S.householdId),
           sb.from('debt_plan_items').select('*').eq('household_id', S.householdId),
           sb.from('debt_plan_payments').select('*').eq('household_id', S.householdId),
-          sb.from('debt_plan_allocs').select('*').eq('household_id', S.householdId)
+          sb.from('debt_plan_allocs').select('*').eq('household_id', S.householdId),
+          sb.from('debt_ledger_payments').select('*').eq('household_id', S.householdId)
         ]).then(function (r) {
           // Cierres de mes de "Cuentas entre vosotros" (archivo 49).
           S.closingsMissing = !!r[9].error;
@@ -403,6 +405,7 @@
           S.planItems = r[11].error ? [] : (r[11].data || []);
           S.planPayments = r[12].error ? [] : (r[12].data || []);
           S.planAllocs = r[13].error ? [] : (r[13].data || []);
+          S.ledgerPayments = r[14].error ? [] : (r[14].data || []);
           // Agenda semanal (archivo 22).
           S.agendaMissing = !!(r[2].error || r[3].error || r[4].error);
           S.agendaRows = r[2].error ? [] : (r[2].data || []);
@@ -1174,13 +1177,18 @@
   function ledgerPlanPaid(ledgerId) {
     return (S.planAllocs || []).filter(function (a) { return a.ledger_id === ledgerId; }).reduce(function (t, a) { return t + a.amount_cents; }, 0);
   }
+  function ledgerOneOff(ledgerId) {
+    return (S.ledgerPayments || []).filter(function (x) { return x.ledger_id === ledgerId; }).reduce(function (t, x) { return t + x.amount_cents; }, 0);
+  }
+  // Lo ya pagado de una diferencia: por el plan y por aportaciones puntuales.
+  function ledgerPaid(ledgerId) { return ledgerPlanPaid(ledgerId) + ledgerOneOff(ledgerId); }
   function planPaidBefore(planId, ym) {
     return planPaymentsOf(planId).reduce(function (t, x) { return x.paid_on < ym + '-01' ? t + x.amount_cents : t; }, 0);
   }
   // Cuota de un mes: la fija, sin pasar de lo que quedaba del plan al empezar ese mes.
   function planQuotaFor(plan, ym) {
     if (ym < plan.start_month || ym >= shiftMonth(plan.start_month, plan.installments)) return 0;
-    var owed = planTotalOf(plan.id) - planPaidBefore(plan.id, ym);
+    var owed = planTotalOf(plan.id) - planLedgersOf(plan.id).reduce(function (t, l) { return t + ledgerOneOff(l.id); }, 0) - planPaidBefore(plan.id, ym);
     return Math.max(0, Math.min(plan.monthly_cents, owed));
   }
   // Reparto a partes iguales de un importe entre filas { id, rem }; lo que una fila no admite pasa a las demás.
@@ -1220,12 +1228,91 @@
   function settlePlan(planId, date) {
     var ops = [];
     planLedgersOf(planId).forEach(function (l) {
-      var full = ledgerPlanPaid(l.id) >= l.amount_cents;
+      var full = ledgerPaid(l.id) >= l.amount_cents;
       if (full && !l.settled_on) ops.push(sb.from('debt_ledger').update({ settled_on: date, settled_by: meId() }).eq('id', l.id));
       else if (!full && l.settled_on) ops.push(sb.from('debt_ledger').update({ settled_on: null, settled_by: null }).eq('id', l.id));
     });
     return Promise.all(ops.map(function (o) { return o.then(function (u) { if (u.error) throw u.error; }); }));
   }
+  // Borrar el plan: sus cuotas y su reparto se quitan; las deudas siguen con lo ya pagado y lo que queda.
+  function deletePlan(id) {
+    var p = planById(id);
+    if (!p || !window.confirm('¿Eliminar el plan «' + p.name + '»? Sus deudas siguen con lo ya pagado y lo que queda; las cuotas programadas dejan de contar.')) return;
+    sb.from('debt_plans').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      S.planEditId = null; S.planPayOpenId = null;
+      toast('Plan eliminado');
+      return loadAll();
+    }).then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // Aportación puntual a una diferencia sin plan: baja lo que queda, sin cuota.
+  function ledgerPayFormHtml(l) {
+    var rem = l.amount_cents - ledgerPaid(l.id);
+    return '<form id="ledger-pay-form" class="card form compact"><b>Aportación puntual</b>' +
+      '<input type="hidden" name="plid" value="' + esc(l.id) + '">' +
+      '<label>Importe (€)<input name="plamount" inputmode="decimal" required value="' + GF.centsToInput(rem) + '"></label>' +
+      '<label>Fecha<input name="pldate" type="date" required value="' + todayIso() + '"></label>' +
+      '<label>Quién paga<select name="plpaidby"><option value="' + esc(l.debtor_id) + '">' + esc(memberName(l.debtor_id)) + '</option>' +
+      '<option value="' + esc(l.creditor_id) + '">' + esc(memberName(l.creditor_id)) + '</option></select></label>' +
+      '<p class="muted">Solo informativo: se ve en Gastos Extra, pero no cuenta en el Balance ni en las transferencias.</p>' +
+      '<button type="submit" class="btn primary block">Guardar aportación</button>' +
+      '<button type="button" class="btn block" data-action="ledger-pay-open" data-id="' + esc(l.id) + '">Cancelar</button></form>';
+  }
+
+  function saveLedgerPayment(form) {
+    var l = ledgerById(form.elements.plid.value);
+    if (!l) return;
+    var cents = GF.parseEuros(form.elements.plamount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.pldate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var rem = l.amount_cents - ledgerPaid(l.id);
+    if (cents > rem) { toast('Solo quedan ' + GF.formatCents(rem), true); return; }
+    setBusy(form, true);
+    sb.from('debt_ledger_payments').insert({ household_id: S.householdId, ledger_id: l.id, amount_cents: cents,
+      paid_on: date, paid_by: form.elements.plpaidby.value, created_by: meId() })
+      .then(function (r) {
+        if (r.error) throw r.error;
+        if (cents === rem) return sb.from('debt_ledger').update({ settled_on: date, settled_by: meId() }).eq('id', l.id)
+          .then(function (u) { if (u.error) throw u.error; });
+      })
+      .then(function () { S.ledgerPayOpenId = null; toast('Aportación guardada'); return loadAll(); })
+      .then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { failForm(form, e); });
+  }
+
+  function deleteLedgerPayment(id) {
+    var x = (S.ledgerPayments || []).filter(function (y) { return y.id === id; })[0];
+    if (!x || !window.confirm('¿Borrar esta aportación de ' + GF.formatCents(x.amount_cents) + '?')) return;
+    var l = ledgerById(x.ledger_id);
+    sb.from('debt_ledger_payments').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      if (l && l.settled_on && ledgerPaid(l.id) - x.amount_cents < l.amount_cents) {
+        return sb.from('debt_ledger').update({ settled_on: null, settled_by: null }).eq('id', l.id)
+          .then(function (u) { if (u.error) throw u.error; });
+      }
+    }).then(loadAll).then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { toast(errMsg(e), true); });
+  }
+
+  // Vista informativa en Gastos Extra: aportaciones puntuales del mes. No suman en el Balance.
+  function ledgerPaymentsInfoHtml(month) {
+    var list = (S.ledgerPayments || []).filter(function (x) { return String(x.paid_on).slice(0, 7) === month; });
+    if (!list.length) return '';
+    var html = '<div class="card"><h2>Aportaciones a deudas · ' + esc(monthLabel(month)) + '</h2>' +
+      '<p class="muted">Solo informativo: no cuenta en el Balance ni en las transferencias.</p>';
+    list.slice().sort(function (a, b) { return a.paid_on < b.paid_on ? 1 : -1; }).forEach(function (x) {
+      var l = ledgerById(x.ledger_id);
+      html += '<div class="item"><div class="item-main"><div class="item-title">' + fmtDate(x.paid_on) + ' · ' +
+        esc(l ? String(l.origin).replace(' · aportación', '') : 'Deuda') + '</div>' +
+        '<div class="item-sub">Pagó ' + esc(memberName(x.paid_by)) + ' · solo informativo</div></div>' +
+        '<div class="item-amount">' + GF.formatCents(x.amount_cents) + '</div></div>';
+    });
+    return html + '</div>';
+  }
+
   function planAddableFor(plan) {
     return S.debtLedger.filter(function (l) {
       return !l.settled_on && !isVoided(l) && !planInAnyPlan(l.id) && l.debtor_id === plan.debtor_id && l.creditor_id === plan.creditor_id;
@@ -1233,7 +1320,7 @@
   }
 
   function planCardHtml(plan) {
-    var total = planTotalOf(plan.id), paid = planPaidOf(plan.id), rem = Math.max(0, total - paid);
+    var total = planTotalOf(plan.id), paid = planLedgersOf(plan.id).reduce(function (t, l) { return t + ledgerPaid(l.id); }, 0), rem = Math.max(0, total - paid);
     var pct = rem === 0 ? 100 : (total ? Math.floor(paid * 100 / total) : 0);
     var html = '<div class="plan-box"><div class="plan-head">' + debtRingHtml(pct, rem === 0) +
       '<div class="item-main"><div class="item-title">' + esc(plan.name) + '</div>' +
@@ -1242,12 +1329,13 @@
       ' · cuota fija ' + GF.formatCents(plan.monthly_cents) + ' al mes, ' + plan.installments + ' cuotas desde ' + esc(monthLabel(plan.start_month)) + '</div></div></div>';
     html += planLedgersOf(plan.id).map(function (l) {
       return '<div class="item-sub">· ' + esc(String(l.origin).replace(' · aportación', '')) + ': saldado ' +
-        GF.formatCents(ledgerPlanPaid(l.id)) + ' de ' + GF.formatCents(l.amount_cents) + '</div>';
+        GF.formatCents(ledgerPaid(l.id)) + ' de ' + GF.formatCents(l.amount_cents) + '</div>';
     }).join('');
     if (rem > 0) {
       html += '<div class="inout-btns"><button type="button" class="btn primary" data-action="plan-pay-open" data-id="' + esc(plan.id) + '">+ Registrar pago</button>' +
         '<button type="button" class="btn" data-action="plan-edit-toggle" data-id="' + esc(plan.id) + '">Cuota o añadir deuda</button></div>';
     }
+    html += '<div class="inout-btns"><button type="button" class="btn" data-action="plan-delete" data-id="' + esc(plan.id) + '">Eliminar plan</button></div>';
     if (S.planPayOpenId === plan.id && rem > 0) html += planPayFormHtml(plan, rem);
     if (S.planEditId === plan.id) html += planEditFormHtml(plan);
     planPaymentsOf(plan.id).slice().sort(function (m, n) { return m.paid_on < n.paid_on ? 1 : m.paid_on > n.paid_on ? -1 : 0; }).forEach(function (p) {
@@ -1381,7 +1469,7 @@
     if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
     var date = form.elements.pdate.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
-    var rows = planLedgersOf(plan.id).map(function (l) { return { id: l.id, rem: l.amount_cents - ledgerPlanPaid(l.id) }; })
+    var rows = planLedgersOf(plan.id).map(function (l) { return { id: l.id, rem: l.amount_cents - ledgerPaid(l.id) }; })
       .filter(function (r) { return r.rem > 0; });
     var rem = rows.reduce(function (t, r) { return t + r.rem; }, 0);
     if (cents > rem) { toast('Solo quedan ' + GF.formatCents(rem), true); return; }
@@ -1612,7 +1700,14 @@
       s += '<div class="item"><div class="item-main"><div class="item-title">' + esc(memberName(x.debtor_id)) +
         ' debe a ' + esc(memberName(x.creditor_id)) + ' <b>' + GF.formatCents(x.amount_cents) + '</b></div>' +
         '<div class="item-sub">' + esc(x.origin) + ' · ' + fmtDate(x.origin_date) + '</div></div>' +
+        '<button type="button" class="btn" data-action="ledger-pay-open" data-id="' + esc(x.id) + '">Aportación puntual</button>' +
         '<button type="button" class="btn primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div>';
+      if (S.ledgerPayOpenId === x.id) s += ledgerPayFormHtml(x);
+      (S.ledgerPayments || []).filter(function (p) { return p.ledger_id === x.id; }).forEach(function (p) {
+        s += '<div class="item"><div class="item-main"><div class="item-sub">' + fmtDate(p.paid_on) + ' · aportación puntual de ' + esc(memberName(p.paid_by)) + '</div></div>' +
+          '<div class="item-amount">' + GF.formatCents(p.amount_cents) + '</div>' +
+          '<button type="button" class="gx-pen danger" data-action="ledger-pay-del" data-id="' + esc(p.id) + '" aria-label="Borrar aportación" title="Borrar aportación">' + TRASH_SVG + '</button></div>';
+      });
     });
     var looseOpen = open.filter(function (x) { return !planInAnyPlan(x.id); });
     if (looseOpen.length) {
@@ -3199,6 +3294,7 @@
     S.filterChild = '';
     var html = '<div class="card">' + monthNavHtml(month) + '</div>' + ticketConfirmHtml() + casaModuleHtml(month) +
       importHtml(month);
+    html += ledgerPaymentsInfoHtml(month);
     if (S.movementKind === 'salida') html += movementFormHtml('salida');
     var fk = S.extraFor || '';
     var forOpts = extraForOpts();
@@ -9111,7 +9207,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '228';
+  var APP_VERSION = '229';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9367,6 +9463,9 @@
       case 'plan-pay-open': S.planPayOpenId = S.planPayOpenId === id ? null : id; renderDeudas(); break;
       case 'plan-edit-toggle': S.planEditId = S.planEditId === id ? null : id; renderDeudas(); break;
       case 'plan-pay-del': deletePlanPayment(id); break;
+      case 'plan-delete': deletePlan(id); break;
+      case 'ledger-pay-open': S.ledgerPayOpenId = S.ledgerPayOpenId === id ? null : id; renderDeudas(); break;
+      case 'ledger-pay-del': deleteLedgerPayment(id); break;
       case 'void-prev-payment': voidPrevPayment(id); break;
       case 'settle-ledger': settleLedger(id); break;
       case 'toggle-forgive':
@@ -9949,6 +10048,7 @@
       case 'debt-pay-form': saveDebtPayment(f); break;
       case 'plan-form': savePlanCreate(f); break;
       case 'plan-edit-form': savePlanEdit(f); break;
+      case 'ledger-pay-form': saveLedgerPayment(f); break;
       case 'plan-pay-form': savePlanPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
