@@ -56,6 +56,8 @@
     welcomeShown: false,
     geminiModels: null,
     debtLedger: [],
+    debtPlans: [],
+    planPayments: [],
     houseChangeLog: [],
     transferOpen: false,
     infoCasa: false,
@@ -373,7 +375,9 @@
           sb.from('agenda_weeks').select('*').eq('household_id', S.householdId),
           sb.from('payment_methods').select('*').eq('household_id', S.householdId).order('position', { ascending: true }),
           sb.from('todo_items').select('*').eq('household_id', S.householdId).order('created_at', { ascending: true }),
-          sb.from('month_closings').select('*').eq('household_id', S.householdId)
+          sb.from('month_closings').select('*').eq('household_id', S.householdId),
+          sb.from('debt_plans').select('*').eq('household_id', S.householdId),
+          sb.from('debt_plan_payments').select('*').eq('household_id', S.householdId)
         ]).then(function (r) {
           // Cierres de mes de "Cuentas entre vosotros" (archivo 49).
           S.closingsMissing = !!r[9].error;
@@ -390,6 +394,9 @@
           S.budgetCycles = r[5].error ? [] : (r[5].data || []);
           S.debtLedger = r[0].error ? [] : (r[0].data || []);
           S.debtForgiveness = r[1].error ? [] : (r[1].data || []);
+          // Planes de pago de las diferencias (versión 225, archivo 56). Sin tablas, la app sigue igual.
+          S.debtPlans = r[10].error ? [] : (r[10].data || []);
+          S.planPayments = r[11].error ? [] : (r[11].data || []);
           // Agenda semanal (archivo 22).
           S.agendaMissing = !!(r[2].error || r[3].error || r[4].error);
           S.agendaRows = r[2].error ? [] : (r[2].data || []);
@@ -1144,6 +1151,147 @@
       pct: rem === 0 ? 100 : Math.floor(paid * 100 / total) };
   }
 
+  // ---------- plan de pagos de una diferencia entre vosotros (versión 225) ----------
+  // Cada diferencia puede tener un plan: cuota fija al mes y aportaciones extra, que bajan lo que queda.
+  // La cuota la transfiere quien debe; quien cobra resta lo mismo de su aportación a la cuenta común.
+  function planOfLedger(ledgerId) {
+    return (S.debtPlans || []).filter(function (p) { return p.ledger_id === ledgerId; })[0] || null;
+  }
+  function planPaymentsOf(planId) {
+    return (S.planPayments || []).filter(function (x) { return x.plan_id === planId; });
+  }
+  function planPaidOf(planId) {
+    return planPaymentsOf(planId).reduce(function (t, x) { return t + x.amount_cents; }, 0);
+  }
+  function ledgerById(id) {
+    return S.debtLedger.filter(function (x) { return x.id === id; })[0] || null;
+  }
+  // Cuota de un mes: la fija, sin pasar de lo que quedaba al empezar ese mes (lo pagado antes la reduce).
+  function planQuotaFor(plan, ym) {
+    var l = ledgerById(plan.ledger_id);
+    if (!l || l.settled_on) return 0;
+    if (ym < plan.start_month || ym >= shiftMonth(plan.start_month, plan.installments)) return 0;
+    var before = planPaymentsOf(plan.id).reduce(function (t, x) { return x.paid_on < ym + '-01' ? t + x.amount_cents : t; }, 0);
+    return Math.max(0, Math.min(plan.monthly_cents, l.amount_cents - before));
+  }
+  // Lo que los planes suman o restan en un mes para uid. q > 0: lo transfiere; q < 0: lo resta de su aportación.
+  function planLinesFor(uid, month) {
+    var out = [];
+    (S.debtPlans || []).forEach(function (p) {
+      var l = ledgerById(p.ledger_id);
+      if (!l) return;
+      var q = planQuotaFor(p, month);
+      if (!q) return;
+      var name = String(l.origin).replace(' · aportación', '');
+      if (l.debtor_id === uid) out.push({ name: name, text: 'Devolución a ' + memberName(l.creditor_id) + ' (plan de pagos)', q: q });
+      else if (l.creditor_id === uid) out.push({ name: name, text: 'Devolución de ' + memberName(l.debtor_id) + ' (resta de tu aportación)', q: -q });
+    });
+    return out;
+  }
+  function planAdjustFor(uid, month) {
+    return planLinesFor(uid, month).reduce(function (t, r) { return t + r.q; }, 0);
+  }
+
+  function planDetailHtml(x, plan) {
+    var paid = planPaidOf(plan.id), tot = x.amount_cents, rem = Math.max(0, tot - paid);
+    var pct = rem === 0 ? 100 : Math.floor(paid * 100 / tot);
+    var list = planPaymentsOf(plan.id).slice().sort(function (m, n) { return m.paid_on < n.paid_on ? 1 : m.paid_on > n.paid_on ? -1 : 0; });
+    var html = '<div class="plan-box"><div class="plan-head">' + debtRingHtml(pct, rem === 0) +
+      '<div class="item-main"><div class="item-title">Saldado ' + GF.formatCents(paid) + ' de ' + GF.formatCents(tot) + '</div>' +
+      '<div class="item-sub">Quedan ' + GF.formatCents(rem) + ' · cuota fija ' + GF.formatCents(plan.monthly_cents) + ' al mes, ' +
+      plan.installments + ' cuotas desde ' + esc(monthLabel(plan.start_month)) + '</div></div></div>';
+    if (rem > 0) html += '<div class="inout-btns"><button type="button" class="btn primary" data-action="plan-pay-open" data-id="' + esc(x.id) + '">+ Registrar pago</button></div>';
+    if (S.planPayOpenId === x.id && rem > 0) html += planPayFormHtml(plan, rem);
+    list.forEach(function (p) {
+      html += '<div class="item"><div class="item-main"><div class="item-title">' + fmtDate(p.paid_on) + ' · ' +
+        (p.kind === 'cuota' ? 'cuota de ' + esc(monthLabel(p.due_month || p.paid_on.slice(0, 7))) : 'aportación extra') + '</div></div>' +
+        '<div class="item-amount">' + GF.formatCents(p.amount_cents) + '</div>' +
+        '<button type="button" class="gx-pen danger" data-action="plan-pay-del" data-id="' + esc(p.id) + '" aria-label="Borrar pago" title="Borrar pago">' + TRASH_SVG + '</button></div>';
+    });
+    return html + '</div>';
+  }
+
+  function planFormHtml(x) {
+    return '<form id="plan-form" class="card form compact"><b>Plan de pagos de ' + GF.formatCents(x.amount_cents) + '</b>' +
+      '<input type="hidden" name="pledger" value="' + esc(x.id) + '">' +
+      '<label>Número de cuotas<input name="pinst" inputmode="numeric" required value="24"></label>' +
+      '<label>Primera cuota (mes)<input name="pstart" type="month" required value="' + esc(shiftMonth(currentMonth(), 2)) + '"></label>' +
+      '<p class="muted">La cuota fija es el importe entre las cuotas, redondeado hacia arriba. Cada aportación extra baja lo que queda.</p>' +
+      '<button type="submit" class="btn primary block">Crear plan</button></form>';
+  }
+
+  function planPayFormHtml(plan, rem) {
+    return '<form id="plan-pay-form" class="card form compact"><b>Registrar pago</b>' +
+      '<input type="hidden" name="pplan" value="' + esc(plan.id) + '">' +
+      '<label>Tipo<select name="pkind"><option value="cuota">Cuota del plan</option><option value="extra">Aportación extra (baja lo que queda)</option></select></label>' +
+      '<label>Importe (€)<input name="pamount" inputmode="decimal" required value="' + GF.centsToInput(Math.min(plan.monthly_cents, rem)) + '"></label>' +
+      '<label>Fecha<input name="pdate" type="date" required value="' + todayIso() + '"></label>' +
+      '<label>Si es cuota, de qué mes<input name="pdue" type="month" value="' + esc(currentMonth()) + '"></label>' +
+      '<button type="submit" class="btn primary block">Guardar pago</button></form>';
+  }
+
+  function saveDebtPlan(form) {
+    var l = ledgerById(form.elements.pledger.value);
+    if (!l) return;
+    var n = parseInt(form.elements.pinst.value, 10);
+    var start = form.elements.pstart.value;
+    if (!(n > 0) || n > 120) { toast('Número de cuotas no válido', true); return; }
+    if (!/^\d{4}-\d{2}$/.test(start)) { toast('Mes no válido', true); return; }
+    var monthly = Math.ceil(l.amount_cents / n);
+    setBusy(form, true);
+    sb.from('debt_plans').insert({ household_id: S.householdId, ledger_id: l.id, installments: n,
+      monthly_cents: monthly, start_month: start, created_by: meId() })
+      .then(function (r) {
+        if (r.error) throw r.error;
+        S.planOpenId = null;
+        toast('Plan creado: cuota de ' + GF.formatCents(monthly));
+        return loadAll();
+      }).then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { failForm(form, e); });
+  }
+
+  function savePlanPayment(form) {
+    var plan = (S.debtPlans || []).filter(function (p) { return p.id === form.elements.pplan.value; })[0];
+    var l = plan ? ledgerById(plan.ledger_id) : null;
+    if (!l) return;
+    var cents = GF.parseEuros(form.elements.pamount.value);
+    if (cents === null || cents <= 0) { toast('Importe no válido', true); return; }
+    var date = form.elements.pdate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Fecha no válida', true); return; }
+    var rem = l.amount_cents - planPaidOf(plan.id);
+    if (cents > rem) { toast('Solo quedan ' + GF.formatCents(rem), true); return; }
+    var kind = form.elements.pkind.value;
+    setBusy(form, true);
+    sb.from('debt_plan_payments').insert({ plan_id: plan.id, household_id: S.householdId, amount_cents: cents,
+      paid_on: date, kind: kind, due_month: kind === 'cuota' ? (form.elements.pdue.value || null) : null, created_by: meId() })
+      .then(function (r) {
+        if (r.error) throw r.error;
+        if (cents === rem) {
+          return sb.from('debt_ledger').update({ settled_on: date, settled_by: meId() }).eq('id', l.id)
+            .then(function (u) { if (u.error) throw u.error; });
+        }
+      })
+      .then(function () { S.planPayOpenId = null; toast('Pago guardado'); return loadAll(); })
+      .then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { failForm(form, e); });
+  }
+
+  function deletePlanPayment(id) {
+    var x = (S.planPayments || []).filter(function (y) { return y.id === id; })[0];
+    if (!x || !window.confirm('¿Borrar este pago de ' + GF.formatCents(x.amount_cents) + '?')) return;
+    var plan = (S.debtPlans || []).filter(function (p) { return p.id === x.plan_id; })[0];
+    var l = plan ? ledgerById(plan.ledger_id) : null;
+    var restAfter = l ? l.amount_cents - (planPaidOf(plan.id) - x.amount_cents) : 0;
+    sb.from('debt_plan_payments').delete().eq('id', id).then(function (r) {
+      if (r.error) throw r.error;
+      if (l && l.settled_on && restAfter > 0) {
+        return sb.from('debt_ledger').update({ settled_on: null, settled_by: null }).eq('id', l.id)
+          .then(function (u) { if (u.error) throw u.error; });
+      }
+    }).then(loadAll).then(function () { renderAll(); setTab('deudas'); })
+      .catch(function (e) { toast(errMsg(e), true); });
+  }
+
   // Anillo con el % saldado de una deuda.
   function debtRingHtml(pct, done) {
     var r = 16, c = 2 * Math.PI * r;
@@ -1334,10 +1482,14 @@
       '<p class="muted">Cuando uno paga al 100 % una aportación que era de los dos, el otro queda debiendo su parte hasta que se salde.</p>';
     if (!open.length) s += '<p class="empty">No hay diferencias pendientes.</p>';
     open.forEach(function (x) {
+      var plan = planOfLedger(x.id);
       s += '<div class="item"><div class="item-main"><div class="item-title">' + esc(memberName(x.debtor_id)) +
         ' debe a ' + esc(memberName(x.creditor_id)) + ' <b>' + GF.formatCents(x.amount_cents) + '</b></div>' +
         '<div class="item-sub">' + esc(x.origin) + ' · ' + fmtDate(x.origin_date) + '</div></div>' +
+        (plan ? '' : '<button type="button" class="btn" data-action="plan-open" data-id="' + esc(x.id) + '">Plan de pagos</button>') +
         '<button type="button" class="btn primary" data-action="settle-ledger" data-id="' + esc(x.id) + '">Marcar saldado</button></div>';
+      if (plan) s += planDetailHtml(x, plan);
+      else if (S.planOpenId === x.id) s += planFormHtml(x);
     });
     if (done) s += '<p class="muted">Saldadas: ' + done + '</p>';
     return s + '</div>';
@@ -1692,7 +1844,7 @@
 
   // Lo que aporta cada uno a la cuenta común, por partes (mismo cálculo que "Lo que transfiero" y el PDF).
   function transferPartsFor(uid, month) {
-    var r = { casa: 0, ninos: 0, personal: 0, pend: 0, late: 0, adj: 0, total: 0 };
+    var r = { casa: 0, ninos: 0, personal: 0, pend: 0, late: 0, adj: 0, plan: 0, total: 0 };
     houseEntries(month).forEach(function (en) {
       if (notTransferred(en.item, month)) return;
       var pct = pickFor(en.item.id, month, uid);
@@ -1704,7 +1856,8 @@
     r.pend = pendingPrevFor(uid, month);
     r.late = latePaidFor(uid, month);
     r.adj = closingAdjustFor(uid, month);
-    r.total = r.casa + r.ninos + r.personal + r.pend + r.late + r.adj;
+    r.plan = planAdjustFor(uid, month);
+    r.total = r.casa + r.ninos + r.personal + r.pend + r.late + r.adj + r.plan;
     return r;
   }
 
@@ -1728,6 +1881,7 @@
       row('Personal (100 %)', pa.personal, pb.personal) +
       row('Pendiente de ' + monthLabel(shiftMonth(month, -1)), pa.pend, pb.pend) +
       (pa.late || pb.late ? row('De meses anteriores, pagado con dinero de ' + monthLabel(month), pa.late, pb.late) : '') +
+      (pa.plan || pb.plan ? row('Plan de pagos de deudas', pa.plan, pb.plan) : '') +
       row('Ajuste del cierre', pa.adj, pb.adj) +
       '<tr class="share-tot"><td>Total a transferir</td><td class="num">' + GF.formatCents(pa.total) + '</td><td class="num">' +
       GF.formatCents(pb.total) + '</td><td class="num">' + GF.formatCents(tt) + '</td></tr></tbody></table>';
@@ -2278,6 +2432,10 @@
       need += adj;
       rows.push('<tr><td>Ajuste del cierre de ' + esc(monthLabel(shiftMonth(month, -1))) + '</td><td></td><td class="num">' + GF.formatCents(adj) + '</td></tr>');
     }
+    planLinesFor(uid, month).forEach(function (r) {
+      need += r.q;
+      rows.push('<tr><td>' + esc(r.name) + ' <span class="bal-s">' + esc(r.text) + '</span></td><td></td><td class="num">' + (r.q < 0 ? '−' : '') + GF.formatCents(Math.abs(r.q)) + '</td></tr>');
+    });
     var ins = S.movements.filter(function (x) { return x.kind === 'ingreso' && x.member_id === uid && movementMonth(x) === month; });
     var outs = S.movements.filter(function (x) { return x.kind === 'retirada' && x.member_id === uid && movementMonth(x) === month; });
     var have = ins.reduce(function (t, x) { return t + x.amount_cents; }, 0) - outs.reduce(function (t, x) { return t + x.amount_cents; }, 0);
@@ -2971,7 +3129,7 @@
   }
 
   function transferTotalFor(uid, month) {
-    var total = closingAdjustFor(uid, month) + pendingPrevFor(uid, month) + latePaidFor(uid, month);
+    var total = closingAdjustFor(uid, month) + pendingPrevFor(uid, month) + latePaidFor(uid, month) + planAdjustFor(uid, month);
     houseEntries(month).forEach(function (en) {
       if (notTransferred(en.item, month)) return;
       var pct = pickFor(en.item.id, month, uid);
@@ -3123,6 +3281,17 @@
         ' · detalle en Balance de ' + esc(monthLabel(prev)) + '</div></div>' +
         '<button type="button" class="btn mini" data-action="accounts-open" data-month="' + esc(prev) + '">Ver</button></div>';
     }
+    var planL = planLinesFor(meId(), month);
+    if (planL.length) {
+      var planUi = planL.reduce(function (t, r) { return t + r.q; }, 0);
+      total += planUi;
+      byStage.inicio += planUi;
+      rows += '<h3 class="grp-h grp-casa">Plan de pagos de deudas <span class="muted">· ' + (planUi < 0 ? '−' : '') + GF.formatCents(Math.abs(planUi)) + '</span></h3>' +
+        planL.map(function (r) {
+          return '<div class="item xfer-row"><div class="item-main"><div class="item-title">' + esc(r.name) + '</div>' +
+            '<div class="item-sub">' + esc(r.text) + '</div></div><div class="item-amount">' + (r.q < 0 ? '−' : '') + GF.formatCents(Math.abs(r.q)) + '</div></div>';
+        }).join('');
+    }
     // Igual que en el PDF: lo que quedó sin cobrar el mes anterior y lo de otro mes pagado con el dinero de este.
     var pendPrev = pendingPrevFor(meId(), month);
     if (pendPrev) {
@@ -3237,7 +3406,9 @@
     });
     // Gastos de un mes anterior ya pagados, pero con el dinero de este mes.
     var late = { rows: latePaidRows(uid, month), sum: latePaidFor(uid, month) };
-    var pendSum = pend.sum + late.sum;
+    var planL = planLinesFor(uid, month);
+    var planSum = planAdjustFor(uid, month);
+    var pendSum = pend.sum + late.sum + planSum;
     stage.inicio += adj + pendSum;
     var parts = transferParts(stage);
     var stageNow = transferStageNow(month);
@@ -3274,6 +3445,12 @@
         late.rows.map(function (r) {
           return '<tr><td>' + esc(r.name) + ' (' + esc(monthLabel(r.due)) + ')</td><td>' + esc(r.when) + '</td><td class="num">' + GF.formatCents(r.amount) + '</td><td class="num">' + r.pct + ' %</td><td class="num">' + GF.formatCents(r.part) + '</td></tr>';
         }).join('') + '<tr class="pdf-sum"><td colspan="4">Subtotal</td><td class="num">' + GF.formatCents(late.sum) + '</td></tr></tbody></table>';
+    }
+    if (planL.length) {
+      h += '<h2>Plan de pagos de deudas · ' + esc(monthLabel(month)) + '</h2><table class="pdf-t"><thead><tr><th>Concepto</th><th>Tipo</th><th class="num">Importe</th></tr></thead><tbody>' +
+        planL.map(function (r) {
+          return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.text) + '</td><td class="num">' + (r.q < 0 ? '−' : '') + GF.formatCents(Math.abs(r.q)) + '</td></tr>';
+        }).join('') + '<tr class="pdf-sum"><td colspan="2">Subtotal</td><td class="num">' + (planSum < 0 ? '−' : '') + GF.formatCents(Math.abs(planSum)) + '</td></tr></tbody></table>';
     }
     if (adj) {
       h += '<h2>Ajuste del cierre de ' + esc(monthLabel(prev)) + '</h2><table class="pdf-t"><tbody>';
@@ -8800,7 +8977,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '224';
+  var APP_VERSION = '225';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9052,6 +9229,9 @@
         if (fd && $('debt-pay-form')) $('debt-pay-form').elements.pamount.value = GF.centsToInput(debtSums(fd).rem);
         break;
       case 'undo-installment': undoInstallment(id); break;
+      case 'plan-open': S.planOpenId = S.planOpenId === id ? null : id; renderDeudas(); break;
+      case 'plan-pay-open': S.planPayOpenId = S.planPayOpenId === id ? null : id; renderDeudas(); break;
+      case 'plan-pay-del': deletePlanPayment(id); break;
       case 'void-prev-payment': voidPrevPayment(id); break;
       case 'settle-ledger': settleLedger(id); break;
       case 'toggle-forgive':
@@ -9632,6 +9812,8 @@
       case 'todo-add-form': addTodo(f); break;
       case 'todo-edit-form': saveTodoEdit(f); break;
       case 'debt-pay-form': saveDebtPayment(f); break;
+      case 'plan-form': saveDebtPlan(f); break;
+      case 'plan-pay-form': savePlanPayment(f); break;
       case 'profile-form': saveProfile(f); break;
       case 'household-form': saveHousehold(f); break;
       case 'family-form': saveFamily(f); break;
