@@ -1471,3 +1471,6 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .plan-head { display: flex; align-items: center; gap: 10px; }
 .plan-head .item-main { min-width: 0; }
 .plan-box .chk { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; }
+.chk-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--gx-line); font-size: 14px; }
+.chk-row input { width: 20px; height: 20px; flex: 0 0 auto; margin: 0; }
+.plan-preview { font-weight: 700; margin: 4px 0; }
