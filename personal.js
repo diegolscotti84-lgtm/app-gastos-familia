@@ -109,14 +109,11 @@
     for (var i = 0; i < ING_CATS.length; i++) if (ING_CATS[i][0].test(n)) return ING_CATS[i][1];
     return null;
   }
+  // Por signo: todo lo que sale de la cuenta es gasto (también traspasos a cuentas nómina u otras),
+  // todo lo que entra es ingreso. Las transferencias entre cuentas solo se marcan a mano.
   function classify(concept, cents, ingCat) {
     var k = normKey(concept);
-    var n = norm(concept);
-    // Un Bizum es un pago entre personas (gasto o ingreso), aunque diga "traspaso".
-    var isBizum = /bizum/.test(n);
-    // Transferencia emitida a tu nombre (Santander) = egreso de tu cuenta personal, aunque diga "traspaso".
-    var isOwnOut = /transferencia emitida a diego/.test(n) && cents < 0;
-    var type = !isBizum && !isOwnOut && TRANSFER_RE.test(n) ? 'transferencia' : (cents >= 0 ? 'ingreso' : 'gasto');
+    var type = cents >= 0 ? 'ingreso' : 'gasto';
     var cat = guessCategory(concept);
     if (cat === 'Otros' && ingCategory(ingCat)) cat = ingCategory(ingCat);
     var r = k && data.rules[k];
