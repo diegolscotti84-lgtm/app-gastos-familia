@@ -114,7 +114,9 @@
     var n = norm(concept);
     // Un Bizum es un pago entre personas (gasto o ingreso), aunque diga "traspaso".
     var isBizum = /bizum/.test(n);
-    var type = !isBizum && TRANSFER_RE.test(n) ? 'transferencia' : (cents >= 0 ? 'ingreso' : 'gasto');
+    // Transferencia emitida a tu nombre (Santander) = egreso de tu cuenta personal, aunque diga "traspaso".
+    var isOwnOut = /transferencia emitida a diego/.test(n) && cents < 0;
+    var type = !isBizum && !isOwnOut && TRANSFER_RE.test(n) ? 'transferencia' : (cents >= 0 ? 'ingreso' : 'gasto');
     var cat = guessCategory(concept);
     if (cat === 'Otros' && ingCategory(ingCat)) cat = ingCategory(ingCat);
     var r = k && data.rules[k];
