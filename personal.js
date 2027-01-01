@@ -334,11 +334,18 @@
     return n;
   }
   function importRows(rows) {
-    var have = haveMap(), added = 0, skipped = 0, alerts = 0, fset = fileSetOf(rows);
+    var have = haveMap(), added = 0, skipped = 0, alerts = 0, reconciled = 0, fset = fileSetOf(rows);
     rowKeys(rows).forEach(function (k, i) {
       var r = rows[i];
       if (isPresent(have, k)) { skipped++; return; }
       have[k.key] = true;
+      // Si había un gasto retenido con el mismo importe y fecha cercana, este es su cargo real: se sustituye.
+      var pi = -1;
+      for (var j = 0; j < data.movements.length; j++) {
+        var pm = data.movements[j];
+        if (pm.pending && pm.cents === r.cents && Math.abs(dayDiff(pm.date, r.date)) <= 7) { pi = j; break; }
+      }
+      if (pi >= 0) { data.movements.splice(pi, 1); reconciled++; }
       var c = classify(r.concept, r.cents, r.cat);
       var sus = sameAmountDay(r, fset);
       if (sus.length) alerts++;
@@ -347,7 +354,7 @@
         alert: sus.length > 0, alertOf: sus.length ? sus[0].concept : '' });
       added++;
     });
-    return { added: added, skipped: skipped, alerts: alerts };
+    return { added: added, skipped: skipped, alerts: alerts, reconciled: reconciled };
   }
   // Saldo del banco: el SALDO de la última fila del extracto hasta esa fecha (ING lista lo más nuevo primero).
   function bankAt(limitIso) {
@@ -363,7 +370,7 @@
     var p = pending;
     pending = null;
     var r = importRows(p.rows);
-    var up = { name: p.name, at: todayIso(), lines: p.rows.length, added: r.added, skipped: r.skipped, alerts: r.alerts, from: p.from, to: p.to };
+    var up = { name: p.name, at: todayIso(), lines: p.rows.length, added: r.added, skipped: r.skipped, alerts: r.alerts, reconciled: r.reconciled, from: p.from, to: p.to };
     data.uploads = (data.uploads || []).concat([up]);
     save();
     cur = p.to.slice(0, 7);
@@ -518,6 +525,12 @@
       '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
       '<input type="file" id="pers-file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += uploadsHtml();
+    html += '<form class="card form pers-card" data-pform="pending"><h3>Gasto retenido (aún no descontado)</h3>' +
+      '<p class="muted">Cargos que el banco ya muestra pero aún no están en el extracto. Cuando suba el extracto con el cargo real, este se sustituye.</p>' +
+      '<label>Fecha<input name="date" type="date" value="' + esc(cur === todayIso().slice(0, 7) ? todayIso() : cur + '-01') + '" required></label>' +
+      '<label>Concepto<input name="desc" type="text" maxlength="120" required></label>' +
+      '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" placeholder="0,00" required></label>' +
+      '<button type="submit" class="btn primary block">Añadir retenido</button></form>';
     html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + '</h3>';
     html += '<div class="card pers-card pers-filters"><label>Ver<select data-pchange="efilter">' +
       [['todos', 'Ingresos y gastos'], ['ingresos', 'Solo ingresos'], ['gastos', 'Solo gastos']].map(function (o) {
@@ -536,7 +549,8 @@
         catOptions(m.category) + '</select>';
       var alertHtml = m.alert ? '<div class="pers-alert"><small>Verifica: mismo día e importe que "' + esc(m.alertOf) +
         '". ¿Es el mismo movimiento?</small> <button type="button" class="btn mini" data-pact="ok-alert" data-id="' + id + '">Verificado</button></div>' : '';
-      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : '') + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b><small>' + esc(isoToEs(m.date)) +
+      var penTag = m.pending ? ' <small class="pers-warn">retenido</small>' : '';
+      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : '') + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + '<small>' + esc(isoToEs(m.date)) +
         (m.balance !== null && m.balance !== undefined ? ' · saldo ' + eur(m.balance) : '') + '</small></div>' +
         '<b class="' + (m.cents >= 0 ? 'pos' : 'neg') + '">' + eur(m.cents) + '</b></div>' +
         '<div class="pers-mov-sel">' + typeSel + catSel + '</div>' +
@@ -697,7 +711,8 @@
         '<p>Ficheros subidos en total: <b>' + (data.uploads || []).length + '</b></p>' +
         '<p>Este archivo: <b>' + esc(u.name) + '</b><br>Líneas leídas: <b>' + u.lines + '</b><br>' +
         'Nuevas guardadas: <b>' + u.added + '</b><br>Ya estaban: <b>' + u.skipped + '</b>' +
-        (u.alerts ? '<br><span class="pers-warn">Para verificar (en rojo): <b>' + u.alerts + '</b></span>' : '') + '</p>' +
+        (u.alerts ? '<br><span class="pers-warn">Para verificar (en rojo): <b>' + u.alerts + '</b></span>' : '') +
+        (u.reconciled ? '<br>Retenidos ya descontados (sustituidos): <b>' + u.reconciled + '</b>' : '') + '</p>' +
         '<div class="item-actions"><button type="button" class="btn primary" data-pact="ok-result">Entendido</button></div></div>';
     }
     return '';
@@ -814,6 +829,12 @@
       data.fixed.push({ id: uid(), name: name, cents: cents, start: String(fd.get('start') || cur),
         match: String(fd.get('match') || '').trim(), category: String(fd.get('category') || 'Otros') });
       say('Gasto fijo añadido.');
+    } else if (kind === 'pending') {
+      var pk = 'pend|' + uid();
+      data.movements.push({ id: pk, key: pk, date: String(fd.get('date') || todayIso()),
+        concept: String(fd.get('desc') || '').trim() || 'Gasto retenido', cents: -cents, balance: null,
+        type: 'gasto', category: guessCategory(String(fd.get('desc') || '')), pending: true });
+      say('Retenido añadido.');
     } else if (kind === 'extra') {
       data.extras.push({ id: uid(), date: String(fd.get('date') || todayIso()), desc: String(fd.get('desc') || '').trim(),
         cents: cents, category: String(fd.get('category') || 'Otros') });
