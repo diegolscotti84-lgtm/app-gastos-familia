@@ -111,7 +111,10 @@
   }
   function classify(concept, cents, ingCat) {
     var k = normKey(concept);
-    var type = TRANSFER_RE.test(norm(concept)) ? 'transferencia' : (cents >= 0 ? 'ingreso' : 'gasto');
+    var n = norm(concept);
+    // Un Bizum es un pago entre personas (gasto o ingreso), aunque diga "traspaso".
+    var isBizum = /bizum/.test(n);
+    var type = !isBizum && TRANSFER_RE.test(n) ? 'transferencia' : (cents >= 0 ? 'ingreso' : 'gasto');
     var cat = guessCategory(concept);
     if (cat === 'Otros' && ingCategory(ingCat)) cat = ingCategory(ingCat);
     var r = k && data.rules[k];
