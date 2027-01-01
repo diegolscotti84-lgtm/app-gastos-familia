@@ -105,6 +105,42 @@
     for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(n)) return RULES[i][1];
     return 'Otros';
   }
+  // Subcategoría según el tipo de negocio del comercio, para cuando ING solo dice "(otros)" o no dice nada.
+  var SUB_RULES = [
+    [/linea directa|mapfre|sanitas|allianz|axa |generali|seguro/, 'Seguros'],
+    [/alquiler de coche|enterprise rent|rent a car|meetcars|carsharing|cabify|taxi|uber(?! ?eats)|renfe|metro|bus |emel/, 'Transporte y taxi'],
+    [/parking|park-o|bkt-mad|telpark|easypark|ora parque|estacionamiento|placegar|movilidad acm|aparcamiento/, 'Parking'],
+    [/repsol|cepsa|cedipsa|galp|plenoil|gasolin|carburante|\bbp\b|shell/, 'Gasolina'],
+    [/estanco|tabac/, 'Tabaco y estanco'],
+    [/playstation|steam|xbox|nintendo/, 'Videojuegos'],
+    [/ray ban|vision company|optic/, 'Óptica'],
+    [/trenes\.com|renfe|ouigo|iryo|alsa|flixbus/, 'Transporte público'],
+    [/areas madrid|areas /, 'Restaurantes y bares'],
+    [/cur energia|energia|energy/, 'Suministros y teléfono'],
+    [/traspaso interno/, 'Traspasos internos'],
+    [/autopista|peaje|telepeaje|elvis/, 'Peajes'],
+    [/talleres|argamotor|taller|rocal automocion|itv|suzuki/, 'Taller y coche'],
+    [/mercadona|carrefour|lidl|aldi|consum|alcampo|eroski|supermerc/, 'Supermercado'],
+    [/restaurante|asador|cafeter|bar |bistro|taberna|pizza|burger|mcdonald|telepizza|dominos|glovo|just ?eat|uber ?eats|circo massimo|ottaviano|bakery|panader|doca|gate gourmet|dulce/, 'Restaurantes y bares'],
+    [/amazon|amzn|aliexpress|alipay/, 'Compras online'],
+    [/netflix|spotify|hbo|disney|youtube|icloud|apple\.com|prime video|amazon prime/, 'Suscripciones'],
+    [/kiabi|zara|primark|h&m|mango|shein|el corte|decathlon|leroy|primor|perfumeria|sephora|dufry/, 'Tiendas y ropa'],
+    [/karting|10k|sportograf|running|motocross|motor|gimnasio|padel|cine|teatro|museo|entradas|eventos|sports|avaibook/, 'Ocio y deporte'],
+    [/motorpress|libro|prensa|revista/, 'Libros y prensa'],
+    [/hotel|airbnb|booking|ryanair|vueling|iberia|aeropuerto|airport|avolta|alliance vending|terme|basilica|porta angelica|vila seca|palmas|marbella|sofia/, 'Viajes'],
+    [/farmacia|optic|gabinete|clinica|medic|dentist|hospital/, 'Salud'],
+    [/iberdrola|endesa|naturgy|canal isabel|vodafone|movistar|orange|digi|masmovil|yoigo|telefon/, 'Suministros y teléfono']
+  ];
+  function subGuess(concept) {
+    var n = norm(concept);
+    for (var i = 0; i < SUB_RULES.length; i++) if (SUB_RULES[i][0].test(n)) return SUB_RULES[i][1];
+    return null;
+  }
+  function subFor(m) {
+    var generic = !m.sub || /\(otros\)$|^Otros gastos$|^Cargo en cuenta$/.test(m.sub);
+    if (!generic) return m.sub;
+    return subGuess(m.concept) || 'Sin identificar';
+  }
   // Categorías principales de ING: en el PDF la subcategoría va justo detrás.
   var ING_TOP = ['Compras', 'Ocio y viajes', 'Alimentación', 'Vehículo y transporte', 'Educación y salud',
     'Otros gastos', 'Otros ingresos', 'Vivienda', 'Hogar', 'Ingresos', 'Salud', 'Viajes'];
@@ -439,7 +475,7 @@
     s.movs.forEach(function (m) {
       if (m.type !== 'gasto' || s.matched[m.id]) return;
       if ((m.category || 'Otros') !== cat) return;
-      out.push({ sub: m.sub || 'Sin detalle', name: m.concept, date: m.date, cents: -m.cents });
+      out.push({ sub: subFor(m), name: m.concept, date: m.date, cents: -m.cents });
     });
     s.fs.forEach(function (x) {
       if ((x.f.category || 'Otros') === cat) out.push({ sub: 'Fijo', name: x.f.name, date: x.hit ? x.hit.date : '', cents: x.cents });
