@@ -645,22 +645,22 @@
     html += '<div class="pers-tiles">' + tile('Ingresos ' + resYear, tIn, 'pos') + tile('Gastos ' + resYear, tGa, 'neg') +
       tile('Balance ' + resYear, bal, bal >= 0 ? 'pos' : 'neg') +
       '<div class="pers-tile"><span>Meses con datos</span><b>' + rows.length + '</b></div></div>';
-    html += '<h3>Todos los años</h3><ul class="pers-list">' + ys.map(function (y) {
+    // Tabla pequeña: entrada, salida y balance por año, y una fila con el histórico completo.
+    var tIH = 0, tGH = 0;
+    var tbl = '<table class="pers-table"><thead><tr><th>Año</th><th>Entrada</th><th>Salida</th><th>Balance</th></tr></thead><tbody>';
+    ys.forEach(function (y) {
       var rs = yearMonths(y);
       var a2 = rs.reduce(function (t, r) { return t + r.ingresos; }, 0);
       var b2 = rs.reduce(function (t, r) { return t + r.gastos; }, 0);
-      return '<li><span>' + esc(y) + '<br><small class="muted">' + rs.length + ' meses · entrada ' + eur(a2) + ' · salida ' + eur(b2) + '</small></span>' +
-        '<b class="' + (a2 - b2 >= 0 ? 'pos' : 'neg') + '">balance ' + eur(a2 - b2) + '</b></li>';
-    }).join('') + '</ul>';
-    // Histórico: desde el primer movimiento hasta hoy (solo meses con datos).
-    var tIH = 0, tGH = 0;
-    ys.forEach(function (y) { yearMonths(y).forEach(function (r) { tIH += r.ingresos; tGH += r.gastos; }); });
+      tIH += a2; tGH += b2;
+      tbl += '<tr><td>' + esc(y) + '</td><td class="pos">' + eur(a2) + '</td><td class="neg">' + eur(b2) +
+        '</td><td class="' + (a2 - b2 >= 0 ? 'pos' : 'neg') + '">' + eur(a2 - b2) + '</td></tr>';
+    });
+    tbl += '<tr class="pers-table-total"><td>Histórico</td><td class="pos">' + eur(tIH) + '</td><td class="neg">' + eur(tGH) +
+      '</td><td class="' + (tIH - tGH >= 0 ? 'pos' : 'neg') + '">' + eur(tIH - tGH) + '</td></tr></tbody></table>';
     var firstD = data.movements.length ? data.movements.map(function (m) { return m.date; }).sort()[0] : '';
-    html += '<h3>Histórico completo</h3>';
-    html += '<p class="muted">Desde ' + esc(isoToEs(firstD)) + ' hasta hoy.</p>';
-    html += '<div class="pers-tiles">' + tile('Total entrado', tIH, 'pos') + tile('Total salido', tGH, 'neg') +
-      tile('Balance histórico', tIH - tGH, tIH - tGH >= 0 ? 'pos' : 'neg') + '</div>';
-    html += '<p class="muted">Los gastos fijos solo cuentan en los meses que tienen extracto o extras, para no inventar meses vacíos.</p>';
+    html += '<h3>Todos los años</h3>' + tbl;
+    html += '<p class="muted">Histórico desde ' + esc(isoToEs(firstD)) + ' hasta hoy. Los gastos fijos solo cuentan en los meses que tienen extracto o extras.</p>';
     return html;
   }
 
