@@ -45,6 +45,8 @@
   var lastResult = null; // resultado de la última subida, para mostrarlo
   var listKind = 'todos';
   var listCat = '';
+  var extFilter = 'todos'; // Extracto: todos, ingresos o gastos
+  var resYear = null;      // Resumen anual: año elegido
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -476,12 +478,25 @@
       }).join('') + '</ul>';
   }
   function extractoHtml() {
-    var movs = movsOf(cur);
+    var movsAll = movsOf(cur);
+    var movs = movsAll.filter(function (m) {
+      if (extFilter === 'ingresos') return m.type === 'ingreso';
+      if (extFilter === 'gastos') return m.type === 'gasto';
+      return true;
+    });
+    var tIn = movsAll.filter(function (m) { return m.type === 'ingreso'; }).reduce(function (t, m) { return t + m.cents; }, 0);
+    var tGa = movsAll.filter(function (m) { return m.type === 'gasto'; }).reduce(function (t, m) { return t - m.cents; }, 0);
     var html = '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
       '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
       '<input type="file" id="pers-file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += uploadsHtml();
-    html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + ' (' + movs.length + ')</h3>';
+    html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + '</h3>';
+    html += '<div class="card pers-card pers-filters"><label>Ver<select data-pchange="efilter">' +
+      [['todos', 'Ingresos y gastos'], ['ingresos', 'Solo ingresos'], ['gastos', 'Solo gastos']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === extFilter ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select></label>' +
+      '<p class="muted">Ingresos del mes: <b class="pos">' + eur(tIn) + '</b> · Gastos del mes: <b class="neg">' + eur(tGa) + '</b></p></div>';
+    html += '<p class="muted">' + movs.length + ' movimientos</p>';
     if (!movs.length) return html + '<p class="muted">No hay movimientos este mes.</p>';
     html += movs.map(function (m) {
       var id = esc(m.id);
@@ -535,6 +550,55 @@
     }).join('') + '</ul>' : '<p class="muted">No hay extras este mes.</p>';
     return html;
   }
+  // Años con datos (extracto o extras).
+  function yearsWithData() {
+    var ys = {};
+    data.movements.forEach(function (m) { ys[m.date.slice(0, 4)] = true; });
+    data.extras.forEach(function (e) { ys[e.date.slice(0, 4)] = true; });
+    return Object.keys(ys).sort();
+  }
+  // Totales de cada mes del año que tiene datos (extracto o extras). Los fijos cuentan solo en esos meses.
+  function yearMonths(y) {
+    var out = [];
+    for (var m = 1; m <= 12; m++) {
+      var ym = y + '-' + p2(m);
+      if (!movsOf(ym).length && !extrasOf(ym).length) continue;
+      var s = summary(ym);
+      out.push({ ym: ym, ingresos: s.ingresos, gastos: s.gastos, saldo: s.saldo });
+    }
+    return out;
+  }
+  function resumenHtml() {
+    var ys = yearsWithData();
+    if (!ys.length) return '<p class="muted">Todavía no hay datos. Sube un extracto de ING.</p>';
+    if (!resYear || ys.indexOf(resYear) < 0) {
+      // Por defecto, el último año con al menos 6 meses de datos (así no sale solo enero de un año nuevo).
+      resYear = ys[ys.length - 1];
+      for (var i = ys.length - 1; i >= 0; i--) if (yearMonths(ys[i]).length >= 6) { resYear = ys[i]; break; }
+    }
+    var html = '<div class="pers-tabs">' + ys.map(function (y) {
+      return '<button type="button" class="pers-tab' + (y === resYear ? ' active' : '') + '" data-pact="year" data-y="' + y + '">' + y + '</button>';
+    }).join('') + '</div>';
+    var rows = yearMonths(resYear);
+    var tIn = 0, tGa = 0;
+    html += '<h3>' + esc(resYear) + ', mes a mes</h3><ul class="pers-list">' + rows.map(function (r) {
+      tIn += r.ingresos; tGa += r.gastos;
+      return '<li><span>' + esc(monthLabel(r.ym)) + '<br><small class="muted">ingresos ' + eur(r.ingresos) + ' · gastos ' + eur(r.gastos) + '</small></span>' +
+        '<b class="' + (r.saldo >= 0 ? 'pos' : 'neg') + '">' + eur(r.saldo) + '</b></li>';
+    }).join('') + '</ul>';
+    html += '<div class="pers-tiles">' + tile('Ingresos ' + resYear, tIn, 'pos') + tile('Gastos ' + resYear, tGa, 'neg') +
+      tile('Ahorro ' + resYear, tIn - tGa, tIn - tGa >= 0 ? 'pos' : 'neg') + '<div class="pers-tile"><span>Meses con datos</span><b>' + rows.length + '</b></div></div>';
+    html += '<h3>Todos los años</h3><ul class="pers-list">' + ys.map(function (y) {
+      var rs = yearMonths(y);
+      var a = rs.reduce(function (t, r) { return t + r.ingresos; }, 0);
+      var b = rs.reduce(function (t, r) { return t + r.gastos; }, 0);
+      return '<li><span>' + esc(y) + '<br><small class="muted">' + rs.length + ' meses con datos</small></span>' +
+        '<b class="pos">+' + eur(a) + '</b><b class="neg">−' + eur(b) + '</b></li>';
+    }).join('') + '</ul>';
+    html += '<p class="muted">Los gastos fijos solo cuentan en los meses que tienen extracto o extras, para no inventar meses vacíos.</p>';
+    return html;
+  }
+
   // Listado de todos los gastos del mes (fijos, extras y gastos del extracto), por categoría, con filtros.
   function listadoHtml() {
     var s = summary(cur);
@@ -608,13 +672,13 @@
 
   function render() {
     if (!data) return;
-    var tabs = [['balance', 'Balance'], ['listado', 'Listado'], ['extracto', 'Extracto ING'], ['fijos', 'Fijos'], ['extras', 'Extras']];
+    var tabs = [['balance', 'Balance'], ['resumen', 'Resumen anual'], ['listado', 'Listado'], ['extracto', 'Extracto ING'], ['fijos', 'Fijos'], ['extras', 'Extras']];
     $('pers-tabs').innerHTML = tabs.map(function (t) {
       return '<button type="button" class="pers-tab' + (t[0] === tab ? ' active' : '') + '" data-pact="tab" data-ptab="' + t[0] + '">' + t[1] + '</button>';
     }).join('');
     $('pers-month').value = cur;
-    var body = tab === 'balance' ? balanceHtml() : tab === 'listado' ? listadoHtml() : tab === 'extracto' ? extractoHtml() :
-      tab === 'fijos' ? fijosHtml() : extrasHtml();
+    var body = tab === 'balance' ? balanceHtml() : tab === 'resumen' ? resumenHtml() : tab === 'listado' ? listadoHtml() :
+      tab === 'extracto' ? extractoHtml() : tab === 'fijos' ? fijosHtml() : extrasHtml();
     $('pers-body').innerHTML = (flash ? '<p class="pers-flash">' + esc(flash) + '</p>' : '') + body;
     flash = '';
     var mo = modalHtml();
@@ -665,6 +729,7 @@
     if (act === 'confirm-up') return confirmUpload();
     if (act === 'cancel-up') return cancelUpload();
     if (act === 'ok-result') { lastResult = null; return render(); }
+    if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
     if (act === 'del-mov') {
       data.movements = data.movements.filter(function (m) { return m.id !== id; });
     } else if (act === 'del-fixed') {
@@ -688,6 +753,7 @@
     if (!what) return;
     if (what === 'lkind') { listKind = t.value; return render(); }
     if (what === 'lcat') { listCat = t.value; return render(); }
+    if (what === 'efilter') { extFilter = t.value; return render(); }
     var m = findMov(t.getAttribute('data-id'));
     if (!m) return;
     if (what === 'type') learn(m, { type: t.value });
