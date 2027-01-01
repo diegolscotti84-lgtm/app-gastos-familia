@@ -305,7 +305,9 @@
       if (!window.GFCommon || typeof GFCommon.readPdf !== 'function') { say('No puedo leer el PDF ahora. Recarga la app.', true); return; }
       say('Leyendo el PDF…');
       GFCommon.readPdf(f).then(function (rows) {
-        preview(name, rows.map(function (x) { return { date: x.date, concept: x.concept, cents: x.cents, balance: null, cat: x.cat || '', sub: subOf(x.cat) }; }));
+        var clean = rows.filter(function (x) { return !/^saldo/i.test(String(x.concept || '').trim()); })
+          .map(function (x) { return { date: x.date, concept: cleanConcept(x.concept), cents: x.cents, balance: null, cat: x.cat || '', sub: subOf(x.cat) }; });
+        preview(name, clean);
       }).catch(function (e) { say('No pude leer el PDF: ' + (e && e.message ? e.message : 'error'), true); });
       return;
     }
@@ -356,10 +358,58 @@
     data.movements.forEach(function (m) { have[m.key] = true; });
     return have;
   }
+  // Quita el pie y la cabecera que el PDF pega al concepto (páginas, textos legales, saldo final).
+  function cleanConcept(c) {
+    var t = String(c || '');
+    var cut = t.search(/P[áa]gina \d+ de|CRT MOV|ING BANK NV|Reciba un cordial|Saldo final|Fecha operaci|Movimientos:|Certificado de/i);
+    if (cut > 0) t = t.slice(0, cut);
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  // Nombre reducido para comparar: sin verbos del banco, códigos, países ni signos (Pago en X = Pago X = X).
+  var CANON_STOP = { pago:1, en:1, transferencia:1, traspaso:1, bizum:1, emitida:1, emitido:1, recibida:1, recibido:1,
+    a:1, de:1, del:1, la:1, el:1, luxembourg:1, lu:1, es:1, esp:1, espagne:1 };
+  function canon(t) {
+    return norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(function (w) {
+      return w && !/\d/.test(w) && w.length > 1 && !CANON_STOP[w];
+    }).join(' ');
+  }
+  // Parecido entre dos textos de 0 a 1. Sin nombre en uno de los dos (p. ej. Bizum sin persona) basta importe y fecha.
+  function similar(a, b) {
+    var A = canon(a), B = canon(b);
+    if (!A || !B) return 0.6;
+    if (A === B) return 1;
+    function grams(x) { var g = {}, n = 0; for (var i = 0; i < x.length - 1; i++) { var q = x.substr(i, 2); g[q] = (g[q] || 0) + 1; n++; } return { g: g, n: n }; }
+    var GA = grams(A), GB = grams(B), common = 0;
+    Object.keys(GA.g).forEach(function (q) { if (GB.g[q]) common += Math.min(GA.g[q], GB.g[q]); });
+    var dice = (GA.n + GB.n) ? (2 * common) / (GA.n + GB.n) : 0;
+    // Si uno es parte del otro (MERCADONA dentro de MERCADONA VALDELARCIPRESTA…), cuenta como parecido.
+    var short = Math.min(GA.n, GB.n), cont = short >= 6 ? common / short : 0;
+    return Math.max(dice, cont * 0.9);
+  }
+  // Para cada línea del archivo: 'exacto', 'parecido' (mismo importe, fecha cercana y texto casi igual) o null.
+  // Cada movimiento guardado sirve para una sola línea.
+  function presentMap(rows) {
+    var have = haveMap(), keys = rowKeys(rows), res = [], used = {};
+    keys.forEach(function (k, i) {
+      if (isPresent(have, k)) { res[i] = 'exacto'; used[k.key] = true; used[k.base] = true; }
+    });
+    rows.forEach(function (r, i) {
+      if (res[i]) return;
+      var best = null, bestS = 0.6;
+      data.movements.forEach(function (m) {
+        if (used[m.key] || m.cents !== r.cents || m.pending) return;
+        if (Math.abs(dayDiff(m.date, r.date)) > 3) return;
+        var sc = similar(m.concept, r.concept);
+        if (sc >= bestS) { bestS = sc; best = m; }
+      });
+      if (best) { used[best.key] = true; res[i] = 'parecido'; }
+    });
+    return res;
+  }
   function isPresent(have, k) { return !!(have[k.key] || (k.n === 1 && (have[k.base] || have[k.base60]))); }
   function countNew(rows) {
-    var have = haveMap(), n = 0;
-    rowKeys(rows).forEach(function (k) { if (!isPresent(have, k)) n++; });
+    var pm = presentMap(rows), n = 0;
+    rows.forEach(function (r, i) { if (!pm[i]) n++; });
     return n;
   }
   // Nuevo movimiento con la misma fecha e importe que otro ya guardado, pero con otro texto: se marca en rojo para verificar.
@@ -375,19 +425,22 @@
     rows.forEach(function (r) { set[r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60)] = true; });
     return set;
   }
+  function countSimilar(rows) {
+    return presentMap(rows).filter(function (x) { return x === 'parecido'; }).length;
+  }
   function countSuspect(rows) {
-    var have = haveMap(), n = 0, fset = fileSetOf(rows);
-    rowKeys(rows).forEach(function (k, i) {
-      if (!isPresent(have, k) && sameAmountDay(rows[i], fset).length) n++;
+    var pm = presentMap(rows), n = 0, fset = fileSetOf(rows);
+    rows.forEach(function (r, i) {
+      if (!pm[i] && sameAmountDay(r, fset).length) n++;
     });
     return n;
   }
   function importRows(rows) {
-    var have = haveMap(), added = 0, skipped = 0, alerts = 0, reconciled = 0, fset = fileSetOf(rows);
-    rowKeys(rows).forEach(function (k, i) {
-      var r = rows[i];
-      if (isPresent(have, k)) { skipped++; return; }
-      have[k.key] = true;
+    var added = 0, skipped = 0, alerts = 0, reconciled = 0, fset = fileSetOf(rows);
+    var present = presentMap(rows), keys = rowKeys(rows);
+    rows.forEach(function (r, i) {
+      var k = keys[i];
+      if (present[i]) { skipped++; return; }
       // Si había un gasto retenido con el mismo importe y fecha cercana, este es su cargo real: se sustituye.
       var pi = -1;
       for (var j = 0; j < data.movements.length; j++) {
@@ -806,6 +859,8 @@
         '<p><b>' + esc(pending.name) + '</b></p>' +
         '<p>Líneas leídas: <b>' + pending.rows.length + '</b><br>Del ' + esc(isoToEs(pending.from)) + ' al ' + esc(isoToEs(pending.to)) + '</p>' +
         '<p>Nuevas: <b>' + n + '</b> · Ya guardadas: <b>' + (pending.rows.length - n) + '</b></p>' +
+        (countSimilar(pending.rows) ? '<p class="muted">De las ya guardadas, <b>' + countSimilar(pending.rows) +
+          '</b> tienen el nombre escrito distinto (misma fecha e importe). Se consideran la misma compra y no se duplican.</p>' : '') +
         (countSuspect(pending.rows) ? '<p class="pers-warn">Posibles cambios de texto: <b>' + countSuspect(pending.rows) +
           '</b>. Misma fecha e importe que otro movimiento. Se marcarán en rojo para verificar.</p>' : '') +
         '<div class="item-actions"><button type="button" class="btn primary" data-pact="confirm-up">Subir ' + n + ' nuevas</button>' +
