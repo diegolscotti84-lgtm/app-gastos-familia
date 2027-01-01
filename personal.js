@@ -194,9 +194,41 @@
     reader.onerror = function () { say('No se pudo leer el archivo.', true); };
     if (enc) reader.readAsText(file, enc); else reader.readAsText(file);
   }
+  // Excel de ING: la librería se carga solo la primera vez que se usa.
+  var XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  function loadXlsxLib(cb) {
+    if (window.XLSX) return cb();
+    var s = document.createElement('script');
+    s.src = XLSX_URL;
+    s.onload = function () { cb(); };
+    s.onerror = function () { say('No se pudo cargar el lector de Excel. Revisa la conexión.', true); };
+    document.body.appendChild(s);
+  }
+  function xlsxToCsv(buf) {
+    var wb = window.XLSX.read(buf, { type: 'array' });
+    return window.XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], { FS: ';' });
+  }
   function onFile(input) {
     var f = input.files && input.files[0];
     if (!f) return;
+    var name = String(f.name || '').toLowerCase();
+    if (/\.pdf$/.test(name)) {
+      say('De momento solo leo CSV y Excel (.xlsx) de ING. El PDF aún no.', true);
+      input.value = '';
+      return;
+    }
+    if (/\.xlsx?$/.test(name)) {
+      var r2 = new FileReader();
+      r2.onload = function () {
+        loadXlsxLib(function () {
+          try { processText(xlsxToCsv(r2.result)); }
+          catch (e) { say('No pude leer el Excel. Prueba a guardarlo como CSV.', true); }
+        });
+      };
+      r2.readAsArrayBuffer(f);
+      input.value = '';
+      return;
+    }
     // Si el archivo no es UTF-8 (ING a veces lo guarda en Windows-1252), se vuelve a leer.
     readAs(f, null, function (txt) {
       if (txt.indexOf('\uFFFD') >= 0) readAs(f, 'windows-1252', processText);
@@ -338,9 +370,9 @@
   function extractoHtml() {
     var movs = movsOf(cur);
     var html = '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
-      '<p class="muted">Exporta los movimientos de ING como CSV (si solo te deja Excel, ábrelo y guárdalo como CSV). ' +
+      '<p class="muted">Sube el Excel (.xlsx) de ING tal cual. También vale CSV. El PDF aún no se lee. ' +
       'Los movimientos que ya estén guardados no se duplican.</p>' +
-      '<input type="file" id="pers-file" accept=".csv,.txt,text/csv"></div>';
+      '<input type="file" id="pers-file" accept=".xlsx,.xls,.csv,.txt"></div>';
     html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + ' (' + movs.length + ')</h3>';
     if (!movs.length) return html + '<p class="muted">No hay movimientos este mes.</p>';
     html += movs.map(function (m) {
