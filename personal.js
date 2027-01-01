@@ -308,28 +308,25 @@
     var wb = window.XLSX.read(buf, { type: 'array' });
     return window.XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], { FS: ';' });
   }
-  function onFile(input) {
-    var f = input.files && input.files[0];
-    input.value = '';
-    if (!f) return;
-    var name = String(f.name || '');
-    var low = name.toLowerCase();
+  // Lee un archivo (PDF, Excel, CSV o TXT) y devuelve sus movimientos con cb(error, rows).
+  function readRows(f, cb) {
+    var name = String(f.name || ''), low = name.toLowerCase();
     if (/\.pdf$/.test(low)) {
-      if (!window.GFCommon || typeof GFCommon.readPdf !== 'function') { say('No puedo leer el PDF ahora. Recarga la app.', true); return; }
-      say('Leyendo el PDF…');
+      if (!window.GFCommon || typeof GFCommon.readPdf !== 'function') { cb(new Error('No puedo leer el PDF ahora. Recarga la app.')); return; }
       GFCommon.readPdf(f).then(function (rows) {
-        var clean = rows.filter(function (x) { return !/^saldo/i.test(String(x.concept || '').trim()); })
-          .map(function (x) { return { date: x.date, concept: cleanConcept(x.concept), cents: x.cents, balance: null, cat: x.cat || '', sub: subOf(x.cat) }; });
-        preview(name, clean);
-      }).catch(function (e) { say('No pude leer el PDF: ' + (e && e.message ? e.message : 'error'), true); });
+        cb(null, rows.filter(function (x) { return !/^saldo/i.test(String(x.concept || '').trim()); })
+          .map(function (x) { return { date: x.date, concept: cleanConcept(x.concept), cents: x.cents, balance: null, cat: x.cat || '', sub: subOf(x.cat) }; }));
+      }).catch(function (e) { cb(new Error('No pude leer el PDF: ' + (e && e.message ? e.message : 'error'))); });
       return;
     }
     if (/\.xlsx?$/.test(low)) {
       var r2 = new FileReader();
       r2.onload = function () {
         loadXlsxLib(function () {
-          try { previewText(name, xlsxToCsv(r2.result)); }
-          catch (e) { say('No pude leer el Excel. Prueba a guardarlo como CSV.', true); }
+          try {
+            var res = parseStatement(xlsxToCsv(r2.result));
+            if (res.error) cb(new Error(res.error)); else cb(null, res.rows);
+          } catch (e) { cb(new Error('No pude leer el Excel. Prueba a guardarlo como CSV.')); }
         });
       };
       r2.readAsArrayBuffer(f);
@@ -337,9 +334,46 @@
     }
     readAs(f, null, function (txt) {
       // Si el archivo no es UTF-8 (algunos CSV vienen en Windows-1252), se vuelve a leer.
-      if (txt.indexOf('\uFFFD') >= 0) readAs(f, 'windows-1252', function (t2) { previewText(name, t2); });
-      else previewText(name, txt);
+      var go = function (t) { var res = parseStatement(t); if (res.error) cb(new Error(res.error)); else cb(null, res.rows); };
+      if (txt.indexOf('\uFFFD') >= 0) readAs(f, 'windows-1252', go); else go(txt);
     });
+  }
+  // Une varios archivos: si dos se solapan (mismo día, importe y texto), la línea se cuenta una sola vez.
+  function mergeFiles(list) {
+    var out = [], seen = {};
+    list.forEach(function (fl) {
+      var inFile = {};
+      fl.rows.forEach(function (r) {
+        var k = r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60);
+        inFile[k] = (inFile[k] || 0) + 1;
+        if (inFile[k] > (seen[k] || 0)) out.push(r);
+      });
+      Object.keys(inFile).forEach(function (k) { seen[k] = Math.max(seen[k] || 0, inFile[k]); });
+    });
+    return out;
+  }
+  // Varios archivos a la vez: se leen en orden y se muestra una sola vista previa.
+  function onFile(input) {
+    var files = Array.prototype.slice.call(input.files || []);
+    input.value = '';
+    if (!files.length) return;
+    var list = [], idx = 0;
+    function next() {
+      if (idx >= files.length) {
+        var rows = mergeFiles(list);
+        var name = list.length === 1 ? list[0].name : list.length + ' archivos: ' + list.map(function (x) { return x.name; }).join(', ');
+        preview(name, rows);
+        return;
+      }
+      var f = files[idx++];
+      say(files.length > 1 ? 'Leyendo ' + idx + ' de ' + files.length + '…' : 'Leyendo…');
+      readRows(f, function (err, rows) {
+        if (err) { say(err.message, true); return; }
+        list.push({ name: String(f.name || ''), rows: rows });
+        next();
+      });
+    }
+    next();
   }
   function previewText(name, txt) {
     var res = parseStatement(txt);
@@ -705,7 +739,7 @@
     var tGa = movsAll.filter(function (m) { return m.type === 'gasto'; }).reduce(function (t, m) { return t - m.cents; }, 0);
     var html = '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
       '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
-      '<input type="file" id="pers-file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
+      '<input type="file" id="pers-file" multiple accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += uploadsHtml();
     html += dupHtml();
     if (data.movements.some(function (m) { return !m.pending; })) {
