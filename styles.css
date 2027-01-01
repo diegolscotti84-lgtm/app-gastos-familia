@@ -1553,3 +1553,6 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-table th:first-child, .pers-table td:first-child { text-align: left; }
 .pers-table th { font-size: 12px; color: var(--muted); font-weight: 600; }
 .pers-table-total td { font-weight: 700; border-top: 2px solid var(--line); }
+.pers-bar { cursor: pointer; }
+.pers-detail { max-height: 80vh; overflow: auto; }
+.pers-detail h4 { font-size: 14px; margin: 12px 0 4px; }

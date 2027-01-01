@@ -43,6 +43,7 @@
   var flash = '';
   var pending = null;    // extracto leído, pendiente de confirmar { name, rows, from, to }
   var lastResult = null; // resultado de la última subida, para mostrarlo
+  var catDetail = null;  // categoría abierta en el detalle (emergente)
   var listKind = 'todos';
   var listCat = '';
   var extFilter = 'todos'; // Extracto: todos, ingresos o gastos
@@ -103,6 +104,16 @@
     var n = norm(concept);
     for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(n)) return RULES[i][1];
     return 'Otros';
+  }
+  // Categorías principales de ING: en el PDF la subcategoría va justo detrás.
+  var ING_TOP = ['Compras', 'Ocio y viajes', 'Alimentación', 'Vehículo y transporte', 'Educación y salud',
+    'Otros gastos', 'Otros ingresos', 'Vivienda', 'Hogar', 'Ingresos', 'Salud', 'Viajes'];
+  function subOf(raw) {
+    var t = String(raw || '').trim();
+    for (var i = 0; i < ING_TOP.length; i++) {
+      if (t.indexOf(ING_TOP[i]) === 0) return t.slice(ING_TOP[i].length).trim();
+    }
+    return t;
   }
   function ingCategory(c) {
     var n = norm(c);
@@ -205,6 +216,7 @@
     var cols = splitLine(lines[hdr], d).map(norm);
     function col(re) { for (var j = 0; j < cols.length; j++) if (re.test(cols[j])) return j; return -1; }
     var iD = col(/fecha|f\. ?valor/), iC = col(/concepto|descripcion/), iA = col(/importe/), iB = col(/saldo/), iK = col(/categoria/);
+    var iSb = col(/subcategoria/);
     if (iD < 0 || iA < 0) return { error: 'No encuentro la fecha o el importe en el archivo.' };
     var raw = [];
     for (var k = hdr + 1; k < lines.length; k++) {
@@ -221,7 +233,8 @@
         concept: iC >= 0 ? (r.p[iC] || '') : '',
         cents: r.cents,
         balance: iB >= 0 ? parseCents(r.p[iB]) : null,
-        cat: iK >= 0 ? (r.p[iK] || '') : ''
+        cat: iK >= 0 ? (r.p[iK] || '') : '',
+        sub: iSb >= 0 ? (r.p[iSb] || '') : ''
       });
     });
     return { rows: rows };
@@ -255,7 +268,7 @@
       if (!window.GFCommon || typeof GFCommon.readPdf !== 'function') { say('No puedo leer el PDF ahora. Recarga la app.', true); return; }
       say('Leyendo el PDF…');
       GFCommon.readPdf(f).then(function (rows) {
-        preview(name, rows.map(function (x) { return { date: x.date, concept: x.concept, cents: x.cents, balance: null, cat: x.cat || '' }; }));
+        preview(name, rows.map(function (x) { return { date: x.date, concept: x.concept, cents: x.cents, balance: null, cat: x.cat || '', sub: subOf(x.cat) }; }));
       }).catch(function (e) { say('No pude leer el PDF: ' + (e && e.message ? e.message : 'error'), true); });
       return;
     }
@@ -349,7 +362,7 @@
       var sus = sameAmountDay(r, fset);
       if (sus.length) alerts++;
       data.movements.push({ id: k.key, key: k.key, date: r.date, concept: r.concept, cents: r.cents,
-        balance: r.balance, ord: i, type: c.type, category: c.category,
+        balance: r.balance, ord: i, type: c.type, category: c.category, sub: r.sub || '',
         alert: sus.length > 0, alertOf: sus.length ? sus[0].concept : '' });
       added++;
     });
@@ -420,6 +433,41 @@
     return { movs: movs, fs: fs, ext: ext, matched: matched, ingresos: ingresos, gastos: gastos, fijos: fijos,
       extras: extras, transf: transf, saldo: ingresos - gastos, byCat: byCat };
   }
+  // Todos los gastos de una categoría en el mes, con su subcategoría (para el detalle).
+  function catItems(ym, cat) {
+    var s = summary(ym), out = [];
+    s.movs.forEach(function (m) {
+      if (m.type !== 'gasto' || s.matched[m.id]) return;
+      if ((m.category || 'Otros') !== cat) return;
+      out.push({ sub: m.sub || 'Sin detalle', name: m.concept, date: m.date, cents: -m.cents });
+    });
+    s.fs.forEach(function (x) {
+      if ((x.f.category || 'Otros') === cat) out.push({ sub: 'Fijo', name: x.f.name, date: x.hit ? x.hit.date : '', cents: x.cents });
+    });
+    s.ext.forEach(function (e) {
+      if ((e.category || 'Otros') === cat) out.push({ sub: 'Extra', name: e.desc, date: e.date, cents: e.cents });
+    });
+    return out;
+  }
+  function catDetailHtml(cat) {
+    var items = catItems(cur, cat);
+    var total = items.reduce(function (t, x) { return t + x.cents; }, 0);
+    var groups = {};
+    items.forEach(function (x) { (groups[x.sub] = groups[x.sub] || []).push(x); });
+    var html = '<div class="pers-modal-box pers-detail"><h3>' + esc(cat) + '</h3>' +
+      '<p class="muted">' + esc(monthLabel(cur)) + ' · ' + items.length + ' gastos · total <b class="neg">' + eur(total) + '</b></p>';
+    html += Object.keys(groups).map(function (k) {
+      return { k: k, rows: groups[k], sum: groups[k].reduce(function (t, x) { return t + x.cents; }, 0) };
+    }).sort(function (a, b) { return b.sum - a.sum; }).map(function (g) {
+      return '<h4>' + esc(g.k) + ' <small class="muted">' + eur(g.sum) + '</small></h4><ul class="pers-list">' +
+        g.rows.sort(function (a, b) { return (a.date || '') < (b.date || '') ? -1 : 1; }).map(function (x) {
+          return '<li><span>' + esc(x.name) + '<br><small class="muted">' + esc(isoToEs(x.date)) + '</small></span><b class="neg">' + eur(x.cents) + '</b></li>';
+        }).join('') + '</ul>';
+    }).join('');
+    html += '<div class="item-actions"><button type="button" class="btn primary" data-pact="cat-close">Cerrar</button></div></div>';
+    return html;
+  }
+
   function dayDiff(a, b) { return (Date.parse(a) - Date.parse(b)) / 86400000; }
   // Movimientos de la cuenta común (solo lectura, vienen de la app ya abierta).
   function commonMovs() {
@@ -473,10 +521,10 @@
     var cats = Object.keys(s.byCat).map(function (k) { return { k: k, v: s.byCat[k] }; })
       .filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; });
     var max = cats.length ? cats[0].v : 1;
-    html += '<h3>Gastos por categoría</h3>';
+    html += '<h3>Gastos por categoría <small class="muted">(pulsa una para ver el detalle)</small></h3>';
     html += cats.length ? cats.map(function (x) {
       var pct = Math.max(2, Math.round(x.v * 100 / max));
-      return '<div class="pers-bar"><span>' + esc(x.k) + '</span><div><i style="width:' + pct + '%"></i></div><b>' + eur(x.v) + '</b></div>';
+      return '<div class="pers-bar" data-pact="catdetail" data-cat="' + esc(x.k) + '"><span>' + esc(x.k) + '</span><div><i style="width:' + pct + '%"></i></div><b>' + eur(x.v) + '</b></div>';
     }).join('') : '<p class="muted">Sin gastos este mes.</p>';
     html += '<h3>Gastos fijos del mes</h3>';
     html += s.fs.length ? '<ul class="pers-list">' + s.fs.map(function (x) {
@@ -726,6 +774,7 @@
         '<div class="item-actions"><button type="button" class="btn primary" data-pact="confirm-up">Subir ' + n + ' nuevas</button>' +
         '<button type="button" class="btn" data-pact="cancel-up">Cancelar</button></div></div>';
     }
+    if (catDetail) return catDetailHtml(catDetail);
     if (lastResult) {
       var u = lastResult;
       return '<div class="pers-modal-box"><h3>Extracto subido</h3>' +
@@ -799,6 +848,8 @@
     if (act === 'cancel-up') return cancelUpload();
     if (act === 'ok-result') { lastResult = null; return render(); }
     if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
+    if (act === 'catdetail') { catDetail = el.getAttribute('data-cat'); return render(); }
+    if (act === 'cat-close') { catDetail = null; return render(); }
     if (act === 'clear-statements') {
       if (!window.confirm('¿Borrar los movimientos de extractos guardados? Los fijos, extras y retenidos no se tocan. Después sube el Excel completo una vez.')) return;
       data.movements = data.movements.filter(function (m) { return m.pending; });
