@@ -10328,7 +10328,9 @@
     // Solo lectura para personal.js (Gastos personales): no cambia nada de los gastos comunes.
     window.GFCommon = {
       userId: function () { return S.user ? S.user.id : null; },
-      movements: function () { return S.movements || []; }
+      movements: function () { return S.movements || []; },
+      // Lee un extracto PDF con el mismo lector que ya usa la app (ING incluido).
+      readPdf: function (file) { return pdfLines(file).then(function (lines) { return parseBankLines(lines); }); }
     };
     captureInvite();
     document.addEventListener('click', onClick);

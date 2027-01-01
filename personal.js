@@ -85,10 +85,22 @@
     for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(n)) return RULES[i][1];
     return 'Otros';
   }
-  function classify(concept, cents) {
+  // Categoría de ING (columna CATEGORÍA del extracto) -> las nuestras, por si las palabras clave no bastan.
+  var ING_CATS = [
+    [/supermercado|alimentacion/, 'Supermercado'], [/cafeter|restaurante|ocio/, 'Restaurantes y ocio'],
+    [/vehiculo|transporte|gasolina/, 'Transporte y coche'], [/educacion|salud|deporte/, 'Salud'],
+    [/suscripcion/, 'Suscripciones'], [/compras|ropa/, 'Ropa y compras'], [/seguro/, 'Seguros']
+  ];
+  function ingCategory(c) {
+    var n = norm(c);
+    for (var i = 0; i < ING_CATS.length; i++) if (ING_CATS[i][0].test(n)) return ING_CATS[i][1];
+    return null;
+  }
+  function classify(concept, cents, ingCat) {
     var k = normKey(concept);
     var type = TRANSFER_RE.test(norm(concept)) ? 'transferencia' : (cents >= 0 ? 'ingreso' : 'gasto');
     var cat = guessCategory(concept);
+    if (cat === 'Otros' && ingCategory(ingCat)) cat = ingCategory(ingCat);
     var r = k && data.rules[k];
     if (r) {
       if (r.type) type = r.type;
@@ -133,7 +145,13 @@
   function parseCents(s) {
     s = String(s || '').replace(/[€\s]/g, '').replace(/EUR/i, '');
     if (!s) return null;
-    if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+    var lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+    if (lc >= 0 && ld >= 0) {
+      // Dos separadores: el último es el decimal.
+      s = ld > lc ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');
+    } else if (lc >= 0) {
+      s = s.replace(',', '.');
+    }
     if (!/^[-+]?\d+(\.\d+)?$/.test(s)) return null;
     return Math.round(parseFloat(s) * 100);
   }
@@ -180,7 +198,7 @@
       var key = r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60);
       if (have[key]) { skipped++; return; }
       have[key] = true;
-      var c = classify(r.concept, r.cents);
+      var c = classify(r.concept, r.cents, r.cat);
       data.movements.push({ id: key, key: key, date: r.date, concept: r.concept, cents: r.cents,
         balance: r.balance, type: c.type, category: c.category });
       added++;
@@ -213,8 +231,12 @@
     if (!f) return;
     var name = String(f.name || '').toLowerCase();
     if (/\.pdf$/.test(name)) {
-      say('De momento solo leo CSV y Excel (.xlsx) de ING. El PDF aún no.', true);
       input.value = '';
+      if (!window.GFCommon || typeof GFCommon.readPdf !== 'function') { say('No puedo leer el PDF ahora. Recarga la app.', true); return; }
+      say('Leyendo el PDF…');
+      GFCommon.readPdf(f).then(function (rows) {
+        processRows(rows.map(function (x) { return { date: x.date, concept: x.concept, cents: x.cents, balance: null, cat: x.cat || '' }; }));
+      }).catch(function (e) { say('No pude leer el PDF: ' + (e && e.message ? e.message : 'error'), true); });
       return;
     }
     if (/\.xlsx?$/.test(name)) {
@@ -239,9 +261,12 @@
   function processText(txt) {
     var res = parseStatement(txt);
     if (res.error) { say(res.error, true); return; }
-    var r = importRows(res.rows);
-    if (!res.rows.length) { say('No encuentro movimientos en el archivo.', true); return; }
-    var newest = res.rows.map(function (x) { return x.date; }).sort().pop();
+    processRows(res.rows);
+  }
+  function processRows(rows) {
+    if (!rows.length) { say('No encuentro movimientos en el archivo.', true); return; }
+    var r = importRows(rows);
+    var newest = rows.map(function (x) { return x.date; }).sort().pop();
     cur = newest.slice(0, 7);
     flash = 'Extracto leído: ' + r.added + ' movimientos nuevos, ' + r.skipped + ' ya estaban guardados.';
     render();
@@ -370,9 +395,9 @@
   function extractoHtml() {
     var movs = movsOf(cur);
     var html = '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
-      '<p class="muted">Sube el Excel (.xlsx) de ING tal cual. También vale CSV. El PDF aún no se lee. ' +
+      '<p class="muted">Sube el PDF o el Excel (.xlsx) de ING tal cual. También vale CSV. ' +
       'Los movimientos que ya estén guardados no se duplican.</p>' +
-      '<input type="file" id="pers-file" accept=".xlsx,.xls,.csv,.txt"></div>';
+      '<input type="file" id="pers-file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + ' (' + movs.length + ')</h3>';
     if (!movs.length) return html + '<p class="muted">No hay movimientos este mes.</p>';
     html += movs.map(function (m) {
