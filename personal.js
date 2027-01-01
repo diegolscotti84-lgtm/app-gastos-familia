@@ -294,12 +294,14 @@
   // Clave de cada movimiento: fecha, importe y concepto, más el número de repetición dentro del archivo
   // (dos cargos iguales el mismo día cuentan los dos; al volver a subir el mismo archivo, no se duplican).
   // Versiones anteriores guardaron la clave sin número: la primera repetición se sigue reconociendo así.
+  // Se compara el principio del concepto (12 letras): así el PDF y el Excel del mismo extracto coinciden.
   function rowKeys(rows) {
     var seen = {};
     return rows.map(function (r) {
-      var base = r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60);
+      var base = r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 12);
+      var base60 = r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60);
       seen[base] = (seen[base] || 0) + 1;
-      return { key: base + '#' + seen[base], base: base, n: seen[base] };
+      return { key: base + '#' + seen[base], base: base, base60: base60, n: seen[base] };
     });
   }
   function haveMap() {
@@ -307,7 +309,7 @@
     data.movements.forEach(function (m) { have[m.key] = true; });
     return have;
   }
-  function isPresent(have, k) { return !!(have[k.key] || (k.n === 1 && have[k.base])); }
+  function isPresent(have, k) { return !!(have[k.key] || (k.n === 1 && (have[k.base] || have[k.base60]))); }
   function countNew(rows) {
     var have = haveMap(), n = 0;
     rowKeys(rows).forEach(function (k) { if (!isPresent(have, k)) n++; });
@@ -525,6 +527,9 @@
       '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
       '<input type="file" id="pers-file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += uploadsHtml();
+    if (data.movements.some(function (m) { return !m.pending; })) {
+      html += '<button type="button" class="btn danger block pers-card" data-pact="clear-statements">Borrar extractos guardados (para volver a subir limpio)</button>';
+    }
     html += '<form class="card form pers-card" data-pform="pending"><h3>Gasto retenido (aún no descontado)</h3>' +
       '<p class="muted">Cargos que el banco ya muestra pero aún no están en el extracto. Cuando suba el extracto con el cargo real, este se sustituye.</p>' +
       '<label>Fecha<input name="date" type="date" value="' + esc(cur === todayIso().slice(0, 7) ? todayIso() : cur + '-01') + '" required></label>' +
@@ -612,6 +617,15 @@
     }
     return out;
   }
+  // Traspasos entre tus cuentas de un año (no cuentan en ingresos ni gastos).
+  function trOf(y) {
+    var out = 0, inn = 0;
+    data.movements.forEach(function (m) {
+      if (m.type !== 'transferencia' || m.date.slice(0, 4) !== y) return;
+      if (m.cents < 0) out += -m.cents; else inn += m.cents;
+    });
+    return { out: out, inn: inn, net: inn - out };
+  }
   function resumenHtml() {
     var ys = yearsWithData();
     if (!ys.length) return '<p class="muted">Todavía no hay datos. Sube un extracto de ING.</p>';
@@ -630,8 +644,13 @@
       return '<li><span>' + esc(monthLabel(r.ym)) + '<br><small class="muted">ingresos ' + eur(r.ingresos) + ' · gastos ' + eur(r.gastos) + '</small></span>' +
         '<b class="' + (r.saldo >= 0 ? 'pos' : 'neg') + '">' + eur(r.saldo) + '</b></li>';
     }).join('') + '</ul>';
+    var tr = trOf(resYear);
+    var real = tIn - tGa + tr.net;
     html += '<div class="pers-tiles">' + tile('Ingresos ' + resYear, tIn, 'pos') + tile('Gastos ' + resYear, tGa, 'neg') +
-      tile('Ahorro ' + resYear, tIn - tGa, tIn - tGa >= 0 ? 'pos' : 'neg') + '<div class="pers-tile"><span>Meses con datos</span><b>' + rows.length + '</b></div></div>';
+      tile('Traspasos enviados', -tr.out, 'neg') + tile('Traspasos recibidos', tr.inn, 'pos') +
+      tile('Cambio real del banco', real, real >= 0 ? 'pos' : 'neg') +
+      '<div class="pers-tile"><span>Meses con datos</span><b>' + rows.length + '</b></div></div>' +
+      '<p class="muted">El cambio real del banco = ingresos − gastos − traspasos enviados + traspasos recibidos. Si es negativo, saliste más dinero del que entró.</p>';
     html += '<h3>Todos los años</h3><ul class="pers-list">' + ys.map(function (y) {
       var rs = yearMonths(y);
       var a = rs.reduce(function (t, r) { return t + r.ingresos; }, 0);
@@ -778,6 +797,14 @@
     if (act === 'cancel-up') return cancelUpload();
     if (act === 'ok-result') { lastResult = null; return render(); }
     if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
+    if (act === 'clear-statements') {
+      if (!window.confirm('¿Borrar los movimientos de extractos guardados? Los fijos, extras y retenidos no se tocan. Después sube el Excel completo una vez.')) return;
+      data.movements = data.movements.filter(function (m) { return m.pending; });
+      data.uploads = [];
+      save();
+      say('Extractos borrados. Sube el Excel completo.');
+      return render();
+    }
     if (act === 'ok-alert') {
       var am = findMov(id);
       if (am) { am.alert = false; save(); render(); }
