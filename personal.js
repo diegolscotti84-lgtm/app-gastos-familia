@@ -46,6 +46,7 @@
   var catDetail = null;  // categoría abierta en el detalle (emergente)
   var listKind = 'todos';
   var listCat = '';
+  var revScope = 'mes';  // alcance de "Para revisar": mes, año o todo el histórico
   var extFilter = 'todos'; // Extracto: todos, ingresos o gastos
   var resYear = null;      // Resumen anual: año elegido
 
@@ -577,6 +578,31 @@
     return html;
   }
 
+  function revisarHtml() {
+    var list = data.movements.filter(revMatch).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    var scopeName = revScope === 'mes' ? monthLabel(cur) : revScope === 'ano' ? 'el año ' + cur.slice(0, 4) : 'todo el histórico';
+    var html = '<div class="card pers-card pers-filters">' +
+      '<label>Ver<select data-pchange="lkind">' +
+      [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['revisar', 'Para revisar']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select></label>' +
+      '<label>Periodo<select data-pchange="rscope">' +
+      [['mes', 'Mes'], ['ano', 'Año'], ['todo', 'Histórico']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === revScope ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select></label></div>';
+    html += '<p class="muted">' + list.length + ' para revisar en ' + esc(scopeName) + '.</p>';
+    if (!list.length) return html + '<p class="muted">No hay movimientos para revisar en este periodo.</p>';
+    html += '<button type="button" class="btn block pers-card" data-pact="ok-all">Verificar todos (' + list.length + ')</button>';
+    html += '<ul class="pers-list">' + list.map(function (m) {
+      return '<li><span>' + esc(m.concept) + '<br><small class="muted">' + esc(isoToEs(m.date)) + ' · ' +
+        esc(m.type === 'gasto' ? (m.category || 'Otros') : 'Ingreso') + '</small>' +
+        (m.alert ? '<br><small class="pers-warn">mismo día e importe que "' + esc(m.alertOf) + '"</small>' : '') +
+        (m.review && m.reviewNote ? '<br><small class="pers-warn">en el extracto: "' + esc(m.reviewNote) + '"</small>' : '') +
+        '<br><button type="button" class="btn mini" data-pact="ok-alert" data-id="' + esc(m.id) + '">Verificado</button></span>' +
+        '<b class="' + (m.cents < 0 ? 'neg' : 'pos') + '">' + eur(m.cents) + '</b></li>';
+    }).join('') + '</ul>';
+    return html;
+  }
   function dayDiff(a, b) { return (Date.parse(a) - Date.parse(b)) / 86400000; }
   // Movimientos de la cuenta común (solo lectura, vienen de la app ya abierta).
   function commonMovs() {
@@ -825,7 +851,16 @@
   }
 
   // Listado de todos los gastos del mes (fijos, extras y gastos del extracto), por categoría, con filtros.
+  // Movimientos a revisar dentro del alcance elegido (mes, año o histórico) y la categoría.
+  function revMatch(m) {
+    if (!(m.alert || m.review)) return false;
+    if (listCat && (m.category || 'Otros') !== listCat) return false;
+    if (revScope === 'mes') return m.date.slice(0, 7) === cur;
+    if (revScope === 'ano') return m.date.slice(0, 4) === cur.slice(0, 4);
+    return true;
+  }
   function listadoHtml() {
+    if (listKind === 'revisar') return revisarHtml();
     var s = summary(cur);
     var items = [];
     s.fs.forEach(function (x) {
@@ -1019,7 +1054,7 @@
     }
     if (act === 'ok-all') {
       data.movements.forEach(function (m) {
-        if ((m.alert || m.review) && m.date.slice(0, 7) === cur && (!listCat || (m.category || 'Otros') === listCat)) { m.alert = false; m.review = false; }
+        if (revMatch(m)) { m.alert = false; m.review = false; }
       });
       save();
       return render();
@@ -1052,6 +1087,7 @@
     if (!what) return;
     if (what === 'lkind') { listKind = t.value; return render(); }
     if (what === 'lcat') { listCat = t.value; return render(); }
+    if (what === 'rscope') { revScope = t.value; return render(); }
     if (what === 'efilter') { extFilter = t.value; return render(); }
     var m = findMov(t.getAttribute('data-id'));
     if (!m) return;
