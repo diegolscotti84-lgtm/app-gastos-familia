@@ -1537,10 +1537,9 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-warn { color: var(--danger); }
 .pos { color: var(--brand-dark, var(--brand)); }
 .neg { color: var(--danger); }
-.pers-month { display: flex; align-items: center; gap: 4px; }
-.pers-month input { width: auto; min-height: 0; padding: 2px 6px; }
-.pers-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.pers-filters select { font-size: 14px; }
+.pers-monthbar { margin: 8px 0 0; padding: 0 8px; }
+.pers-month-input { width: auto; min-height: 0; border: 0; background: transparent; color: var(--ink); font-size: 1.05rem; font-weight: 600; text-align: center; padding: 0; }
+.pers-filters { max-width: none; margin: 0 0 8px; padding: 12px 8px; background: none; border-bottom: 1px solid var(--line); }
 .pers-modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 70; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .pers-modal.hidden { display: none; }
 .pers-modal-box { background: var(--card); color: var(--ink); border-radius: 12px; padding: 16px; max-width: 420px; width: 100%; box-shadow: 0 8px 30px rgba(0,0,0,.3); }

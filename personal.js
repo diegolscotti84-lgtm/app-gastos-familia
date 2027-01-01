@@ -582,7 +582,7 @@
       '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" placeholder="0,00" required></label>' +
       '<button type="submit" class="btn primary block">Añadir retenido</button></form>';
     html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + '</h3>';
-    html += '<div class="card pers-card pers-filters"><label>Ver<select data-pchange="efilter">' +
+    html += '<div class="filters pers-filters"><label>Ver<select data-pchange="efilter">' +
       [['todos', 'Ingresos y gastos'], ['ingresos', 'Solo ingresos'], ['gastos', 'Solo gastos']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === extFilter ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
       }).join('') + '</select></label>' +
@@ -731,7 +731,7 @@
       return (listKind === 'todos' || x.kind === listKind) && (!listCat || x.cat === listCat);
     });
     var total = shown.reduce(function (t, x) { return t + x.cents; }, 0);
-    var html = '<div class="card pers-card pers-filters">' +
+    var html = '<div class="filters pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
       [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
@@ -826,9 +826,11 @@
     el.innerHTML = '<div class="sheet-bar"><b>Gastos personales</b><div class="sheet-btns">' +
       '<button type="button" class="btn small" data-pact="close">Cerrar</button></div></div>' +
       '<div class="pers-tools"><div class="pers-tabs" id="pers-tabs"></div>' +
-      '<div class="pers-month"><button type="button" class="btn mini" data-pact="prev" aria-label="Mes anterior">‹</button>' +
-      '<input type="month" id="pers-month" aria-label="Mes">' +
-      '<button type="button" class="btn mini" data-pact="next" aria-label="Mes siguiente">›</button></div></div>' +
+      '<div class="month-nav pers-monthbar">' +
+      '<button type="button" class="btn" data-pact="prev" aria-label="Mes anterior">‹ Anterior</button>' +
+      '<div class="month-mid"><input type="month" id="pers-month" class="pers-month-input" aria-label="Mes">' +
+      '<button type="button" class="btn mini month-today" data-pact="today">Mes actual</button></div>' +
+      '<button type="button" class="btn" data-pact="next" aria-label="Mes siguiente">Siguiente ›</button></div></div>' +
       '<div class="sheet-scroll pers-body" id="pers-body"></div>' +
       '<div class="pers-modal hidden" id="pers-modal"></div>';
     document.body.appendChild(el);
@@ -844,6 +846,7 @@
     if (act === 'tab') { tab = el.getAttribute('data-ptab'); return render(); }
     if (act === 'prev') { cur = shiftMonth(cur, -1); return render(); }
     if (act === 'next') { cur = shiftMonth(cur, 1); return render(); }
+    if (act === 'today') { cur = todayIso().slice(0, 7); return render(); }
     if (act === 'confirm-up') return confirmUpload();
     if (act === 'cancel-up') return cancelUpload();
     if (act === 'ok-result') { lastResult = null; return render(); }
