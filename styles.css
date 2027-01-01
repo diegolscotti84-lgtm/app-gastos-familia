@@ -1502,3 +1502,7 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .plan-mini .debt-ring svg { width: 30px; height: 30px; }
 .plan-mini .debt-ring span { font-size: 8px; }
 .plan-mini-t { min-width: 0; }
+
+/* Casilla con texto en una sola línea (p. ej. "Apuntar también como gasto extra"). */
+.form label.chk-line { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.form label.chk-line input { width: 18px; height: 18px; min-height: 0; margin: 0; }

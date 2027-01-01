@@ -1613,6 +1613,7 @@
         '<label>Quién paga<select name="ppaidby">' + payerOptions(null) + '</select></label>' +
         '<label>Cómo<select name="pmethod">' + methodOptions(null) + '</select></label>' +
         (d.assigned_to ? '' : '<p class="muted">Si la paga uno solo, el otro queda debiéndole la mitad en «Diferencias entre vosotros».</p>') +
+        '<label class="chk-line"><input type="checkbox" name="pmovement"> <span>Apuntar también como gasto extra (sale de la cuenta que elijas arriba)</span></label>' +
         '<button type="submit" class="btn primary block">Guardar aportación</button></form>';
     }
     if (FEATURE_PERDON) html += forgivenessHtml(d);
@@ -3981,6 +3982,7 @@
       '<label>Reparto<select name="msplit">' + splitOpts + '</select></label>' +
       '<p class="muted">Con la tarjeta de una persona y 100 % suyo, el gasto es personal: no entra en las cuentas entre vosotros.</p>' +
       '<label>Cómo<select name="mmethod">' + methodOptions(x ? x.payment_method : null) + '</select></label>' +
+      movementDebtSelectHtml(x) +
       '<label>Foto del ticket (opcional)<input name="mreceipt" type="file" accept="image/*"></label>' : '') +
       '<button type="submit" class="btn primary block">Guardar</button>' +
       (x && isSalida ? '<button type="button" class="btn block" data-action="copy-to-house" data-id="' + esc(x.id) + '">⧉ Copiar a Gastos fijos</button>' +
@@ -4074,6 +4076,40 @@
     };
   }
 
+  // Deuda a la que se descuenta un gasto extra (p. ej. la cuota de un préstamo): su aportación queda enlazada.
+  function movementDebtSelectHtml(x) {
+    var cur = x ? (S.debtPayments || []).filter(function (p) { return p.movement_id === x.id; })[0] : null;
+    var list = (S.debts || []).filter(function (d) { return !debtSums(d).done || (cur && cur.debt_id === d.id); });
+    if (!list.length) return '';
+    return '<label>Descontar de la deuda<select name="mdebt"><option value="">No, es un gasto normal</option>' +
+      list.map(function (d) {
+        return '<option value="' + esc(d.id) + '"' + (cur && cur.debt_id === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+      }).join('') + '</select></label>' +
+      '<p class="muted">Si eliges una deuda, este gasto también cuenta como aportación: baja lo que queda de esa deuda.</p>';
+  }
+
+  // Crea, cambia o quita la aportación de un gasto extra según la deuda elegida en el formulario.
+  function syncMovementDebtPayment(movId, form, cents, date) {
+    var debtId = form.elements.mdebt ? form.elements.mdebt.value : '';
+    var cur = (S.debtPayments || []).filter(function (p) { return p.movement_id === movId; })[0] || null;
+    if (!debtId) {
+      return Promise.resolve(cur ? sb.from('debt_payments').delete().eq('id', cur.id) : null);
+    }
+    var row = {
+      debt_id: debtId, amount_cents: cents, paid_on: date,
+      paid_by: form.elements.mmember.value || null,
+      payment_method: form.elements.mmethod.value || null
+    };
+    if (cur && cur.debt_id === debtId) {
+      return Promise.resolve(sb.from('debt_payments').update(row).eq('id', cur.id));
+    }
+    var del = cur ? sb.from('debt_payments').delete().eq('id', cur.id) : Promise.resolve({ error: null });
+    return Promise.resolve(del).then(function (r) {
+      if (r && r.error) throw r.error;
+      return sb.from('debt_payments').insert(Object.assign({ household_id: S.householdId, movement_id: movId, created_by: meId() }, row));
+    });
+  }
+
   function saveMovement(form) {
     var kind = form.elements.kind.value;
     var cents = GF.parseEuros(form.elements.mamount.value);
@@ -4120,11 +4156,33 @@
       S.privForOther = isPrivateMovement(probe) && payload.member_id !== meId();
       if (S.privForOther) payload.created_by = meId(); // así quien lo apunta lo sigue viendo
     }
+    var debtChoice = kind === 'salida' && form.elements.mdebt ? form.elements.mdebt.value : '';
+    if (debtChoice) {
+      var dd = S.debts.filter(function (y) { return y.id === debtChoice; })[0];
+      var curPay = editId ? (S.debtPayments || []).filter(function (p) { return p.movement_id === editId; })[0] : null;
+      var remDebt = dd ? debtSums(dd).rem + (curPay && curPay.debt_id === debtChoice ? curPay.amount_cents : 0) : 0;
+      if (!dd) { toast('Esa deuda ya no existe', true); return; }
+      if (cents > remDebt) { toast('Solo quedan ' + GF.formatCents(remDebt) + ' por saldar en esa deuda', true); return; }
+      if (cardDebtFor(form.elements.mmethod ? form.elements.mmethod.value : null, date)) {
+        toast('Con esa tarjeta el gasto ya va a la deuda: no lo descuentes otra vez', true);
+        return;
+      }
+    }
     setBusy(form, true);
     var file = form.elements.mreceipt && form.elements.mreceipt.files && form.elements.mreceipt.files[0];
     var req = editId
       ? sb.from('account_movements').update(payload).eq('id', editId).select('id').single()
       : sb.from('account_movements').insert(payload).select('id').single();
+    // Gasto extra descontado de una deuda: su aportación se crea o se actualiza con él.
+    if (kind === 'salida') {
+      req = req.then(function (r) {
+        if (r.error) return r;
+        return syncMovementDebtPayment(editId || r.data.id, form, cents, date).then(function (s) {
+          if (s && s.error) throw s.error;
+          return r;
+        });
+      });
+    }
     req.then(function (r) {
       if (r.error && S.privForOther && /row-level security|policy|0 rows|multiple \(or no\) rows/i.test(errMsg(r.error))) {
         throw new Error('Para apuntar un gasto privado a nombre de ' + memberName(payload.member_id) + ' falta ejecutar el SQL 50 en Supabase.');
@@ -4158,7 +4216,8 @@
   }
 
   function deleteMovement(id) {
-    if (!window.confirm('¿Borrar este movimiento?')) return;
+    var linked = (S.debtPayments || []).some(function (p) { return p.movement_id === id; });
+    if (!window.confirm('¿Borrar este movimiento?' + (linked ? ' También se quitará su aportación a la deuda.' : ''))) return;
     sb.from('account_movements').delete().eq('id', id).then(function (r) {
       if (r.error) throw r.error;
       return loadAll();
@@ -4252,17 +4311,31 @@
       return;
     }
     setBusy(form, true);
-    sb.from('debt_payments').insert({
-      household_id: S.householdId,
-      debt_id: debtId,
-      amount_cents: cents,
-      paid_on: date,
-      paid_by: who,
-      payment_method: form.elements.pmethod.value || null,
-      created_by: meId()
+    // Con la casilla, también se apunta un gasto extra: si paga una persona, es 100 % suyo (la diferencia ya se recoge aparte).
+    var alsoGasto = !!(form.elements.pmovement && form.elements.pmovement.checked);
+    var movId = null;
+    var firstStep = alsoGasto
+      ? sb.from('account_movements').insert(Object.assign({
+          household_id: S.householdId, kind: 'salida', amount_cents: cents, movement_date: date,
+          member_id: who, description: d.name + ' · aportación', category: 'Otros',
+          payment_method: form.elements.pmethod.value || null, created_by: meId()
+        }, (function () { var p = {}; applySplit(p, who ? '100|' + who : '50|', S.movements); return p; })()))
+        .select('id').single().then(function (m) { if (m.error) throw m.error; movId = m.data.id; })
+      : Promise.resolve();
+    firstStep.then(function () {
+      return sb.from('debt_payments').insert({
+        household_id: S.householdId,
+        debt_id: debtId,
+        amount_cents: cents,
+        paid_on: date,
+        paid_by: who,
+        payment_method: form.elements.pmethod.value || null,
+        movement_id: movId,
+        created_by: meId()
+      });
     }).then(function (r) {
       if (r.error) throw r.error;
-      toast('Aportación guardada');
+      toast(alsoGasto ? 'Aportación guardada y apuntada como gasto extra' : 'Aportación guardada');
       if (!led) return null;
       return sb.from('debt_ledger').insert(led).then(function (r2) {
         if (r2.error) toast('Aportación guardada, pero no la diferencia entre vosotros: ' + errMsg(r2.error), true);
@@ -4282,13 +4355,18 @@
       return !l.settled_on && l.debt_id === led.debt_id && l.creditor_id === led.creditor_id && l.debtor_id === led.debtor_id &&
         l.amount_cents === led.amount_cents && l.origin_date === led.origin_date && / · aportación$/.test(l.origin);
     })[0] : null;
-    if (!window.confirm('¿Borrar esta aportación de ' + GF.formatCents(x.amount_cents) + '?')) return;
+    var linkedMov = x.movement_id || null;
+    if (!window.confirm('¿Borrar esta aportación de ' + GF.formatCents(x.amount_cents) + '?' +
+      (linkedMov ? ' También se borrará el gasto extra que la apuntó.' : ''))) return;
     sb.from('debt_payments').delete().eq('id', id).then(function (r) {
       if (r.error) throw r.error;
       toast('Aportación borrada');
-      if (!open) return null;
-      return voidLedger(open).then(function (r2) {
-        if (r2.error) toast('Aportación borrada, pero no la diferencia entre vosotros: ' + errMsg(r2.error), true);
+      return Promise.resolve(linkedMov ? sb.from('account_movements').delete().eq('id', linkedMov) : null).then(function (m) {
+        if (m && m.error) throw m.error;
+        if (!open) return null;
+        return voidLedger(open).then(function (r2) {
+          if (r2.error) toast('Aportación borrada, pero no la diferencia entre vosotros: ' + errMsg(r2.error), true);
+        });
       });
     }).then(loadAll).then(function () {
       renderAll();
@@ -9227,7 +9305,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '235';
+  var APP_VERSION = '236';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
