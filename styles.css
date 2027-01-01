@@ -1545,3 +1545,6 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-modal.hidden { display: none; }
 .pers-modal-box { background: var(--card); color: var(--ink); border-radius: 12px; padding: 16px; max-width: 420px; width: 100%; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
 .pers-modal-box h3 { margin-top: 0; }
+.pers-mov-red { border-left: 4px solid var(--danger); padding-left: 8px; }
+.pers-mov-red .pers-mov-top b { color: var(--danger); }
+.pers-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--danger); }

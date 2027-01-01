@@ -308,18 +308,41 @@
     rowKeys(rows).forEach(function (k) { if (!isPresent(have, k)) n++; });
     return n;
   }
+  // Nuevo movimiento con la misma fecha e importe que otro ya guardado, pero con otro texto: se marca en rojo para verificar.
+  // Solo cuenta si el guardado ya no aparece en el archivo nuevo (así los Bizum distintos del mismo día no salen en rojo).
+  function sameAmountDay(r, fileSet) {
+    return data.movements.filter(function (m) {
+      return m.date === r.date && m.cents === r.cents && norm(m.concept) !== norm(r.concept) &&
+        !fileSet[m.date + '|' + m.cents + '|' + norm(m.concept).slice(0, 60)];
+    });
+  }
+  function fileSetOf(rows) {
+    var set = {};
+    rows.forEach(function (r) { set[r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60)] = true; });
+    return set;
+  }
+  function countSuspect(rows) {
+    var have = haveMap(), n = 0, fset = fileSetOf(rows);
+    rowKeys(rows).forEach(function (k, i) {
+      if (!isPresent(have, k) && sameAmountDay(rows[i], fset).length) n++;
+    });
+    return n;
+  }
   function importRows(rows) {
-    var have = haveMap(), added = 0, skipped = 0;
+    var have = haveMap(), added = 0, skipped = 0, alerts = 0, fset = fileSetOf(rows);
     rowKeys(rows).forEach(function (k, i) {
       var r = rows[i];
       if (isPresent(have, k)) { skipped++; return; }
       have[k.key] = true;
       var c = classify(r.concept, r.cents, r.cat);
+      var sus = sameAmountDay(r, fset);
+      if (sus.length) alerts++;
       data.movements.push({ id: k.key, key: k.key, date: r.date, concept: r.concept, cents: r.cents,
-        balance: r.balance, ord: i, type: c.type, category: c.category });
+        balance: r.balance, ord: i, type: c.type, category: c.category,
+        alert: sus.length > 0, alertOf: sus.length ? sus[0].concept : '' });
       added++;
     });
-    return { added: added, skipped: skipped };
+    return { added: added, skipped: skipped, alerts: alerts };
   }
   // Saldo del banco: el SALDO de la última fila del extracto hasta esa fecha (ING lista lo más nuevo primero).
   function bankAt(limitIso) {
@@ -335,7 +358,7 @@
     var p = pending;
     pending = null;
     var r = importRows(p.rows);
-    var up = { name: p.name, at: todayIso(), lines: p.rows.length, added: r.added, skipped: r.skipped, from: p.from, to: p.to };
+    var up = { name: p.name, at: todayIso(), lines: p.rows.length, added: r.added, skipped: r.skipped, alerts: r.alerts, from: p.from, to: p.to };
     data.uploads = (data.uploads || []).concat([up]);
     save();
     cur = p.to.slice(0, 7);
@@ -506,7 +529,9 @@
         }).join('') + '</select>';
       var catSel = '<select data-pchange="cat" data-id="' + id + '" aria-label="Categoría"' + (m.type === 'gasto' ? '' : ' disabled') + '>' +
         catOptions(m.category) + '</select>';
-      return '<div class="pers-mov"><div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b><small>' + esc(isoToEs(m.date)) +
+      var alertHtml = m.alert ? '<div class="pers-alert"><small>Verifica: mismo día e importe que "' + esc(m.alertOf) +
+        '". ¿Es el mismo movimiento?</small> <button type="button" class="btn mini" data-pact="ok-alert" data-id="' + id + '">Verificado</button></div>' : '';
+      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : '') + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b><small>' + esc(isoToEs(m.date)) +
         (m.balance !== null && m.balance !== undefined ? ' · saldo ' + eur(m.balance) : '') + '</small></div>' +
         '<b class="' + (m.cents >= 0 ? 'pos' : 'neg') + '">' + eur(m.cents) + '</b></div>' +
         '<div class="pers-mov-sel">' + typeSel + catSel + '</div>' +
@@ -656,6 +681,8 @@
         '<p><b>' + esc(pending.name) + '</b></p>' +
         '<p>Líneas leídas: <b>' + pending.rows.length + '</b><br>Del ' + esc(isoToEs(pending.from)) + ' al ' + esc(isoToEs(pending.to)) + '</p>' +
         '<p>Nuevas: <b>' + n + '</b> · Ya guardadas: <b>' + (pending.rows.length - n) + '</b></p>' +
+        (countSuspect(pending.rows) ? '<p class="pers-warn">Posibles cambios de texto: <b>' + countSuspect(pending.rows) +
+          '</b>. Misma fecha e importe que otro movimiento. Se marcarán en rojo para verificar.</p>' : '') +
         '<div class="item-actions"><button type="button" class="btn primary" data-pact="confirm-up">Subir ' + n + ' nuevas</button>' +
         '<button type="button" class="btn" data-pact="cancel-up">Cancelar</button></div></div>';
     }
@@ -664,7 +691,8 @@
       return '<div class="pers-modal-box"><h3>Extracto subido</h3>' +
         '<p>Ficheros subidos en total: <b>' + (data.uploads || []).length + '</b></p>' +
         '<p>Este archivo: <b>' + esc(u.name) + '</b><br>Líneas leídas: <b>' + u.lines + '</b><br>' +
-        'Nuevas guardadas: <b>' + u.added + '</b><br>Ya estaban: <b>' + u.skipped + '</b></p>' +
+        'Nuevas guardadas: <b>' + u.added + '</b><br>Ya estaban: <b>' + u.skipped + '</b>' +
+        (u.alerts ? '<br><span class="pers-warn">Para verificar (en rojo): <b>' + u.alerts + '</b></span>' : '') + '</p>' +
         '<div class="item-actions"><button type="button" class="btn primary" data-pact="ok-result">Entendido</button></div></div>';
     }
     return '';
@@ -730,6 +758,11 @@
     if (act === 'cancel-up') return cancelUpload();
     if (act === 'ok-result') { lastResult = null; return render(); }
     if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
+    if (act === 'ok-alert') {
+      var am = findMov(id);
+      if (am) { am.alert = false; save(); render(); }
+      return;
+    }
     if (act === 'del-mov') {
       data.movements = data.movements.filter(function (m) { return m.id !== id; });
     } else if (act === 'del-fixed') {
