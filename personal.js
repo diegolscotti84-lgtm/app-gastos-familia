@@ -87,10 +87,22 @@
   // ---------- datos (solo en este dispositivo) ----------
   function storeKey() { return 'gf_personal_v1_' + uidKey; }
   function emptyData() { return { movements: [], fixed: [], extras: [], rules: {}, uploads: [] }; }
+  // Las comisiones ("Cobro por comisión…") son siempre un gasto; algunos PDF antiguos las imprimen sin el signo menos.
+  function fixSign(concept, cents) {
+    return /^cobro por comision/.test(norm(concept)) && cents > 0 ? -cents : cents;
+  }
   function load() {
     try {
       var r = JSON.parse(localStorage.getItem(storeKey()) || 'null');
-      if (r && typeof r === 'object') return Object.assign(emptyData(), r);
+      if (r && typeof r === 'object') {
+        var d = Object.assign(emptyData(), r);
+        // Corrige movimientos ya guardados con una comisión en positivo.
+        (d.movements || []).forEach(function (m) {
+          var c = fixSign(m.concept, m.cents);
+          if (c !== m.cents) { m.cents = c; m.type = 'gasto'; }
+        });
+        return d;
+      }
     } catch (e) { /* datos corruptos: empieza vacío */ }
     return emptyData();
   }
@@ -336,6 +348,7 @@
   // Antes de guardar: muestra cuántos movimientos son nuevos y espera a que confirmes.
   function preview(name, rows) {
     if (!rows.length) { say('No encuentro movimientos en el archivo.', true); return; }
+    rows.forEach(function (r) { r.cents = fixSign(r.concept, r.cents); });
     var dates = rows.map(function (r) { return r.date; }).sort();
     pending = { name: name, rows: rows, from: dates[0], to: dates[dates.length - 1] };
     render();
@@ -824,7 +837,7 @@
     });
     s.movs.forEach(function (m) {
       if (m.type !== 'gasto' || s.matched[m.id]) return;
-      items.push({ kind: 'extracto', kindLabel: 'Extracto', name: m.concept, date: m.date,
+      items.push({ kind: 'extracto', kindLabel: 'Extracto', name: m.concept, date: m.date, id: m.id,
         note: m.alert || m.review ? 'revisar' : '', review: !!(m.alert || m.review), cents: -m.cents, cat: m.category || 'Otros' });
     });
     var shown = items.filter(function (x) {
@@ -841,6 +854,9 @@
       CATS.map(function (c) { return '<option' + (c === listCat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
       '</select></label></div>';
     html += '<p class="muted">' + shown.length + ' gastos · total ' + eur(total) + '</p>';
+    if (listKind === 'revisar' && shown.length) {
+      html += '<button type="button" class="btn block pers-card" data-pact="ok-all">Verificar todos (' + shown.length + ')</button>';
+    }
     if (!shown.length) return html + '<p class="muted">No hay gastos con este filtro en ' + esc(monthLabel(cur)) + '.</p>';
     var groups = {};
     shown.forEach(function (x) { (groups[x.cat] = groups[x.cat] || []).push(x); });
@@ -850,7 +866,8 @@
       html += '<h3>' + esc(g.k) + ' <small class="muted">' + eur(g.sum) + '</small></h3><ul class="pers-list">' +
         g.rows.sort(function (a, b) { return (a.date || '') < (b.date || '') ? -1 : 1; }).map(function (x) {
           return '<li><span>' + esc(x.name) + '<br><small class="muted">' + esc(x.kindLabel) +
-            (x.date ? ' · ' + esc(isoToEs(x.date)) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</small></span>' +
+            (x.date ? ' · ' + esc(isoToEs(x.date)) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</small>' +
+            (x.review && x.id ? '<br><button type="button" class="btn mini" data-pact="ok-alert" data-id="' + esc(x.id) + '">Verificado</button>' : '') + '</span>' +
             '<b class="' + (x.cents >= 0 ? 'pos' : 'neg') + '">' + eur(x.cents) + '</b></li>';
         }).join('') + '</ul>';
     });
@@ -998,6 +1015,13 @@
       data.uploads = [];
       save();
       say('Extractos borrados. Sube el Excel completo.');
+      return render();
+    }
+    if (act === 'ok-all') {
+      data.movements.forEach(function (m) {
+        if ((m.alert || m.review) && m.date.slice(0, 7) === cur && (!listCat || (m.category || 'Otros') === listCat)) { m.alert = false; m.review = false; }
+      });
+      save();
       return render();
     }
     if (act === 'ok-alert') {
