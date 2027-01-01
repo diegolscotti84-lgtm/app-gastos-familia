@@ -389,7 +389,7 @@
   // Para cada línea del archivo: 'exacto', 'parecido' (mismo importe, fecha cercana y texto casi igual) o null.
   // Cada movimiento guardado sirve para una sola línea.
   function presentMap(rows) {
-    var have = haveMap(), keys = rowKeys(rows), res = [], used = {};
+    var have = haveMap(), keys = rowKeys(rows), res = [], used = {}, who = [];
     keys.forEach(function (k, i) {
       if (isPresent(have, k)) { res[i] = 'exacto'; used[k.key] = true; used[k.base] = true; }
     });
@@ -402,8 +402,9 @@
         var sc = similar(m.concept, r.concept);
         if (sc >= bestS) { bestS = sc; best = m; }
       });
-      if (best) { used[best.key] = true; res[i] = 'parecido'; }
+      if (best) { used[best.key] = true; res[i] = 'parecido'; who[i] = best; }
     });
+    res.who = who;
     return res;
   }
   function isPresent(have, k) { return !!(have[k.key] || (k.n === 1 && (have[k.base] || have[k.base60]))); }
@@ -440,7 +441,12 @@
     var present = presentMap(rows), keys = rowKeys(rows);
     rows.forEach(function (r, i) {
       var k = keys[i];
-      if (present[i]) { skipped++; return; }
+      if (present[i]) {
+        skipped++;
+        var wm = present[i] === 'parecido' && present.who ? present.who[i] : null;
+        if (wm && canon(wm.concept) !== canon(r.concept)) { wm.review = true; wm.reviewNote = r.concept; }
+        return;
+      }
       // Si había un gasto retenido con el mismo importe y fecha cercana, este es su cargo real: se sustituye.
       var pi = -1;
       for (var j = 0; j < data.movements.length; j++) {
@@ -688,9 +694,11 @@
       var catSel = '<select data-pchange="cat" data-id="' + id + '" aria-label="Categoría"' + (m.type === 'gasto' ? '' : ' disabled') + '>' +
         catOptions(m.category) + '</select>';
       var alertHtml = m.alert ? '<div class="pers-alert"><small>Verifica: mismo día e importe que "' + esc(m.alertOf) +
-        '". ¿Es el mismo movimiento?</small> <button type="button" class="btn mini" data-pact="ok-alert" data-id="' + id + '">Verificado</button></div>' : '';
+        '". ¿Es el mismo movimiento?</small> <button type="button" class="btn mini" data-pact="ok-alert" data-id="' + id + '">Verificado</button></div>'
+        : (m.review ? '<div class="pers-alert"><small>Nombre distinto en el extracto: "' + esc(m.reviewNote) +
+        '"</small> <button type="button" class="btn mini" data-pact="ok-alert" data-id="' + id + '">Verificado</button></div>' : '');
       var penTag = m.pending ? ' <small class="pers-warn">retenido</small>' : '';
-      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : '') + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + '<small>' + esc(isoToEs(m.date)) +
+      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : (m.review ? ' pers-mov-review' : '')) + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + '<small>' + esc(isoToEs(m.date)) +
         (m.balance !== null && m.balance !== undefined ? ' · saldo ' + eur(m.balance) : '') + '</small></div>' +
         '<b class="' + (m.cents >= 0 ? 'pos' : 'neg') + '">' + eur(m.cents) + '</b></div>' +
         '<div class="pers-mov-sel">' + typeSel + catSel + '</div>' +
@@ -815,15 +823,17 @@
     });
     s.movs.forEach(function (m) {
       if (m.type !== 'gasto' || s.matched[m.id]) return;
-      items.push({ kind: 'extracto', kindLabel: 'Extracto', name: m.concept, date: m.date, note: '', cents: -m.cents, cat: m.category || 'Otros' });
+      items.push({ kind: 'extracto', kindLabel: 'Extracto', name: m.concept, date: m.date,
+        note: m.alert || m.review ? 'revisar' : '', review: !!(m.alert || m.review), cents: -m.cents, cat: m.category || 'Otros' });
     });
     var shown = items.filter(function (x) {
+      if (listKind === 'revisar') return x.review && (!listCat || x.cat === listCat);
       return (listKind === 'todos' || x.kind === listKind) && (!listCat || x.cat === listCat);
     });
     var total = shown.reduce(function (t, x) { return t + x.cents; }, 0);
     var html = '<div class="filters pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
-      [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)']].map(function (o) {
+      [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['revisar', 'Para revisar']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
       }).join('') + '</select></label>' +
       '<label>Categoría<select data-pchange="lcat"><option value="">Todas</option>' +
@@ -955,7 +965,7 @@
     }
     if (act === 'ok-alert') {
       var am = findMov(id);
-      if (am) { am.alert = false; save(); render(); }
+      if (am) { am.alert = false; am.review = false; save(); render(); }
       return;
     }
     if (act === 'del-mov') {

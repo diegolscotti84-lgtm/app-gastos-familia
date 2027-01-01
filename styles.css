@@ -1555,3 +1555,4 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-bar { cursor: pointer; }
 .pers-detail { max-height: 80vh; overflow: auto; }
 .pers-detail h4 { font-size: 14px; margin: 12px 0 4px; }
+.pers-mov-review { border-left: 3px solid var(--brand, #3b7ddd); padding-left: 8px; }
