@@ -668,6 +668,7 @@
       '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
       '<input type="file" id="pers-file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += uploadsHtml();
+    html += dupHtml();
     if (data.movements.some(function (m) { return !m.pending; })) {
       html += '<button type="button" class="btn danger block pers-card" data-pact="clear-statements">Borrar extractos guardados (para volver a subir limpio)</button>';
     }
@@ -916,6 +917,36 @@
   }
   function closeView() { $('view-personal').classList.add('hidden'); }
 
+  // Posibles duplicados guardados: mismo día, mismo importe y nombre parecido (p. ej. el mismo extracto subido en dos formatos).
+  function dupPairs() {
+    var groups = {}, out = [];
+    data.movements.forEach(function (m) {
+      if (m.pending) return;
+      var k = m.date + '|' + m.cents;
+      (groups[k] = groups[k] || []).push(m);
+    });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
+      if (g.length < 2) return;
+      for (var i = 0; i < g.length; i++) for (var j = i + 1; j < g.length; j++) {
+        if (similar(g[i].concept, g[j].concept) >= 0.6) out.push([g[i], g[j]]);
+      }
+    });
+    return out;
+  }
+  function dupHtml() {
+    var pairs = dupPairs();
+    if (!pairs.length) return '';
+    var shown = pairs.slice(0, 60);
+    return '<div class="card pers-card pers-dups"><h3>Posibles duplicados (' + pairs.length + ')</h3>' +
+      '<p class="muted">Mismo día, mismo importe y nombre parecido. Si es el mismo movimiento, borra uno de los dos. Si son compras distintas, no hagas nada.</p>' +
+      shown.map(function (p) {
+        return '<div class="pers-dup"><small>' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small>' +
+          '<div>1. ' + esc(p[0].concept) + '</div><div>2. ' + esc(p[1].concept) + '</div>' +
+          '<button type="button" class="btn mini danger" data-pact="dup-del" data-id="' + esc(p[1].id) + '">Borrar el 2</button></div>';
+      }).join('') +
+      (pairs.length > shown.length ? '<p class="muted">Se muestran ' + shown.length + ' de ' + pairs.length + '.</p>' : '') + '</div>';
+  }
   function findMov(id) {
     for (var i = 0; i < data.movements.length; i++) if (data.movements[i].id === id) return data.movements[i];
     return null;
@@ -955,6 +986,12 @@
     if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
     if (act === 'catdetail') { catDetail = el.getAttribute('data-cat'); return render(); }
     if (act === 'cat-close') { catDetail = null; return render(); }
+    if (act === 'dup-del') {
+      data.movements = data.movements.filter(function (m) { return m.id !== id; });
+      save();
+      say('Movimiento borrado.');
+      return render();
+    }
     if (act === 'clear-statements') {
       if (!window.confirm('¿Borrar los movimientos de extractos guardados? Los fijos, extras y retenidos no se tocan. Después sube el Excel completo una vez.')) return;
       data.movements = data.movements.filter(function (m) { return m.pending; });
