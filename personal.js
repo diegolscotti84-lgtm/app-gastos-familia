@@ -1,7 +1,7 @@
 /* Gastos personales: módulo aparte de los gastos comunes (ver Ajustes > GASTOS PERSONALES).
- * - Extracto de ING (CSV): se lee en este dispositivo, cada movimiento se clasifica (gasto, ingreso, transferencia).
+ * - Extracto de ING (PDF, Excel .xlsx o CSV): antes de guardar se muestra cuántos movimientos son nuevos.
  * - Gastos fijos personales y gastos extra personales: solo de esta cuenta.
- * - Balance del mes y revisión de transferencias entre tu cuenta y la cuenta común (solo lectura de la común).
+ * - Listado por categorías con filtros, balance del mes y revisión de transferencias con la cuenta común (solo lectura).
  * Los datos se guardan en localStorage de este dispositivo. No cambia nada de los gastos comunes.
  * Estilo ES5 (var/function), como el resto de la app. */
 (function () {
@@ -26,14 +26,25 @@
     [/hacienda|agencia tribut|ayuntamiento|ibi |impuesto/, 'Impuestos'],
     [/alquiler|comunidad de propietarios|recibo comunidad/, 'Vivienda']
   ];
+  // Categoría de ING (columna CATEGORÍA del extracto) -> las nuestras, si las palabras clave no bastan.
+  var ING_CATS = [
+    [/supermercado|alimentacion/, 'Supermercado'], [/cafeter|restaurante|ocio/, 'Restaurantes y ocio'],
+    [/vehiculo|transporte|gasolina/, 'Transporte y coche'], [/educacion|salud|deporte/, 'Salud'],
+    [/suscripcion/, 'Suscripciones'], [/compras|ropa/, 'Ropa y compras'], [/seguro/, 'Seguros']
+  ];
   // Un concepto que habla de traspasos con la cuenta común se marca como transferencia entre cuentas.
   var TRANSFER_RE = /traspaso|transferencia.*(comun|pareja|familia|conjunta)|a cuenta comun|desde cuenta comun/;
+  var XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 
-  var data = null;      // { movements, fixed, extras, rules }
+  var data = null;       // { movements, fixed, extras, rules, uploads }
   var uidKey = 'anon';
-  var cur = null;       // mes visible, YYYY-MM
+  var cur = null;        // mes visible, YYYY-MM
   var tab = 'balance';
   var flash = '';
+  var pending = null;    // extracto leído, pendiente de confirmar { name, rows, from, to }
+  var lastResult = null; // resultado de la última subida, para mostrarlo
+  var listKind = 'todos';
+  var listCat = '';
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -44,6 +55,12 @@
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   function todayIso() { var d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
   function monthLabel(ym) { var p = ym.split('-'); return MESES[parseInt(p[1], 10) - 1] + ' ' + p[0]; }
+  function shiftMonth(ym, d) {
+    var p = ym.split('-');
+    var n = parseInt(p[0], 10) * 12 + parseInt(p[1], 10) - 1 + d;
+    return Math.floor(n / 12) + '-' + p2(n % 12 + 1);
+  }
+  function isoToEs(iso) { var p = String(iso).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : iso; }
   function eur(c) { return GF.formatCents(c); }
   function uid() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function norm(t) {
@@ -66,7 +83,7 @@
 
   // ---------- datos (solo en este dispositivo) ----------
   function storeKey() { return 'gf_personal_v1_' + uidKey; }
-  function emptyData() { return { movements: [], fixed: [], extras: [], rules: {} }; }
+  function emptyData() { return { movements: [], fixed: [], extras: [], rules: {}, uploads: [] }; }
   function load() {
     try {
       var r = JSON.parse(localStorage.getItem(storeKey()) || 'null');
@@ -85,12 +102,6 @@
     for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(n)) return RULES[i][1];
     return 'Otros';
   }
-  // Categoría de ING (columna CATEGORÍA del extracto) -> las nuestras, por si las palabras clave no bastan.
-  var ING_CATS = [
-    [/supermercado|alimentacion/, 'Supermercado'], [/cafeter|restaurante|ocio/, 'Restaurantes y ocio'],
-    [/vehiculo|transporte|gasolina/, 'Transporte y coche'], [/educacion|salud|deporte/, 'Salud'],
-    [/suscripcion/, 'Suscripciones'], [/compras|ropa/, 'Ropa y compras'], [/seguro/, 'Seguros']
-  ];
   function ingCategory(c) {
     var n = norm(c);
     for (var i = 0; i < ING_CATS.length; i++) if (ING_CATS[i][0].test(n)) return ING_CATS[i][1];
@@ -118,7 +129,7 @@
     });
   }
 
-  // ---------- lectura del CSV de ING ----------
+  // ---------- lectura de extractos ----------
   function splitLine(line, d) {
     var out = [], cur2 = '', q = false;
     for (var i = 0; i < line.length; i++) {
@@ -134,20 +145,36 @@
     out.push(cur2);
     return out.map(function (s) { return s.trim(); });
   }
-  function parseDate(s) {
+  // Orden de una fecha dd/mm/aaaa o mm/dd/aa: se mira todo el archivo (el Excel de ING viene como mm/dd/aa).
+  function detectOrder(strs) {
+    var mdy = 0, dmy = 0;
+    strs.forEach(function (s) {
+      var m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-]\d{2,4}$/.exec(String(s).trim());
+      if (!m) return;
+      if (parseInt(m[1], 10) > 12) dmy++;
+      if (parseInt(m[2], 10) > 12) mdy++;
+    });
+    return mdy > dmy ? 'mdy' : 'dmy';
+  }
+  function parseDate(s, order) {
     s = String(s || '').trim();
-    var m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(s);
-    if (m) return m[3] + '-' + p2(parseInt(m[2], 10)) + '-' + p2(parseInt(m[1], 10));
+    var m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/.exec(s);
+    if (m) {
+      var a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+      var y = m[3].length === 2 ? '20' + m[3] : m[3];
+      var d = order === 'mdy' ? b : a, mo = order === 'mdy' ? a : b;
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+      return y + '-' + p2(mo) + '-' + p2(d);
+    }
     m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
     return m ? m[0] : null;
   }
-  // "-1.234,56 €" -> -123456 ; "-12.30" -> -1230
+  // "-1.234,56 €" (Excel español) o "-2,795.97" (ING) -> céntimos. El último separador es el decimal.
   function parseCents(s) {
     s = String(s || '').replace(/[€\s]/g, '').replace(/EUR/i, '');
     if (!s) return null;
     var lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
     if (lc >= 0 && ld >= 0) {
-      // Dos separadores: el último es el decimal.
       s = ld > lc ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');
     } else if (lc >= 0) {
       s = s.replace(',', '.');
@@ -170,41 +197,30 @@
         break;
       }
     }
-    if (hdr < 0) return { error: 'No encuentro las columnas de fecha, concepto e importe. Exporta el extracto como CSV de ING.' };
+    if (hdr < 0) return { error: 'No encuentro las columnas de fecha, concepto e importe. Sube el extracto de ING tal cual.' };
     var cols = splitLine(lines[hdr], d).map(norm);
     function col(re) { for (var j = 0; j < cols.length; j++) if (re.test(cols[j])) return j; return -1; }
-    var iD = col(/fecha|f\. ?valor/), iC = col(/concepto|descripcion/), iA = col(/importe/), iB = col(/saldo/);
+    var iD = col(/fecha|f\. ?valor/), iC = col(/concepto|descripcion/), iA = col(/importe/), iB = col(/saldo/), iK = col(/categoria/);
     if (iD < 0 || iA < 0) return { error: 'No encuentro la fecha o el importe en el archivo.' };
-    var rows = [];
+    var raw = [];
     for (var k = hdr + 1; k < lines.length; k++) {
       var p = splitLine(lines[k], d);
-      var date = parseDate(p[iD]);
-      var cents = parseCents(p[iA]);
-      if (!date || cents === null) continue;
+      raw.push({ p: p, ds: p[iD], cents: parseCents(p[iA]) });
+    }
+    var order = detectOrder(raw.map(function (r) { return r.ds; }));
+    var rows = [];
+    raw.forEach(function (r) {
+      var date = parseDate(r.ds, order);
+      if (!date || r.cents === null) return;
       rows.push({
         date: date,
-        concept: iC >= 0 ? (p[iC] || '') : '',
-        cents: cents,
-        balance: iB >= 0 ? parseCents(p[iB]) : null
+        concept: iC >= 0 ? (r.p[iC] || '') : '',
+        cents: r.cents,
+        balance: iB >= 0 ? parseCents(r.p[iB]) : null,
+        cat: iK >= 0 ? (r.p[iK] || '') : ''
       });
-    }
-    return { rows: rows };
-  }
-  function importRows(rows) {
-    var have = {};
-    data.movements.forEach(function (m) { have[m.key] = true; });
-    var added = 0, skipped = 0;
-    rows.forEach(function (r) {
-      var key = r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60);
-      if (have[key]) { skipped++; return; }
-      have[key] = true;
-      var c = classify(r.concept, r.cents, r.cat);
-      data.movements.push({ id: key, key: key, date: r.date, concept: r.concept, cents: r.cents,
-        balance: r.balance, type: c.type, category: c.category });
-      added++;
     });
-    save();
-    return { added: added, skipped: skipped };
+    return { rows: rows };
   }
   function readAs(file, enc, cb) {
     var reader = new FileReader();
@@ -213,7 +229,6 @@
     if (enc) reader.readAsText(file, enc); else reader.readAsText(file);
   }
   // Excel de ING: la librería se carga solo la primera vez que se usa.
-  var XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
   function loadXlsxLib(cb) {
     if (window.XLSX) return cb();
     var s = document.createElement('script');
@@ -228,49 +243,104 @@
   }
   function onFile(input) {
     var f = input.files && input.files[0];
+    input.value = '';
     if (!f) return;
-    var name = String(f.name || '').toLowerCase();
-    if (/\.pdf$/.test(name)) {
-      input.value = '';
+    var name = String(f.name || '');
+    var low = name.toLowerCase();
+    if (/\.pdf$/.test(low)) {
       if (!window.GFCommon || typeof GFCommon.readPdf !== 'function') { say('No puedo leer el PDF ahora. Recarga la app.', true); return; }
       say('Leyendo el PDF…');
       GFCommon.readPdf(f).then(function (rows) {
-        processRows(rows.map(function (x) { return { date: x.date, concept: x.concept, cents: x.cents, balance: null, cat: x.cat || '' }; }));
+        preview(name, rows.map(function (x) { return { date: x.date, concept: x.concept, cents: x.cents, balance: null, cat: x.cat || '' }; }));
       }).catch(function (e) { say('No pude leer el PDF: ' + (e && e.message ? e.message : 'error'), true); });
       return;
     }
-    if (/\.xlsx?$/.test(name)) {
+    if (/\.xlsx?$/.test(low)) {
       var r2 = new FileReader();
       r2.onload = function () {
         loadXlsxLib(function () {
-          try { processText(xlsxToCsv(r2.result)); }
+          try { previewText(name, xlsxToCsv(r2.result)); }
           catch (e) { say('No pude leer el Excel. Prueba a guardarlo como CSV.', true); }
         });
       };
       r2.readAsArrayBuffer(f);
-      input.value = '';
       return;
     }
-    // Si el archivo no es UTF-8 (ING a veces lo guarda en Windows-1252), se vuelve a leer.
     readAs(f, null, function (txt) {
-      if (txt.indexOf('\uFFFD') >= 0) readAs(f, 'windows-1252', processText);
-      else processText(txt);
+      // Si el archivo no es UTF-8 (algunos CSV vienen en Windows-1252), se vuelve a leer.
+      if (txt.indexOf('\uFFFD') >= 0) readAs(f, 'windows-1252', function (t2) { previewText(name, t2); });
+      else previewText(name, txt);
     });
-    input.value = '';
   }
-  function processText(txt) {
+  function previewText(name, txt) {
     var res = parseStatement(txt);
     if (res.error) { say(res.error, true); return; }
-    processRows(res.rows);
+    preview(name, res.rows);
   }
-  function processRows(rows) {
+  // Antes de guardar: muestra cuántos movimientos son nuevos y espera a que confirmes.
+  function preview(name, rows) {
     if (!rows.length) { say('No encuentro movimientos en el archivo.', true); return; }
-    var r = importRows(rows);
-    var newest = rows.map(function (x) { return x.date; }).sort().pop();
-    cur = newest.slice(0, 7);
-    flash = 'Extracto leído: ' + r.added + ' movimientos nuevos, ' + r.skipped + ' ya estaban guardados.';
+    var dates = rows.map(function (r) { return r.date; }).sort();
+    pending = { name: name, rows: rows, from: dates[0], to: dates[dates.length - 1] };
     render();
   }
+  // Clave de cada movimiento: fecha, importe y concepto, más el número de repetición dentro del archivo
+  // (dos cargos iguales el mismo día cuentan los dos; al volver a subir el mismo archivo, no se duplican).
+  // Versiones anteriores guardaron la clave sin número: la primera repetición se sigue reconociendo así.
+  function rowKeys(rows) {
+    var seen = {};
+    return rows.map(function (r) {
+      var base = r.date + '|' + r.cents + '|' + norm(r.concept).slice(0, 60);
+      seen[base] = (seen[base] || 0) + 1;
+      return { key: base + '#' + seen[base], base: base, n: seen[base] };
+    });
+  }
+  function haveMap() {
+    var have = {};
+    data.movements.forEach(function (m) { have[m.key] = true; });
+    return have;
+  }
+  function isPresent(have, k) { return !!(have[k.key] || (k.n === 1 && have[k.base])); }
+  function countNew(rows) {
+    var have = haveMap(), n = 0;
+    rowKeys(rows).forEach(function (k) { if (!isPresent(have, k)) n++; });
+    return n;
+  }
+  function importRows(rows) {
+    var have = haveMap(), added = 0, skipped = 0;
+    rowKeys(rows).forEach(function (k, i) {
+      var r = rows[i];
+      if (isPresent(have, k)) { skipped++; return; }
+      have[k.key] = true;
+      var c = classify(r.concept, r.cents, r.cat);
+      data.movements.push({ id: k.key, key: k.key, date: r.date, concept: r.concept, cents: r.cents,
+        balance: r.balance, ord: i, type: c.type, category: c.category });
+      added++;
+    });
+    return { added: added, skipped: skipped };
+  }
+  // Saldo del banco: el SALDO de la última fila del extracto hasta esa fecha (ING lista lo más nuevo primero).
+  function bankAt(limitIso) {
+    var best = null;
+    data.movements.forEach(function (m) {
+      if (m.balance === null || m.balance === undefined || m.date > limitIso) return;
+      if (!best || m.date > best.date || (m.date === best.date && (m.ord !== undefined ? m.ord : 1e9) < (best.ord !== undefined ? best.ord : 1e9))) best = m;
+    });
+    return best;
+  }
+  function confirmUpload() {
+    if (!pending) return;
+    var p = pending;
+    pending = null;
+    var r = importRows(p.rows);
+    var up = { name: p.name, at: todayIso(), lines: p.rows.length, added: r.added, skipped: r.skipped, from: p.from, to: p.to };
+    data.uploads = (data.uploads || []).concat([up]);
+    save();
+    cur = p.to.slice(0, 7);
+    lastResult = up;
+    render();
+  }
+  function cancelUpload() { pending = null; render(); }
 
   // ---------- cálculos del mes ----------
   function movsOf(ym) {
@@ -311,7 +381,7 @@
     var extras = 0;
     ext.forEach(function (e) { extras += e.cents; addCat(e.category, e.cents); });
     var gastos = gastosSt + fijos + extras;
-    return { movs: movs, fs: fs, ext: ext, ingresos: ingresos, gastos: gastos, fijos: fijos,
+    return { movs: movs, fs: fs, ext: ext, matched: matched, ingresos: ingresos, gastos: gastos, fijos: fijos,
       extras: extras, transf: transf, saldo: ingresos - gastos, byCat: byCat };
   }
   function dayDiff(a, b) { return (Date.parse(a) - Date.parse(b)) / 86400000; }
@@ -354,12 +424,16 @@
     if (!s.movs.length && !s.fs.length && !s.ext.length) {
       return '<p class="muted">Todavía no hay datos de ' + esc(monthLabel(cur)) + '. Sube el extracto de ING en la pestaña Extracto, o añade fijos y extras.</p>';
     }
+    var nowB = bankAt('9999-12-31'), monB = bankAt(cur + '-31');
     var html = '<div class="pers-tiles">' +
+      (nowB ? tile('Saldo en tu banco ahora (' + isoToEs(nowB.date) + ')', nowB.balance, nowB.balance >= 0 ? 'pos' : 'neg') : '') +
+      (monB ? tile('Saldo del banco a fin de ' + monthLabel(cur), monB.balance, monB.balance >= 0 ? 'pos' : 'neg') : '') +
       tile('Ingresos', s.ingresos, 'pos') +
       tile('Gastos', s.gastos, 'neg') +
       tile('Saldo del mes', s.saldo, s.saldo >= 0 ? 'pos' : 'neg') +
       tile('Entre cuentas (neto)', s.transf, s.transf >= 0 ? 'pos' : 'neg') +
-      '</div>';
+      '</div>' +
+      '<p class="muted">El saldo del mes es ingresos menos gastos del mes. El saldo del banco es el que trae el extracto: incluye lo que ya tenías antes de este periodo.</p>';
     var cats = Object.keys(s.byCat).map(function (k) { return { k: k, v: s.byCat[k] }; })
       .filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; });
     var max = cats.length ? cats[0].v : 1;
@@ -387,17 +461,26 @@
         var st = x.hit
           ? '<small class="pers-ok">Coincide: ' + esc(x.hit.description || 'cuenta común') + ' (' + esc(x.hit.movement_date) + ')</small>'
           : '<small class="pers-warn">No aparece en la cuenta común</small>';
-        return '<li><span>' + esc(t.date) + ' · ' + esc(t.concept) + '<br>' + st + '</span><b class="' + (t.cents >= 0 ? 'pos' : 'neg') + '">' + eur(t.cents) + '</b></li>';
+        return '<li><span>' + esc(isoToEs(t.date)) + ' · ' + esc(t.concept) + '<br>' + st + '</span><b class="' + (t.cents >= 0 ? 'pos' : 'neg') + '">' + eur(t.cents) + '</b></li>';
       }).join('') + '</ul>';
     }
     return html;
   }
+  function uploadsHtml() {
+    var all = data.uploads || [];
+    if (!all.length) return '';
+    return '<p class="muted">Extractos subidos: ' + all.length + '. Últimos:</p><ul class="pers-list">' +
+      all.slice().reverse().slice(0, 5).map(function (u) {
+        return '<li><span>' + esc(u.name) + '<br><small class="muted">' + esc(isoToEs(u.from)) + ' a ' + esc(isoToEs(u.to)) +
+          ' · ' + u.lines + ' líneas · ' + u.added + ' nuevas</small></span></li>';
+      }).join('') + '</ul>';
+  }
   function extractoHtml() {
     var movs = movsOf(cur);
     var html = '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
-      '<p class="muted">Sube el PDF o el Excel (.xlsx) de ING tal cual. También vale CSV. ' +
-      'Los movimientos que ya estén guardados no se duplican.</p>' +
+      '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
       '<input type="file" id="pers-file" accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
+    html += uploadsHtml();
     html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + ' (' + movs.length + ')</h3>';
     if (!movs.length) return html + '<p class="muted">No hay movimientos este mes.</p>';
     html += movs.map(function (m) {
@@ -408,7 +491,7 @@
         }).join('') + '</select>';
       var catSel = '<select data-pchange="cat" data-id="' + id + '" aria-label="Categoría"' + (m.type === 'gasto' ? '' : ' disabled') + '>' +
         catOptions(m.category) + '</select>';
-      return '<div class="pers-mov"><div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b><small>' + esc(m.date) +
+      return '<div class="pers-mov"><div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b><small>' + esc(isoToEs(m.date)) +
         (m.balance !== null && m.balance !== undefined ? ' · saldo ' + eur(m.balance) : '') + '</small></div>' +
         '<b class="' + (m.cents >= 0 ? 'pos' : 'neg') + '">' + eur(m.cents) + '</b></div>' +
         '<div class="pers-mov-sel">' + typeSel + catSel + '</div>' +
@@ -446,23 +529,98 @@
     var ext = extrasOf(cur).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     html += '<h3>Extras de ' + esc(monthLabel(cur)) + '</h3>';
     html += ext.length ? '<ul class="pers-list">' + ext.map(function (e) {
-      return '<li><span>' + esc(e.desc) + '<br><small class="muted">' + esc(e.date) + ' · ' + esc(e.category) + '</small></span>' +
+      return '<li><span>' + esc(e.desc) + '<br><small class="muted">' + esc(isoToEs(e.date)) + ' · ' + esc(e.category) + '</small></span>' +
         '<b class="neg">' + eur(e.cents) + '</b>' +
         '<button type="button" class="btn mini danger" data-pact="del-extra" data-id="' + esc(e.id) + '">Quitar</button></li>';
     }).join('') + '</ul>' : '<p class="muted">No hay extras este mes.</p>';
     return html;
   }
+  // Listado de todos los gastos del mes (fijos, extras y gastos del extracto), por categoría, con filtros.
+  function listadoHtml() {
+    var s = summary(cur);
+    var items = [];
+    s.fs.forEach(function (x) {
+      items.push({ kind: 'fijos', kindLabel: 'Fijo', name: x.f.name, date: x.hit ? x.hit.date : '',
+        note: x.hit ? 'cargado en el extracto' : 'previsto', cents: x.cents, cat: x.f.category || 'Otros' });
+    });
+    s.ext.forEach(function (e) {
+      items.push({ kind: 'extras', kindLabel: 'Extra', name: e.desc, date: e.date, note: '', cents: e.cents, cat: e.category || 'Otros' });
+    });
+    s.movs.forEach(function (m) {
+      if (m.type !== 'gasto' || s.matched[m.id]) return;
+      items.push({ kind: 'extracto', kindLabel: 'Extracto', name: m.concept, date: m.date, note: '', cents: -m.cents, cat: m.category || 'Otros' });
+    });
+    var shown = items.filter(function (x) {
+      return (listKind === 'todos' || x.kind === listKind) && (!listCat || x.cat === listCat);
+    });
+    var total = shown.reduce(function (t, x) { return t + x.cents; }, 0);
+    var html = '<div class="card pers-card pers-filters">' +
+      '<label>Ver<select data-pchange="lkind">' +
+      [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)']].map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select></label>' +
+      '<label>Categoría<select data-pchange="lcat"><option value="">Todas</option>' +
+      CATS.map(function (c) { return '<option' + (c === listCat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
+      '</select></label></div>';
+    html += '<p class="muted">' + shown.length + ' gastos · total ' + eur(total) + '</p>';
+    if (!shown.length) return html + '<p class="muted">No hay gastos con este filtro en ' + esc(monthLabel(cur)) + '.</p>';
+    var groups = {};
+    shown.forEach(function (x) { (groups[x.cat] = groups[x.cat] || []).push(x); });
+    Object.keys(groups).map(function (k) {
+      return { k: k, rows: groups[k], sum: groups[k].reduce(function (t, x) { return t + x.cents; }, 0) };
+    }).sort(function (a, b) { return Math.abs(b.sum) - Math.abs(a.sum); }).forEach(function (g) {
+      html += '<h3>' + esc(g.k) + ' <small class="muted">' + eur(g.sum) + '</small></h3><ul class="pers-list">' +
+        g.rows.sort(function (a, b) { return (a.date || '') < (b.date || '') ? -1 : 1; }).map(function (x) {
+          return '<li><span>' + esc(x.name) + '<br><small class="muted">' + esc(x.kindLabel) +
+            (x.date ? ' · ' + esc(isoToEs(x.date)) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</small></span>' +
+            '<b class="' + (x.cents >= 0 ? 'pos' : 'neg') + '">' + eur(x.cents) + '</b></li>';
+        }).join('') + '</ul>';
+    });
+    return html;
+  }
+
+  // Ventanas de aviso: antes de subir (confirmar) y después (resultado).
+  function modalHtml() {
+    if (pending) {
+      var n = countNew(pending.rows);
+      if (!n) {
+        return '<div class="pers-modal-box"><h3>Nada nuevo</h3><p>' + esc(pending.name) + ' ya estaba subido: sus ' +
+          pending.rows.length + ' líneas ya están guardadas.</p>' +
+          '<div class="item-actions"><button type="button" class="btn primary" data-pact="cancel-up">Cerrar</button></div></div>';
+      }
+      return '<div class="pers-modal-box"><h3>Subir extracto</h3>' +
+        '<p><b>' + esc(pending.name) + '</b></p>' +
+        '<p>Líneas leídas: <b>' + pending.rows.length + '</b><br>Del ' + esc(isoToEs(pending.from)) + ' al ' + esc(isoToEs(pending.to)) + '</p>' +
+        '<p>Nuevas: <b>' + n + '</b> · Ya guardadas: <b>' + (pending.rows.length - n) + '</b></p>' +
+        '<div class="item-actions"><button type="button" class="btn primary" data-pact="confirm-up">Subir ' + n + ' nuevas</button>' +
+        '<button type="button" class="btn" data-pact="cancel-up">Cancelar</button></div></div>';
+    }
+    if (lastResult) {
+      var u = lastResult;
+      return '<div class="pers-modal-box"><h3>Extracto subido</h3>' +
+        '<p>Ficheros subidos en total: <b>' + (data.uploads || []).length + '</b></p>' +
+        '<p>Este archivo: <b>' + esc(u.name) + '</b><br>Líneas leídas: <b>' + u.lines + '</b><br>' +
+        'Nuevas guardadas: <b>' + u.added + '</b><br>Ya estaban: <b>' + u.skipped + '</b></p>' +
+        '<div class="item-actions"><button type="button" class="btn primary" data-pact="ok-result">Entendido</button></div></div>';
+    }
+    return '';
+  }
 
   function render() {
     if (!data) return;
-    var tabs = [['balance', 'Balance'], ['extracto', 'Extracto ING'], ['fijos', 'Fijos'], ['extras', 'Extras']];
+    var tabs = [['balance', 'Balance'], ['listado', 'Listado'], ['extracto', 'Extracto ING'], ['fijos', 'Fijos'], ['extras', 'Extras']];
     $('pers-tabs').innerHTML = tabs.map(function (t) {
       return '<button type="button" class="pers-tab' + (t[0] === tab ? ' active' : '') + '" data-pact="tab" data-ptab="' + t[0] + '">' + t[1] + '</button>';
     }).join('');
     $('pers-month').value = cur;
-    var body = tab === 'balance' ? balanceHtml() : tab === 'extracto' ? extractoHtml() : tab === 'fijos' ? fijosHtml() : extrasHtml();
+    var body = tab === 'balance' ? balanceHtml() : tab === 'listado' ? listadoHtml() : tab === 'extracto' ? extractoHtml() :
+      tab === 'fijos' ? fijosHtml() : extrasHtml();
     $('pers-body').innerHTML = (flash ? '<p class="pers-flash">' + esc(flash) + '</p>' : '') + body;
     flash = '';
+    var mo = modalHtml();
+    var modal = $('pers-modal');
+    modal.innerHTML = mo;
+    modal.classList.toggle('hidden', !mo);
   }
   function openView() {
     uidKey = (window.GFCommon && typeof GFCommon.userId === 'function' && GFCommon.userId()) || 'anon';
@@ -486,8 +644,11 @@
     el.innerHTML = '<div class="sheet-bar"><b>Gastos personales</b><div class="sheet-btns">' +
       '<button type="button" class="btn small" data-pact="close">Cerrar</button></div></div>' +
       '<div class="pers-tools"><div class="pers-tabs" id="pers-tabs"></div>' +
-      '<input type="month" id="pers-month" aria-label="Mes"></div>' +
-      '<div class="sheet-scroll pers-body" id="pers-body"></div>';
+      '<div class="pers-month"><button type="button" class="btn mini" data-pact="prev" aria-label="Mes anterior">‹</button>' +
+      '<input type="month" id="pers-month" aria-label="Mes">' +
+      '<button type="button" class="btn mini" data-pact="next" aria-label="Mes siguiente">›</button></div></div>' +
+      '<div class="sheet-scroll pers-body" id="pers-body"></div>' +
+      '<div class="pers-modal hidden" id="pers-modal"></div>';
     document.body.appendChild(el);
   }
 
@@ -499,6 +660,11 @@
     if (act === 'open') return openView();
     if (act === 'close') return closeView();
     if (act === 'tab') { tab = el.getAttribute('data-ptab'); return render(); }
+    if (act === 'prev') { cur = shiftMonth(cur, -1); return render(); }
+    if (act === 'next') { cur = shiftMonth(cur, 1); return render(); }
+    if (act === 'confirm-up') return confirmUpload();
+    if (act === 'cancel-up') return cancelUpload();
+    if (act === 'ok-result') { lastResult = null; return render(); }
     if (act === 'del-mov') {
       data.movements = data.movements.filter(function (m) { return m.id !== id; });
     } else if (act === 'del-fixed') {
@@ -520,6 +686,8 @@
     if (t.id === 'pers-month') { cur = t.value || cur; return render(); }
     var what = t.getAttribute('data-pchange');
     if (!what) return;
+    if (what === 'lkind') { listKind = t.value; return render(); }
+    if (what === 'lcat') { listCat = t.value; return render(); }
     var m = findMov(t.getAttribute('data-id'));
     if (!m) return;
     if (what === 'type') learn(m, { type: t.value });
@@ -553,7 +721,6 @@
 
   function init() {
     if (!$('view-personal')) buildOverlay();
-    // Botón "GASTOS PERSONALES" en Ajustes: ya está en index.html con data-pact="open".
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
