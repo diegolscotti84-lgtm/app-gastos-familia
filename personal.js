@@ -1048,8 +1048,9 @@
     if (todo.length > 60) html += '<p class="muted">Se muestran 60 de ' + todo.length + '.</p>';
     if (done.length) {
       html += '<p class="pers-dup-ok">✓ Validados: ' + done.length + '</p>' + done.slice(0, 20).map(function (p) {
-        return '<div class="pers-dup pers-dup-done"><small>✓ ' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small> ' +
-          esc(p[0].concept) + ' / ' + esc(p[1].concept) + '</div>';
+        return '<div class="pers-dup pers-dup-done"><small>' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small>' +
+          '<div>1. ' + esc(p[0].concept) + '</div><div>2. ' + esc(p[1].concept) + '</div>' +
+          '<div class="pers-dup-actions"><button type="button" class="btn mini" data-pact="dup-undo" data-id="' + esc(p[0].id) + '" data-id2="' + esc(p[1].id) + '">✓ Validado (deshacer)</button></div></div>';
       }).join('');
     }
     return html + '</div>';
@@ -1097,6 +1098,12 @@
       [el.getAttribute('data-id'), el.getAttribute('data-id2')].forEach(function (x) { var mm = findMov(x); if (mm) mm.dupOk = true; });
       save();
       say('Validado: no se cuenta como duplicado.');
+      return render();
+    }
+    if (act === 'dup-undo') {
+      [el.getAttribute('data-id'), el.getAttribute('data-id2')].forEach(function (x) { var mm = findMov(x); if (mm) mm.dupOk = false; });
+      save();
+      say('Validación deshecha.');
       return render();
     }
     if (act === 'dup-all-ok') {
