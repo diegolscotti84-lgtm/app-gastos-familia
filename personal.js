@@ -658,8 +658,8 @@
         (m.review && m.reviewNote ? '<br><small class="pers-warn">en el extracto: "' + esc(m.reviewNote) + '"</small>' : '') +
         '</div><b class="' + (m.cents < 0 ? 'neg' : 'pos') + '">' + eur(m.cents) + '</b></div>' +
         '<div class="pers-rev-btns"><button type="button" class="btn" data-pact="info" data-id="' + esc(m.id) + '">Origen</button>' +
-        '<button type="button" class="btn danger" data-pact="rev-del" data-id="' + esc(m.id) + '">No es igual</button>' +
-        '<button type="button" class="btn primary" data-pact="ok-alert" data-id="' + esc(m.id) + '">Es igual</button></div></div>';
+        '<button type="button" class="btn danger" data-pact="rev-del" data-id="' + esc(m.id) + '">Borrar</button>' +
+        '<button type="button" class="btn primary" data-pact="ok-alert" data-id="' + esc(m.id) + '">Verificado</button></div></div>';
     }).join('');
     return html;
   }
