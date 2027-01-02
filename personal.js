@@ -1080,13 +1080,39 @@
       '<h4>Texto en el extracto</h4>' + body +
       '<div class="item-actions"><button type="button" class="btn primary" data-pact="info-close">Cerrar</button></div></div>';
   }
+  // Duplicado claro: mismo día e importe, uno viene del Excel y el otro del PDF (archivos distintos) y un nombre
+  // es el comienzo del otro (el PDF lo corta). Se borra el nombre más corto.
+  function clearLoser(pr) {
+    var a = pr[0], b = pr[1];
+    if (!a.sources || !b.sources || !a.sources.length || !b.sources.length) return null;
+    var fa = {}, fb = {};
+    a.sources.forEach(function (x) { fa[x.file] = true; });
+    b.sources.forEach(function (x) { fb[x.file] = true; });
+    if (Object.keys(fa).some(function (f) { return fb[f]; })) return null;
+    var ca = canon(a.concept), cb = canon(b.concept);
+    if (!ca || !cb) return null;
+    var shortOne = ca.length <= cb.length ? ca : cb;
+    if (shortOne.length < 5) return null;
+    if (ca.indexOf(cb) === 0 || cb.indexOf(ca) === 0) return ca.length < cb.length ? a : b;
+    return null;
+  }
+  function clearDupes() {
+    var losers = {}, n = 0;
+    dupPairs().forEach(function (pr) {
+      var l = clearLoser(pr);
+      if (l && !losers[l.id]) { losers[l.id] = true; n++; }
+    });
+    return { losers: losers, n: n };
+  }
   function dupHtml() {
     var pairs = dupPairs();
+    var clear = clearDupes().n;
     if (!pairs.length) return '';
     var todo = pairs.filter(function (p) { return !p.ok; });
     var done = pairs.filter(function (p) { return p.ok; });
     var html = '<div class="card pers-card pers-dups"><h3>Posibles duplicados (' + todo.length + ')</h3>' +
       '<p class="muted">Mismo día, mismo importe y nombre parecido. Si es el mismo movimiento, borra uno de los dos. Si son compras distintas, pulsa Válido.</p>';
+    if (clear) html += '<button type="button" class="btn danger block" data-pact="dup-clear">Borrar duplicados claros (' + clear + ')</button>';
     if (todo.length) html += '<button type="button" class="btn block" data-pact="dup-all-ok">Validar todos (' + todo.length + ')</button>';
     html += todo.slice(0, 60).map(function (p) {
       return '<div class="pers-dup"><small>' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small>' +
@@ -1158,6 +1184,14 @@
       [el.getAttribute('data-id'), el.getAttribute('data-id2')].forEach(function (x) { var mm = findMov(x); if (mm) mm.dupOk = true; });
       save();
       say('Validado: no se cuenta como duplicado.');
+      return render();
+    }
+    if (act === 'dup-clear') {
+      var cl = clearDupes();
+      if (!window.confirm('¿Borrar ' + cl.n + ' duplicados? Se queda la versión del Excel (el nombre completo).')) return;
+      data.movements = data.movements.filter(function (m) { return !cl.losers[m.id]; });
+      save();
+      say('Duplicados borrados: ' + cl.n + '.');
       return render();
     }
     if (act === 'dup-undo') {
