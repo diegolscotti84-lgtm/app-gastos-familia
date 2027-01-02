@@ -1129,7 +1129,7 @@
       var edit = narEdit === x.i ?
         '<form class="form" data-pform="nar-name" data-i="' + x.i + '"><input name="name" type="text" maxlength="120" value="' + esc(r.concept) + '" required>' +
         '<button type="submit" class="btn primary">Guardar nombre</button> <button type="button" class="btn" data-pact="nar-edit-cancel">Cancelar</button></form>' :
-        '<button type="button" class="btn mini" data-pact="nar-edit" data-i="' + x.i + '">Cambiar nombre</button>';
+        '<button type="button" class="btn mini" data-pact="nar-edit" data-i="' + x.i + '" aria-label="Cambiar nombre" title="Cambiar nombre">✎</button>';
       return '<li><span>' + esc(isoToEs(r.date)) + ' · ' + esc(r.concept) + '<br><small class="muted">' + esc(tag) + '</small></span>' +
         '<b>' + eur(r.cents) + '</b><br><small class="muted">saldo al cierre del día ' + eur(narSaldoAt(r.date)) + '</small><br>' + edit + '</li>';
     }).join('') + '</ul>';
