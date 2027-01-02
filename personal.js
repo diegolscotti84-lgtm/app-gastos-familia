@@ -793,7 +793,16 @@
     if (data.movements.some(function (m) { return !m.pending; })) {
       html += delBtn('stmt1', 'clear-statements', 'Borrar extractos guardados', 'Se borran todos los movimientos de ING importados. Los fijos, extras y retenidos no se tocan.');
     }
-    html += '<details class="card pers-card pers-collapse"><summary>Gasto retenido (aún no descontado)</summary>' +
+    var penList = data.movements.filter(function (m) { return m.pending && m.date.slice(0, 7) === cur; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    var penHtml = penList.length ? '<h3>Retenidos de ' + esc(monthLabel(cur)) + ' (' + penList.length + ')</h3>' +
+      penList.map(function (m) {
+        return '<div class="pers-mov"><div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b><small>' + esc(isoToEs(m.date)) + '</small></div>' +
+          '<b class="neg">' + eur(m.cents) + '</b></div>' +
+          '<button type="button" class="btn mini danger" data-pact="del-mov" data-id="' + esc(m.id) + '">Quitar</button></div>';
+      }).join('') : '';
+    html += '<details class="card pers-card pers-collapse"' + (penList.length ? ' open' : '') + '><summary class="btn primary block">Gasto retenido (aún no descontado)' +
+      (penList.length ? ' · ' + penList.length + ' este mes' : '') + '</summary>' + penHtml +
       '<form class="form" data-pform="pending">' +
       '<p class="muted">Cargos que el banco ya muestra pero aún no están en el extracto. Cuando suba el extracto con el cargo real, este se sustituye.</p>' +
       '<label>Fecha<input name="date" type="date" value="' + esc(cur === todayIso().slice(0, 7) ? todayIso() : cur + '-01') + '" required></label>' +
