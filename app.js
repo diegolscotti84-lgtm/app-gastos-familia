@@ -2798,8 +2798,11 @@
       histImportHtml();
     return html + '</div>';
   }
-  // ---------- Importar extracto Santander (solo borrador: no escribe en movimientos) ----------
-  // Formato de cada línea: fecha;descripción;importe;saldo (el saldo es opcional). Fecha dd/mm/aaaa o aaaa-mm-dd.
+  // ---------- Importar extracto Santander (solo vista previa: no escribe en movimientos) ----------
+  // Entrada: el Excel de la especificación (una hoja por mes, columnas fecha, tipo, importe_eur, descripcion,
+  // saldo_tras_movimiento_eur, saldo_calculado, comprobacion) o un texto fecha;descripción;importe;saldo.
+  // Solo se preparan para importar las filas con comprobacion OK y fecha anterior al corte.
+  var HIST_IMPORT_CUTOFF = '2026-11-28';
   function histParseEuro(v) {
     var t = String(v == null ? '' : v).replace(/[\s€]/g, '').replace(/\u2212/g, '-');
     if (!t) return null;
@@ -2809,82 +2812,154 @@
   }
   function histParseDate(v) {
     var t = String(v || '').trim();
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
-    if (m) return t;
-    m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+    var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t);
     return m ? m[3] + '-' + m[2] + '-' + m[1] : null;
   }
-  // Convierte el texto en filas. Comprobación: saldo anterior + importe = saldo de la fila (si no cuadra, REVISAR).
+  // Fecha de Excel: número de serie (días desde 1899-12-30) o texto.
+  function histCellDate(v) {
+    if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+    return histParseDate(v);
+  }
+  // Texto: fecha;descripción;importe;saldo. La comprobación se calcula igual que en el Excel.
   function histParseText(text) {
     var out = [], prev = null;
-    String(text || '').split(/\r?\n/).forEach(function (line, i) {
+    String(text || '').split(/\r?\n/).forEach(function (line) {
       if (!line.trim() || line.indexOf(';') < 0) return;
       var parts = line.split(';');
       var date = histParseDate(parts[0]);
       if (!date) return; // cabecera u otra línea sin fecha
       var cents = histParseEuro(parts[2]);
       var saldo = parts.length > 3 ? histParseEuro(parts[3]) : null;
-      var row = { date: date, desc: String(parts[1] || '').trim(), cents: cents, saldo: saldo, line: i + 1, check: 'ok', exists: false };
-      if (cents === null) row.check = 'REVISAR';
-      else if (prev && prev.saldo !== null && row.saldo !== null && Math.abs(prev.saldo + cents - row.saldo) > 1) row.check = 'REVISAR';
-      // Ya existe: hay un movimiento de la cuenta común con la misma fecha y el mismo importe.
-      row.exists = cents !== null && S.movements.some(function (x) {
-        return x.movement_date === date && Math.abs(x.amount_cents) === Math.abs(cents);
-      });
+      var check = 'OK';
+      if (cents === null) check = 'ILEGIBLE';
+      else if (!prev) check = 'PRIMERA';
+      else if (prev.saldo === null || saldo === null) check = 'SIN SALDO';
+      else if (Math.abs(prev.saldo + cents - saldo) > 1) check = 'REVISAR';
+      var row = { date: date, desc: String(parts[1] || '').trim(), cents: cents, saldo: saldo, check: check, sheet: '' };
       out.push(row);
       prev = row;
     });
     return out;
   }
-  // Resumen por mes: filas, ya existen, a revisar e importe total.
+  // Filas de una hoja del Excel: busca la cabecera «fecha» y toma las columnas por nombre.
+  function histRowsFromSheet(X, ws, name) {
+    var aoa = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    var hi = -1;
+    for (var i = 0; i < aoa.length; i++) {
+      if (String(aoa[i][0]).trim().toLowerCase() === 'fecha') { hi = i; break; }
+    }
+    if (hi < 0) return [];
+    var head = aoa[hi].map(function (h) { return String(h).trim().toLowerCase(); });
+    function col(n) { return head.indexOf(n); }
+    var cF = col('fecha'), cI = col('importe_eur'), cD = col('descripcion'), cS = col('saldo_tras_movimiento_eur'), cC = col('comprobacion');
+    var rows = [];
+    aoa.slice(hi + 1).forEach(function (r) {
+      if (!r.some(function (c) { return String(c).trim() !== ''; })) return;
+      var date = histCellDate(r[cF]);
+      var cents = histParseEuro(r[cI]);
+      var saldo = cS >= 0 ? histParseEuro(r[cS]) : null;
+      var check = String(cC >= 0 ? r[cC] : '').trim().toUpperCase() || 'SIN COMPROBACION';
+      if (!date) check = 'ILEGIBLE';
+      rows.push({ date: date || '', desc: String(cD >= 0 ? r[cD] : '').trim(), cents: cents, saldo: saldo, check: check, sheet: name });
+    });
+    return rows;
+  }
+  function histParseWorkbook(X, data) {
+    var wb = X.read(data, { type: 'array' });
+    var rows = [];
+    wb.SheetNames.forEach(function (n) {
+      if (/^resumen$/i.test(n)) return;
+      rows = rows.concat(histRowsFromSheet(X, wb.Sheets[n], n));
+    });
+    return rows;
+  }
+  // Estado de cada fila. Nada de esto escribe en la base: solo sirve para la vista previa.
+  function histStatus(r) {
+    if (r.check !== 'OK') return 'No se importa (' + r.check + ')';
+    if (r.date >= HIST_IMPORT_CUTOFF) return 'Ya en base';
+    if (r.exists) return 'Ya existe (duplicado)';
+    return 'Importable';
+  }
+  // Ordena por fecha, quita repetidos (fecha + importe + saldo + descripción) y marca los que ya existen.
+  function histFinalize(rows) {
+    var seen = {}, out = [], dup = 0;
+    rows.forEach(function (r) {
+      var key = [r.date, r.cents, r.saldo, r.desc].join('|');
+      if (seen[key]) { dup++; return; }
+      seen[key] = true;
+      out.push(r);
+    });
+    out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    out.forEach(function (r) {
+      r.exists = r.cents !== null && S.movements.some(function (x) {
+        return x.movement_date === r.date && Math.abs(x.amount_cents) === Math.abs(r.cents);
+      });
+      r.status = histStatus(r);
+    });
+    out.dupRemoved = dup;
+    return out;
+  }
+  // Resumen por mes (una hoja por mes).
   function histDraftByMonth(rows) {
     var by = {};
     rows.forEach(function (r) {
       var ym = r.date.slice(0, 7);
-      var g = by[ym] || (by[ym] = { ym: ym, n: 0, exists: 0, revisar: 0, total: 0, rows: [] });
-      g.n++; if (r.exists) g.exists++; if (r.check !== 'ok') g.revisar++;
-      if (r.cents !== null) g.total += r.cents;
+      var g = by[ym] || (by[ym] = { ym: ym, n: 0, importable: 0, exists: 0, revisar: 0, base: 0, total: 0, rows: [] });
+      g.n++;
+      if (r.status === 'Importable') { g.importable++; g.total += r.cents; }
+      else if (r.status === 'Ya existe (duplicado)') g.exists++;
+      else if (r.status === 'Ya en base') g.base++;
+      else g.revisar++;
       g.rows.push(r);
     });
     return Object.keys(by).sort().map(function (k) { return by[k]; });
   }
   function histImportHtml() {
     var html = '<div class="hist-import"><h3>Importar extracto Santander</h3>' +
-      '<p class="muted">Una línea por movimiento: <b>fecha;descripción;importe;saldo</b> (el saldo es opcional). Fecha dd/mm/aaaa, importe con signo (−12,30). ' +
-      'Esto solo hace una vista previa: no se guarda nada en la cuenta.</p>' +
-      '<input type="file" id="hist-file" accept=".csv,.txt,text/csv,text/plain">';
+      '<p class="muted">Sube el Excel de la captura (una hoja por mes) o un texto con <b>fecha;descripción;importe;saldo</b>. ' +
+      'Solo se preparan las filas con comprobación OK y anteriores al 28/11/2026. Esto es solo una vista previa: no se guarda nada en la cuenta.</p>' +
+      '<input type="file" id="hist-file" accept=".xlsx,.csv,.txt,text/csv,text/plain">';
     var rows = S.histDraft;
     if (!rows) return html + '</div>';
     var months = histDraftByMonth(rows);
-    var nRev = rows.filter(function (r) { return r.check !== 'ok'; }).length;
-    var nEx = rows.filter(function (r) { return r.exists; }).length;
-    html += '<p class="muted">' + esc(S.histDraftName || 'Archivo') + ': ' + rows.length + ' filas · ya existen ' + nEx + ' · a revisar ' + nRev + '</p>';
+    var nOk = rows.filter(function (r) { return r.status === 'Importable'; });
+    var nEx = rows.filter(function (r) { return r.status === 'Ya existe (duplicado)'; }).length;
+    var nRev = rows.filter(function (r) { return r.status.indexOf('No se importa') === 0; }).length;
+    var nBase = rows.filter(function (r) { return r.status === 'Ya en base'; }).length;
+    var tot = nOk.reduce(function (t, r) { return t + r.cents; }, 0);
+    html += '<p class="muted">' + esc(S.histDraftName || 'Archivo') + ': ' + rows.length + ' filas' +
+      (rows.dupRemoved ? ' (' + rows.dupRemoved + ' repetidas quitadas)' : '') + '</p>' +
+      '<p><b>Importables: ' + nOk.length + '</b> (' + GF.formatCents(tot) + ' €) · ya existen ' + nEx + ' · a revisar ' + nRev + ' · ya en base ' + nBase + '</p>';
     html += '<ul class="hist-list">' + months.map(function (g) {
-      return '<li><span>' + esc(monthLabel(g.ym)) + '<small class="muted">' + g.n + ' filas · ya existen ' + g.exists + ' · a revisar ' + g.revisar + '</small></span>' +
+      return '<li><span>' + esc(monthLabel(g.ym)) + '<small class="muted">' + g.n + ' filas · importables ' + g.importable +
+        ' · ya existen ' + g.exists + ' · a revisar ' + g.revisar + (g.base ? ' · ya en base ' + g.base : '') + '</small></span>' +
         '<b>' + GF.formatCents(g.total) + ' €</b></li>';
     }).join('') + '</ul>';
-    html += '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-xlsx">Descargar Excel</button>' +
-      '<button type="button" class="btn" data-action="hist-clear">Quitar archivo</button></div></div>';
+    html += '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-xlsx">Descargar Excel de vista previa</button>' +
+      '<button type="button" class="btn" data-action="hist-clear">Quitar archivo</button></div>' +
+      '<p class="muted">La importación real a movimientos se hará en un paso aparte, cuando lo apruebes.</p></div>';
     return html;
   }
-  // Excel: una hoja por mes y una hoja de resumen (primera). No toca la base de datos.
+  // Excel de vista previa: hoja Resumen y una hoja por mes. No toca la base de datos.
   function histDownloadXlsx() {
     var rows = S.histDraft;
     if (!rows || !rows.length) return;
     loadXlsx().then(function (X) {
       var wb = X.utils.book_new();
       var months = histDraftByMonth(rows);
-      var res = [['Mes', 'Filas', 'Ya existen', 'A revisar', 'Importe total (€)']];
-      months.forEach(function (g) { res.push([g.ym, g.n, g.exists, g.revisar, g.total / 100]); });
+      var res = [['Mes', 'Filas', 'Importables', 'Ya existen', 'A revisar', 'Ya en base', 'Total importable (€)']];
+      months.forEach(function (g) { res.push([g.ym, g.n, g.importable, g.exists, g.revisar, g.base, g.total / 100]); });
       X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(res), 'Resumen');
       months.forEach(function (g) {
-        var data = [['Fecha', 'Descripción', 'Importe (€)', 'Saldo (€)', 'Comprobación', 'Ya existe']];
+        var data = [['fecha', 'tipo', 'importe_eur', 'descripcion', 'saldo_tras_movimiento_eur', 'comprobacion', 'estado']];
         g.rows.forEach(function (r) {
-          data.push([r.date, r.desc, r.cents === null ? '' : r.cents / 100, r.saldo === null ? '' : r.saldo / 100, r.check, r.exists ? 'sí' : 'no']);
+          data.push([r.date, r.cents === null ? '' : (r.cents < 0 ? 'salida' : 'ingreso'), r.cents === null ? '' : r.cents / 100,
+            r.desc, r.saldo === null ? '' : r.saldo / 100, r.check, r.status]);
         });
         X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(data), g.ym);
       });
-      X.writeFile(wb, 'importacion-extracto-santander.xlsx');
+      X.writeFile(wb, 'vista-previa-importacion-santander.xlsx');
     }).catch(function (e) { toast(e.message || 'No se pudo crear el Excel', true); });
   }
 
@@ -2904,12 +2979,20 @@
       if (!f) return;
       var fr = new FileReader();
       fr.onload = function () {
-        S.histDraft = histParseText(fr.result);
-        S.histDraftName = f.name;
-        renderHistModal();
-        if (!S.histDraft.length) toast('No encuentro movimientos en el archivo (revisa el formato)', true);
+        var done = function (rows) {
+          S.histDraft = histFinalize(rows);
+          S.histDraftName = f.name;
+          renderHistModal();
+          if (!rows.length) toast('No encuentro movimientos en el archivo (revisa el formato)', true);
+        };
+        if (/\.xlsx$/i.test(f.name)) {
+          loadXlsx().then(function (X) { done(histParseWorkbook(X, new Uint8Array(fr.result))); })
+            .catch(function (e) { toast(e.message || 'No se pudo leer el Excel', true); });
+        } else {
+          done(histParseText(fr.result));
+        }
       };
-      fr.readAsText(f);
+      if (/\.xlsx$/i.test(f.name)) fr.readAsArrayBuffer(f); else fr.readAsText(f);
     });
   }
 
@@ -9539,7 +9622,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '311';
+  var APP_VERSION = '312';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
