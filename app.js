@@ -2868,8 +2868,7 @@
       var date = histCellDate(r[cF]);
       var cents = histParseEuro(r[cI]);
       var saldo = cS >= 0 ? histParseEuro(r[cS]) : null;
-      var check = String(cC >= 0 ? r[cC] : '').trim().toUpperCase() || 'SIN COMPROBACION';
-      if (!date) check = 'ILEGIBLE';
+      var check = 'PENDIENTE'; // se calcula abajo, sin leer la columna comprobacion
       rows.push({ date: date || '', tipo: String(cT >= 0 ? r[cT] : '').trim().toLowerCase(), desc: String(cD >= 0 ? r[cD] : '').trim(), cents: cents, saldo: saldo, check: check, sheet: name });
     });
     // Comprobación propia: saldo anterior + importe = saldo de la fila. La primera fila se valida con la segunda.
@@ -9784,7 +9783,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '318';
+  var APP_VERSION = '319';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
