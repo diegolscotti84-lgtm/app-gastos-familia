@@ -759,7 +759,14 @@
     });
     var tIn = movsAll.filter(function (m) { return m.type === 'ingreso'; }).reduce(function (t, m) { return t + m.cents; }, 0);
     var tGa = movsAll.filter(function (m) { return m.type === 'gasto'; }).reduce(function (t, m) { return t - m.cents; }, 0);
-    var html = '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
+    var reviewAllN = data.movements.filter(function (m) { return !m.pending && (m.alert || m.review); }).length;
+    var reviewMonthN = data.movements.filter(function (m) { return !m.pending && (m.alert || m.review) && m.date.slice(0, 7) === cur; }).length;
+    var html = '';
+    if (reviewAllN) {
+      html += '<button type="button" class="btn block pers-card" data-pact="goto-review">Para revisar: ' + reviewAllN +
+        ' en todo el histórico (' + reviewMonthN + ' en este mes). Pulsa para verlos</button>';
+    }
+    html += '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
       '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
       '<input type="file" id="pers-file" multiple accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += uploadsHtml();
@@ -1133,6 +1140,7 @@
     if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
     if (act === 'catdetail') { catDetail = el.getAttribute('data-cat'); return render(); }
     if (act === 'info') { movInfo = el.getAttribute('data-id'); return render(); }
+    if (act === 'goto-review') { tab = 'listado'; listKind = 'revisar'; revScope = 'todo'; return render(); }
     if (act === 'info-close') { movInfo = null; return render(); }
     if (act === 'cat-close') { catDetail = null; return render(); }
     if (act === 'dup-ok') {
