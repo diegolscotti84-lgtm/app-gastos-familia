@@ -635,8 +635,18 @@
     return html;
   }
 
+  // Mismo movimiento con el nombre cortado o ampliado (el PDF corta el texto): el comienzo de uno es el del otro.
+  function sameByPrefix(m) {
+    if (!m.review || !m.reviewNote) return false;
+    var a = canon(m.concept), b = canon(m.reviewNote);
+    if (!a || !b) return false;
+    var short = a.length <= b.length ? a : b;
+    if (short.length < 5) return false;
+    return a.indexOf(b) === 0 || b.indexOf(a) === 0;
+  }
   function revisarHtml() {
     var list = data.movements.filter(revMatch).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    var autoN = list.filter(sameByPrefix).length;
     var scopeName = revScope === 'mes' ? monthLabel(cur) : revScope === 'ano' ? 'el año ' + cur.slice(0, 4) : 'todo el histórico';
     var html = '<div class="card pers-card pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
@@ -649,6 +659,7 @@
       }).join('') + '</select></label></div>';
     html += '<p class="muted">' + list.length + ' para revisar en ' + esc(scopeName) + '.</p>';
     if (!list.length) return html + '<p class="muted">No hay movimientos para revisar en este periodo.</p>';
+    if (autoN) html += '<button type="button" class="btn block pers-card" data-pact="rev-auto">Verificar los que coinciden por el nombre (' + autoN + ')</button>';
     html += '<button type="button" class="btn block pers-card" data-pact="ok-all">Verificar todos (' + list.length + ')</button>';
     html += list.map(function (m) {
       return '<div class="pers-rev">' +
@@ -1218,6 +1229,13 @@
       data.uploads = [];
       save();
       say('Extractos borrados. Sube el Excel completo.');
+      return render();
+    }
+    if (act === 'rev-auto') {
+      var nAuto = 0;
+      data.movements.forEach(function (m) { if (revMatch(m) && sameByPrefix(m)) { m.alert = false; m.review = false; nAuto++; } });
+      save();
+      say('Verificados por nombre: ' + nAuto + '.');
       return render();
     }
     if (act === 'ok-all') {
