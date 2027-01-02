@@ -1526,19 +1526,11 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-body .gx-row .gx-tag { border-color: #64748b; }
 .pers-body .gx-row .gx-pen { color: #fff; border-color: #475569; }
 .pers-body .gx-row .gx-main { cursor: pointer; }
-.lis-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
-.lis-bar .btn { min-height: 34px; padding: 4px 12px; font-size: 13px; }
-.lis-bar .lis-search-btn { width: 36px; height: 34px; border: 1px solid var(--line); border-radius: 10px; }
-.lis-bar .lis-search-btn.on { background: var(--brand); color: #fff; border-color: var(--brand); }
-.lis-bar .lis-search-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.pers-tiles.pers-tiles-3 { grid-template-columns: repeat(3, 1fr); }
-.pers-tiles.pers-tiles-3 .pers-tile b { font-size: 0.98rem; }
-.pers-tile.pers-tile-go { cursor: pointer; text-align: left; font: inherit; color: inherit; background: var(--card); }
-.pers-tile.pers-tile-fixed { background: #f8fafc; border-color: #f8fafc; color: #0f172a; }
-.pers-tile-fixed span { color: #334155; }
-.pers-tile-fixed b.pos { color: #1d4ed8; }
-.pers-tile-fixed b.neg { color: #b91c1c; }
-.lis-q { width: 100%; margin: 0 0 8px; padding: 9px 12px; border-radius: 10px; font-size: 15px; }
+.lis-bar { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; margin: 8px 0; }
+.lis-bar .btn { min-height: 34px; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+.lis-search { position: relative; flex: 1 1 auto; min-width: 90px; display: block; margin: 0; }
+.lis-search input { width: 100%; box-sizing: border-box; margin: 0; padding: 7px 30px 7px 10px; min-height: 34px; border-radius: 10px; font-size: 14px; }
+.lis-search svg { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
 .pers-body { padding: 8px 10px 24px; }
 .pers-body h3 { font-size: 15px; margin: 14px 0 6px; }
 .pers-card { margin-bottom: 10px; }

@@ -1017,11 +1017,11 @@
     });
     if (listQuery) shown = shown.filter(function (x) { return lnorm(x.name).indexOf(lnorm(listQuery)) >= 0; });
     var total = shown.reduce(function (t, x) { return t + x.cents; }, 0);
-    var sortBar = '<div class="lis-bar"><button type="button" class="btn' + (listSort === 'cat' ? ' primary' : '') + '" data-pact="lis-sort" data-s="cat">Por categoría</button>' +
+    var sortBar = '<div class="lis-bar">' +
+      '<button type="button" class="btn' + (listSort === 'cat' ? ' primary' : '') + '" data-pact="lis-sort" data-s="cat">Por categoría</button>' +
       '<button type="button" class="btn' + (listSort === 'fecha' ? ' primary' : '') + '" data-pact="lis-sort" data-s="fecha">Por fecha' + (listSort === 'fecha' ? ' ↓' : '') + '</button>' +
-      '<button type="button" class="icon-btn lis-search-btn' + (listSearchOpen ? ' on' : '') + '" data-pact="lis-search" aria-label="Buscar gasto" title="Buscar">' +
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button></div>' +
-      (listSearchOpen ? '<input id="lis-q" data-psearch="1" type="search" class="lis-q" placeholder="Buscar por nombre" value="' + esc(listQuery) + '">' : '');
+      '<label class="lis-search"><input id="lis-q" data-psearch="1" type="search" placeholder="Buscar" aria-label="Buscar gasto" value="' + esc(listQuery) + '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></label></div>';
     var html = addMenu + sortBar + '<div class="filters pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
       [['todos', 'Gastos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['ingresos', 'Ingresos'], ['revisar', 'Para revisar']].map(function (o) {
