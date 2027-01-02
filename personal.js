@@ -46,6 +46,7 @@
   var catDetail = null;  // categoría abierta en el detalle (emergente)
   var movInfo = null;    // movimiento cuyo origen se ve (emergente)
   var listKind = 'todos';
+  var confirmDel = null; // borrado con confirmación dentro de la app: 'nar', 'stmt1' o 'stmt2'
   var listCat = '';
   var revScope = 'mes';  // alcance de "Para revisar": mes, año o todo el histórico
   var extFilter = 'todos'; // Extracto: todos, ingresos o gastos
@@ -790,7 +791,7 @@
     html += uploadsHtml();
     html += dupHtml();
     if (data.movements.some(function (m) { return !m.pending; })) {
-      html += '<p class="pers-card"><button type="button" class="btn danger" data-pact="clear-statements">Borrar extractos guardados</button></p>';
+      html += delBtn('stmt1', 'clear-statements', 'Borrar extractos guardados', 'Se borran todos los movimientos de ING importados. Los fijos, extras y retenidos no se tocan.');
     }
     html += '<details class="card pers-card pers-collapse"><summary>Gasto retenido (aún no descontado)</summary>' +
       '<form class="form" data-pform="pending">' +
@@ -1082,6 +1083,16 @@
     }
     next();
   }
+  // Botón de borrar con confirmación dentro de la app (sin ventanas del navegador).
+  function delBtn(key, act, label, question) {
+    if (confirmDel === key || (key === 'stmt1' && confirmDel === 'stmt2')) {
+      var stage2 = confirmDel === 'stmt2';
+      return '<div class="pers-card pers-confirm"><p>' + esc(stage2 ? 'Segunda confirmación: ' + question.toLowerCase() : question) + '</p>' +
+        '<button type="button" class="btn danger" data-pact="' + act + '-yes">' + (stage2 ? 'Sí, borrar' : 'Sí, continuar') + '</button> ' +
+        '<button type="button" class="btn" data-pact="del-no">Cancelar</button></div>';
+    }
+    return '<p class="pers-card"><button type="button" class="btn danger" data-pact="' + act + '">' + esc(label) + '</button></p>';
+  }
   function narHtml() {
     var html = '<div class="card pers-card"><h3>Cuenta Naranja (hucha)</h3>' +
       '<p class="muted">Subcuenta interna. Sus movimientos no cuentan en Balance, Resumen anual ni en Extracto ING. Sirve para ver cómo se mueve la hucha y si sus traspasos cuadran con ING.</p>' +
@@ -1094,15 +1105,18 @@
       }).join('') + '</tbody></table>';
     var mine = rows.filter(function (r) { return r.date.slice(0, 7) === cur; })
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    var parts = cur.split('-');
+    var lastDay = cur + '-' + p2(new Date(parseInt(parts[0], 10), parseInt(parts[1], 10), 0).getDate());
     html += '<h3>' + esc(monthLabel(cur)) + '</h3>';
+    html += '<p class="muted">Saldo a fin de mes (' + esc(isoToEs(lastDay)) + '): <b>' + eur(narSaldoAt(lastDay)) + '</b></p>';
     if (!mine.length) return html + '<p class="muted">Sin movimientos de Naranja este mes.</p>';
     html += '<ul>' + mine.map(function (r) {
       var tag = /intereses/i.test(r.concept) ? 'interés' :
         (/traspaso|transferencia/i.test(r.concept) ? (narMatch(r) ? 'traspaso, coincide con ING' : 'traspaso, no está en ING') : 'solo en Naranja');
       return '<li><span>' + esc(isoToEs(r.date)) + ' · ' + esc(r.concept) + '<br><small class="muted">' + esc(tag) + '</small></span>' +
-        '<b>' + eur(r.cents) + '</b></li>';
+        '<b>' + eur(r.cents) + '</b><br><small class="muted">saldo al cierre del día ' + eur(narSaldoAt(r.date)) + '</small></li>';
     }).join('') + '</ul>';
-    return html + '<button type="button" class="btn danger block pers-card" data-pact="clear-nar">Borrar datos de Naranja</button>';
+    return html + delBtn('nar', 'clear-nar', 'Borrar datos de Naranja', 'Se borran solo los movimientos de Naranja. Los de ING no se tocan.');
   }
   function render() {
     if (!data) return;
@@ -1326,16 +1340,19 @@
       say('Movimiento borrado.');
       return render();
     }
-    if (act === 'clear-nar') {
-      if (!window.confirm('¿Borrar los movimientos de Naranja guardados? Los de ING no se tocan.')) return;
+    if (act === 'del-no') { confirmDel = null; return render(); }
+    if (act === 'clear-nar') { confirmDel = 'nar'; return render(); }
+    if (act === 'clear-nar-yes') {
+      confirmDel = null;
       data.naranja = [];
       save();
       say('Datos de Naranja borrados.');
       return render();
     }
-    if (act === 'clear-statements') {
-      if (!window.confirm('¿Borrar los movimientos de extractos guardados? Los fijos, extras y retenidos no se tocan.')) return;
-      if (!window.confirm('Segunda confirmación: se borran todos los movimientos de ING importados. ¿Seguro?')) return;
+    if (act === 'clear-statements') { confirmDel = 'stmt1'; return render(); }
+    if (act === 'clear-statements-yes') {
+      if (confirmDel === 'stmt1') { confirmDel = 'stmt2'; return render(); }
+      confirmDel = null;
       data.movements = data.movements.filter(function (m) { return m.pending; });
       data.uploads = [];
       save();
