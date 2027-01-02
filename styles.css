@@ -1512,6 +1512,15 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .pers-tab { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 4px 10px; font-size: 13px; }
 .pers-tab.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+.pers-bottom-nav { display: flex; justify-content: space-around; gap: 4px; padding: 6px 6px calc(6px + var(--safe-bottom, 0px)); border-top: 1px solid var(--line); background: var(--card); flex: 0 0 auto; }
+.pers-bottom-nav .pers-tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); padding: 6px 2px; font-size: 11px; line-height: 1.15; }
+.pers-bottom-nav .pers-tab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pers-bottom-nav .pers-tab.active { background: transparent; color: var(--brand); border: 0; }
+.pers-bottom-nav .pers-tab.active svg { filter: drop-shadow(0 0 4px var(--brand)); }
+.pers-bottom-nav .pers-tab span { white-space: normal; text-align: center; }
+.lis-editing { display: block; }
+.lis-ic { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.lis-ic .icon-btn { width: 30px; height: 30px; }
 .pers-body { padding: 8px 10px 24px; }
 .pers-body h3 { font-size: 15px; margin: 14px 0 6px; }
 .pers-card { margin-bottom: 10px; }

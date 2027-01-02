@@ -46,6 +46,7 @@
   var catDetail = null;  // categoría abierta en el detalle (emergente)
   var movInfo = null;    // movimiento cuyo origen se ve (emergente)
   var listKind = 'todos';
+  var lisEdit = null;    // fila del Listado que se está editando: 'tipo|id'
   var movEdit = null;    // id del movimiento de ING que se está editando (nombre e importe)
   var narEdit = null;    // índice del movimiento de Naranja que se está renombrando
   var confirmDel = null; // borrado con confirmación dentro de la app: 'nar', 'stmt1' o 'stmt2'
@@ -706,6 +707,9 @@
     }) };
   }
 
+  var PEN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>';
+  var TRASH_SVG_P = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+
   // ---------- pantallas ----------
   function tile(label, cents, cls) {
     return '<div class="pers-tile"><span>' + esc(label) + '</span><b class="' + cls + '">' + eur(cents) + '</b></div>';
@@ -868,8 +872,8 @@
     }).join('');
     return html;
   }
-  function fijosHtml() {
-    var html = '<form class="card form pers-card" data-pform="fixed">' +
+  function formFixedHtml() {
+    return '<form class="form" data-pform="fixed">' +
       '<h3>Nuevo gasto fijo personal</h3>' +
       '<label>Nombre<input name="name" type="text" maxlength="60" required></label>' +
       '<label>Importe al mes (€)<input name="amount" type="text" inputmode="decimal" placeholder="0,00" required></label>' +
@@ -877,32 +881,16 @@
       '<label>Texto del extracto que lo identifica (opcional)<input name="match" type="text" maxlength="60" placeholder="Si vacío, usa el nombre"></label>' +
       '<label>Categoría<select name="category">' + catOptions('Otros') + '</select></label>' +
       '<button type="submit" class="btn primary block">Añadir fijo</button></form>';
-    html += '<h3>Gastos fijos activos en ' + esc(monthLabel(cur)) + '</h3>';
-    var fs = fixedStatus(cur);
-    html += fs.length ? '<ul class="pers-list">' + fs.map(function (x) {
-      return '<li><span>' + esc(x.f.name) + '<br><small class="muted">desde ' + esc(monthLabel(x.f.start)) + ' · ' + esc(x.f.category || 'Otros') + '</small></span>' +
-        '<b>' + eur(x.f.cents) + '</b>' +
-        '<button type="button" class="btn mini danger" data-pact="del-fixed" data-id="' + esc(x.f.id) + '">Quitar</button></li>';
-    }).join('') + '</ul>' : '<p class="muted">Sin gastos fijos todavía.</p>';
-    return html;
   }
-  function extrasHtml() {
+  function formExtraHtml() {
     var dflt = cur === todayIso().slice(0, 7) ? todayIso() : cur + '-01';
-    var html = '<form class="card form pers-card" data-pform="extra">' +
+    return '<form class="form" data-pform="extra">' +
       '<h3>Nuevo gasto extra personal</h3>' +
       '<label>Fecha<input name="date" type="date" value="' + esc(dflt) + '" required></label>' +
       '<label>Descripción<input name="desc" type="text" maxlength="120" required></label>' +
       '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" placeholder="0,00" required></label>' +
       '<label>Categoría<select name="category">' + catOptions('Otros') + '</select></label>' +
       '<button type="submit" class="btn primary block">Añadir extra</button></form>';
-    var ext = extrasOf(cur).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
-    html += '<h3>Extras de ' + esc(monthLabel(cur)) + '</h3>';
-    html += ext.length ? '<ul class="pers-list">' + ext.map(function (e) {
-      return '<li><span>' + esc(e.desc) + '<br><small class="muted">' + esc(isoToEs(e.date)) + ' · ' + esc(e.category) + '</small></span>' +
-        '<b class="neg">' + eur(e.cents) + '</b>' +
-        '<button type="button" class="btn mini danger" data-pact="del-extra" data-id="' + esc(e.id) + '">Quitar</button></li>';
-    }).join('') + '</ul>' : '<p class="muted">No hay extras este mes.</p>';
-    return html;
   }
   // Años con datos (extracto o extras).
   function yearsWithData() {
@@ -983,18 +971,20 @@
   }
   function listadoHtml() {
     if (listKind === 'revisar') return revisarHtml();
+    var addMenu = '<details class="card pers-card pers-collapse"><summary>Añadir gasto fijo o extra</summary>' +
+      formFixedHtml() + formExtraHtml() + '</details>';
     var s = summary(cur);
     var items = [];
     s.fs.forEach(function (x) {
-      items.push({ kind: 'fijos', kindLabel: 'Fijo', name: x.f.name, date: x.hit ? x.hit.date : '',
+      items.push({ kind: 'fijos', ref: x.f.id, kindLabel: 'Fijo', name: x.f.name, date: x.hit ? x.hit.date : '',
         note: x.hit ? 'cargado en el extracto' : 'previsto', cents: x.cents, cat: x.f.category || 'Otros' });
     });
     s.ext.forEach(function (e) {
-      items.push({ kind: 'extras', kindLabel: 'Extra', name: e.desc, date: e.date, note: '', cents: e.cents, cat: e.category || 'Otros' });
+      items.push({ kind: 'extras', ref: e.id, kindLabel: 'Extra', name: e.desc, date: e.date, note: '', cents: e.cents, cat: e.category || 'Otros' });
     });
     s.movs.forEach(function (m) {
       if (m.type !== 'gasto' || s.matched[m.id]) return;
-      items.push({ kind: 'extracto', kindLabel: 'Extracto', name: m.concept, date: m.date, id: m.id,
+      items.push({ kind: 'extracto', ref: m.id, kindLabel: 'Extracto', name: m.concept, date: m.date, id: m.id,
         note: m.alert || m.review ? 'revisar' : '', review: !!(m.alert || m.review), cents: -m.cents, cat: m.category || 'Otros' });
     });
     var shown = items.filter(function (x) {
@@ -1002,7 +992,7 @@
       return (listKind === 'todos' || x.kind === listKind) && (!listCat || x.cat === listCat);
     });
     var total = shown.reduce(function (t, x) { return t + x.cents; }, 0);
-    var html = '<div class="filters pers-filters">' +
+    var html = addMenu + '<div class="filters pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
       [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['revisar', 'Para revisar']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
@@ -1022,10 +1012,25 @@
     }).sort(function (a, b) { return Math.abs(b.sum) - Math.abs(a.sum); }).forEach(function (g) {
       html += '<h3>' + esc(g.k) + ' <small class="muted">' + eur(g.sum) + '</small></h3><ul class="pers-list">' +
         g.rows.sort(function (a, b) { return (a.date || '') < (b.date || '') ? -1 : 1; }).map(function (x) {
+          var lk = x.kind + '|' + x.ref, lke = esc(lk);
+          if (confirmDel === 'lis|' + lk) {
+            return '<li class="lis-editing"><p>¿Borrar "' + esc(x.name) + '"?</p>' +
+              '<button type="button" class="btn danger" data-pact="lis-del-yes" data-k="' + lke + '">Sí, borrar</button> ' +
+              '<button type="button" class="btn" data-pact="del-no">Cancelar</button></li>';
+          }
+          if (lisEdit === lk) {
+            return '<li class="lis-editing"><form class="form" data-pform="lis-edit" data-k="' + lke + '">' +
+              '<label>Concepto<input name="name" type="text" maxlength="120" value="' + esc(x.name) + '"></label>' +
+              '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" value="' + esc(String(Math.abs(x.cents) / 100).replace('.', ',')) + '"></label>' +
+              '<button type="submit" class="btn primary block">Guardar cambios</button>' +
+              '<button type="button" class="btn block" data-pact="lis-edit-cancel">Cancelar, no cambiar nada</button></form></li>';
+          }
           return '<li><span>' + esc(x.name) + '<br><small class="muted">' + esc(x.kindLabel) +
             (x.date ? ' · ' + esc(isoToEs(x.date)) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</small>' +
             (x.review && x.id ? '<br><button type="button" class="btn mini" data-pact="ok-alert" data-id="' + esc(x.id) + '">Verificado</button>' : '') + '</span>' +
-            '<b class="' + (x.cents >= 0 ? 'pos' : 'neg') + '">' + eur(x.cents) + '</b></li>';
+            '<span class="lis-ic"><b class="' + (x.cents >= 0 ? 'pos' : 'neg') + '">' + eur(x.cents) + '</b>' +
+            '<button type="button" class="icon-btn" data-pact="lis-edit" data-k="' + lke + '" aria-label="Editar" title="Editar">' + PEN_SVG + '</button>' +
+            '<button type="button" class="icon-btn" data-pact="lis-del" data-k="' + lke + '" aria-label="Borrar" title="Borrar">' + TRASH_SVG_P + '</button></span></li>';
         }).join('') + '</ul>';
     });
     return html;
@@ -1166,13 +1171,22 @@
   }
   function render() {
     if (!data) return;
-    var tabs = [['balance', 'Balance'], ['resumen', 'Resumen anual'], ['listado', 'Listado'], ['extracto', 'Extracto ING'], ['naranja', 'Naranja'], ['fijos', 'Fijos'], ['extras', 'Extras']];
+    var tabs = [['balance', 'Balance'], ['resumen', 'Resumen anual'], ['listado', 'Listado'], ['naranja', 'Naranja'], ['extracto', 'Extractos bancarios']];
+    if (tabs.every(function (t) { return t[0] !== tab; })) tab = 'listado';
+    var TAB_ICON = {
+      balance: '<path d="M12 4v16M6 20h12M4 8h16M7 8l-3 6h6zM17 8l-3 6h6z"/>',
+      resumen: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+      listado: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+      naranja: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+      extracto: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>'
+    };
     $('pers-tabs').innerHTML = tabs.map(function (t) {
-      return '<button type="button" class="pers-tab' + (t[0] === tab ? ' active' : '') + '" data-pact="tab" data-ptab="' + t[0] + '">' + t[1] + '</button>';
+      return '<button type="button" class="pers-tab' + (t[0] === tab ? ' active' : '') + '" data-pact="tab" data-ptab="' + t[0] + '">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true">' + TAB_ICON[t[0]] + '</svg><span>' + esc(t[1]) + '</span></button>';
     }).join('');
     $('pers-month').value = cur;
     var body = tab === 'balance' ? balanceHtml() : tab === 'resumen' ? resumenHtml() : tab === 'listado' ? listadoHtml() :
-      tab === 'extracto' ? extractoHtml() : tab === 'naranja' ? narHtml() : tab === 'fijos' ? fijosHtml() : extrasHtml();
+      tab === 'extracto' ? extractoHtml() : tab === 'naranja' ? narHtml() : listadoHtml();
     $('pers-body').innerHTML = (flash ? '<p class="pers-flash">' + esc(flash) + '</p>' : '') + body;
     flash = '';
     var mo = modalHtml();
@@ -1316,13 +1330,14 @@
     el.className = 'sheet hidden';
     el.innerHTML = '<div class="sheet-bar"><b>Gastos personales</b><div class="sheet-btns">' +
       '<button type="button" class="btn small" data-pact="close">Cerrar</button></div></div>' +
-      '<div class="pers-tools"><div class="pers-tabs" id="pers-tabs"></div>' +
+      '<div class="pers-tools">' +
       '<div class="month-nav pers-monthbar">' +
       '<button type="button" class="btn" data-pact="prev" aria-label="Mes anterior">‹ Anterior</button>' +
       '<div class="month-mid"><input type="month" id="pers-month" class="pers-month-input" aria-label="Mes">' +
       '<button type="button" class="btn mini month-today" data-pact="today">Mes actual</button></div>' +
       '<button type="button" class="btn" data-pact="next" aria-label="Mes siguiente">Siguiente ›</button></div></div>' +
       '<div class="sheet-scroll pers-body" id="pers-body"></div>' +
+      '<nav class="pers-bottom-nav" id="pers-tabs" aria-label="Secciones de gastos personales"></nav>' +
       '<div class="pers-modal hidden" id="pers-modal"></div>';
     document.body.appendChild(el);
   }
@@ -1391,6 +1406,19 @@
     if (act === 'nar-edit-cancel') { narEdit = null; return render(); }
     if (act === 'mov-edit') { movEdit = id; return render(); }
     if (act === 'mov-edit-cancel') { movEdit = null; return render(); }
+    if (act === 'lis-edit') { lisEdit = el.getAttribute('data-k'); confirmDel = null; return render(); }
+    if (act === 'lis-edit-cancel') { lisEdit = null; return render(); }
+    if (act === 'lis-del') { confirmDel = 'lis|' + el.getAttribute('data-k'); lisEdit = null; return render(); }
+    if (act === 'lis-del-yes') {
+      var lk = el.getAttribute('data-k'), ci = lk.indexOf('|'), lkind = lk.slice(0, ci), lref = lk.slice(ci + 1);
+      if (lkind === 'extracto') data.movements = data.movements.filter(function (m) { return m.id !== lref; });
+      else if (lkind === 'extras') data.extras = data.extras.filter(function (e) { return e.id !== lref; });
+      else if (lkind === 'fijos') data.fixed = data.fixed.filter(function (f) { return f.id !== lref; });
+      confirmDel = null;
+      save();
+      say('Gasto borrado.');
+      return render();
+    }
     if (act === 'pen-done') {
       var pm = findMov(id);
       if (!pm || !pm.pending) return;
@@ -1494,6 +1522,26 @@
       movEdit = null;
       save();
       say('Movimiento actualizado.');
+      return render();
+    }
+    if (kind === 'lis-edit') {
+      var lk2 = f.getAttribute('data-k'), ci2 = lk2.indexOf('|'), lkind2 = lk2.slice(0, ci2), lref2 = lk2.slice(ci2 + 1);
+      var lname = String(fd.get('name') || '').trim();
+      var labs = GF.parseEuros(fd.get('amount'));
+      if (!lname || labs === null || labs <= 0) { say('Pon un concepto y un importe válido.', true); return; }
+      if (lkind2 === 'extracto') {
+        var lm = findMov(lref2);
+        if (lm) { lm.cents = (lm.cents < 0 ? -1 : 1) * labs; lm.concept = lname; }
+      } else if (lkind2 === 'extras') {
+        var le = data.extras.filter(function (e) { return e.id === lref2; })[0];
+        if (le) { le.desc = lname; le.cents = labs; }
+      } else if (lkind2 === 'fijos') {
+        var lf = data.fixed.filter(function (x) { return x.id === lref2; })[0];
+        if (lf) { lf.name = lname; lf.cents = labs; }
+      }
+      lisEdit = null;
+      save();
+      say('Gasto actualizado.');
       return render();
     }
     if (kind === 'nar-name') {
