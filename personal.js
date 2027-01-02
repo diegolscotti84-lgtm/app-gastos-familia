@@ -659,7 +659,7 @@
       }).join('') + '</select></label></div>';
     html += '<p class="muted">' + list.length + ' para revisar en ' + esc(scopeName) + '.</p>';
     if (!list.length) return html + '<p class="muted">No hay movimientos para revisar en este periodo.</p>';
-    if (autoN) html += '<button type="button" class="btn danger block pers-card" data-pact="rev-auto">Borrar los que coinciden por el nombre (' + autoN + ')</button>';
+    if (autoN) html += '<button type="button" class="btn block pers-card" data-pact="rev-auto">Dejar una línea con el nombre más completo (' + autoN + ')</button>';
     html += '<button type="button" class="btn block pers-card" data-pact="ok-all">Verificar todos (' + list.length + ')</button>';
     html += list.map(function (m) {
       return '<div class="pers-rev">' +
@@ -1233,11 +1233,15 @@
       return render();
     }
     if (act === 'rev-auto') {
-      var nAuto = data.movements.filter(function (m) { return revMatch(m) && sameByPrefix(m); }).length;
-      if (!window.confirm('¿Borrar ' + nAuto + ' movimientos? Son el mismo pago con otro nombre en el PDF. Si luego subes ese PDF, volverá a entrar una sola vez.')) return;
-      data.movements = data.movements.filter(function (m) { return !(revMatch(m) && sameByPrefix(m)); });
+      // Un solo movimiento por pago: se queda con el nombre más completo (el del extracto si es más largo).
+      var nAuto = 0;
+      data.movements.forEach(function (m) {
+        if (!(revMatch(m) && sameByPrefix(m))) return;
+        if (String(m.reviewNote || '').length > String(m.concept || '').length) m.concept = m.reviewNote;
+        m.alert = false; m.review = false; nAuto++;
+      });
       save();
-      say('Borrados: ' + nAuto + '.');
+      say('Nombres completados en ' + nAuto + ' movimientos.');
       return render();
     }
     if (act === 'ok-all') {
