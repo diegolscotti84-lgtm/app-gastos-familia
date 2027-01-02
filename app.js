@@ -3013,7 +3013,7 @@
         ' · ya existen ' + g.exists + ' · a revisar ' + g.revisar + (g.base ? ' · fuera del corte ' + g.base : '') + '</small></span>' +
         '<b>' + GF.formatCents(g.total) + ' €</b></li>';
     }).join('') + '</ul>';
-    var hasLote = !!localStorage.getItem(HIST_LOTE_KEY);
+    var hasLote = histLotes().length > 0;
     html += '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-xlsx">Descargar Excel de vista previa</button>' +
       '<button type="button" class="btn" data-action="hist-clear">Quitar archivo</button></div>' +
       '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-import"' + (nOk.length ? '' : ' disabled') + '>Importar ' + nOk.length + ' movimientos a la cuenta común</button>' +
@@ -3084,6 +3084,17 @@
 
   // ---------- Escritura del lote de importación (revertible) ----------
   var HIST_LOTE_KEY = 'gf_hist_lote';
+  // Lista de lotes importados (el último es el que se revierte). Antes era un solo lote: se convierte al leerlo.
+  function histLotes() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem(HIST_LOTE_KEY) || 'null'); } catch (e) { v = null; }
+    if (!v) return [];
+    return Array.isArray(v) ? v : [v];
+  }
+  function histSaveLotes(list) {
+    if (list.length) localStorage.setItem(HIST_LOTE_KEY, JSON.stringify(list));
+    else localStorage.removeItem(HIST_LOTE_KEY);
+  }
   // Fotografía de diciembre 2026 y enero 2027: movimientos por tipo y saldos iniciales guardados.
   function histSnapshot() {
     var snap = {};
@@ -3111,7 +3122,6 @@
   function histImportNow() {
     var rows = (S.histDraft || []).filter(function (r) { return r.status === 'Importable' && r.date <= HIST_IMPORT_CUTOFF; });
     if (!rows.length) { toast('No hay filas importables', true); return; }
-    if (localStorage.getItem(HIST_LOTE_KEY)) { toast('Ya hay una importación: revértela antes de otra', true); return; }
     if (!window.confirm('¿Importar ' + rows.length + ' movimientos a la cuenta común (hasta el 26/11/2026)?')) return;
     var lote = new Date().toISOString();
     var me = meId();
@@ -3130,7 +3140,7 @@
       })(payload.slice(i, i + 150));
     }
     // La marca del lote se guarda antes de escribir, para poder revertir aunque falle a medias.
-    localStorage.setItem(HIST_LOTE_KEY, JSON.stringify({ lote: lote, n: payload.length }));
+    histSaveLotes(histLotes().concat([{ lote: lote, n: payload.length }]));
     toast('Importando ' + payload.length + ' movimientos…');
     chain.then(function () {
       return loadAll();
@@ -3151,13 +3161,13 @@
   }
   // Revierte el último lote: borra solo los movimientos con esa marca de creación.
   function histRevertLote(silent) {
-    var info = null;
-    try { info = JSON.parse(localStorage.getItem(HIST_LOTE_KEY) || 'null'); } catch (e) { info = null; }
+    var list = histLotes();
+    var info = list[list.length - 1];
     if (!info) { if (!silent) toast('No hay importación que revertir'); return Promise.resolve(); }
     return sb.from('account_movements').delete().eq('household_id', S.householdId).eq('created_at', info.lote)
       .then(function (r) {
         if (r.error) throw r.error;
-        localStorage.removeItem(HIST_LOTE_KEY);
+        histSaveLotes(list.slice(0, -1));
         return loadAll();
       }).then(function () {
         if (!silent) toast('Importación revertida');
