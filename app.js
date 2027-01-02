@@ -2948,13 +2948,17 @@
     });
     return Object.keys(by).sort().map(function (k) { return by[k]; });
   }
-  function histImportHtml() {
-    var html = '<div class="hist-import"><h3>Importar extracto Santander</h3>' +
+  function histImportBodyHtml() {
+    var html = '<div class="hist-import-body">' +
       '<p class="muted">Sube el Excel de la captura (una hoja por mes) o un texto con <b>fecha;descripción;importe;saldo</b>. ' +
       'Solo se importan filas con comprobación OK hasta el 26/11/2026 (ni diciembre ni enero).</p>' +
       '<div class="hist-period"><label>Desde <input type="date" id="hist-from" value="' + esc(S.histFrom || '2026-01-01') + '"></label>' +
       '<label>Hasta <input type="date" id="hist-to" value="' + esc(S.histTo || HIST_IMPORT_CUTOFF) + '" max="' + HIST_IMPORT_CUTOFF + '"></label></div>' +
-      '<input type="file" id="hist-file" accept=".xlsx,.csv,.txt,text/csv,text/plain">';
+      '<input type="file" id="hist-file" accept=".xlsx,.csv,.txt,text/csv,text/plain">' +
+      (S.histPendingFile ? '<div class="hist-upload-row"><span class="muted">Archivo: ' + esc(S.histPendingFile.name) + '</span>' +
+        '<button type="button" class="btn primary" data-action="hist-upload"' + (S.histReading ? ' disabled' : '') + '>' +
+        (S.histReading ? 'Leyendo…' : 'Subir') + '</button></div>' : '') +
+      (S.histError ? '<p class="warn-txt">' + esc(S.histError) + '</p>' : '');
     var rows = S.histDraft;
     if (!rows) return html + '</div>';
     var months = histDraftByMonth(rows);
@@ -2978,6 +2982,45 @@
       (hasLote ? '<button type="button" class="btn" data-action="hist-revert">Revertir última importación</button>' : '') + '</div>' +
       '<p class="muted">Importa solo lo que sale «Importable» (comprobación OK, hasta el 26/11/2026). Si diciembre o enero cambian, se revierte solo.</p></div>';
     return html;
+  }
+  // Lee el archivo elegido y muestra la vista previa. No escribe en la base.
+  function histUploadPending() {
+    var f = S.histPendingFile;
+    if (!f) { toast('Primero elige un archivo', true); return; }
+    S.histReading = true;
+    S.histError = '';
+    renderHistModal();
+    var fail = function (e) {
+      S.histReading = false;
+      S.histError = (e && e.message) || 'No se pudo leer el archivo';
+      renderHistModal();
+      toast(S.histError, true);
+    };
+    var fr = new FileReader();
+    fr.onerror = function () { fail(new Error('No se pudo leer el archivo')); };
+    fr.onload = function () {
+      var finish = function (rows) {
+        S.histReading = false;
+        S.histPendingFile = null;
+        S.histDraft = histFinalize(rows);
+        S.histDraftName = f.name;
+        renderHistModal();
+        toast(rows.length ? rows.length + ' filas leídas de ' + f.name : 'No encuentro movimientos en el archivo (revisa el formato)', !rows.length);
+      };
+      if (/\.xlsx$/i.test(f.name)) {
+        loadXlsx().then(function (X) { finish(histParseWorkbook(X, new Uint8Array(fr.result))); }).catch(fail);
+      } else {
+        try { finish(histParseText(fr.result)); } catch (e) { fail(e); }
+      }
+    };
+    if (/\.xlsx$/i.test(f.name)) fr.readAsArrayBuffer(f); else fr.readAsText(f);
+  }
+  // Bloque desplegable, igual que los demás de Balance: cerrado por defecto.
+  function histImportHtml() {
+    var open = !!S.histImportOpen;
+    var head = '<button type="button" class="hist-imp-head" data-action="hist-import-toggle" aria-expanded="' + open + '">' +
+      'Importar extracto Santander <span>' + (open ? '▾' : '▸') + '</span></button>';
+    return '<div class="hist-import">' + head + (open ? histImportBodyHtml() : '') + '</div>';
   }
   // Excel de vista previa: hoja Resumen y una hoja por mes. No toca la base de datos.
   function histDownloadXlsx() {
@@ -3106,25 +3149,12 @@
       });
     });
     var fi = d.querySelector('#hist-file');
+    // Elegir archivo solo lo guarda; el botón «Subir» lo lee y muestra la vista previa.
     if (fi) fi.addEventListener('change', function () {
       var f = fi.files && fi.files[0];
       if (!f) return;
-      var fr = new FileReader();
-      fr.onload = function () {
-        var done = function (rows) {
-          S.histDraft = histFinalize(rows);
-          S.histDraftName = f.name;
-          renderHistModal();
-          if (!rows.length) toast('No encuentro movimientos en el archivo (revisa el formato)', true);
-        };
-        if (/\.xlsx$/i.test(f.name)) {
-          loadXlsx().then(function (X) { done(histParseWorkbook(X, new Uint8Array(fr.result))); })
-            .catch(function (e) { toast(e.message || 'No se pudo leer el Excel', true); });
-        } else {
-          done(histParseText(fr.result));
-        }
-      };
-      if (/\.xlsx$/i.test(f.name)) fr.readAsArrayBuffer(f); else fr.readAsText(f);
+      S.histPendingFile = f;
+      renderHistModal();
     });
   }
 
@@ -9754,7 +9784,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '317';
+  var APP_VERSION = '318';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -10304,6 +10334,13 @@
         break;
       case 'hist-import':
         histImportNow();
+        break;
+      case 'hist-upload':
+        histUploadPending();
+        break;
+      case 'hist-import-toggle':
+        S.histImportOpen = !S.histImportOpen;
+        renderHistModal();
         break;
       case 'hist-revert':
         histRevertLote(false);
