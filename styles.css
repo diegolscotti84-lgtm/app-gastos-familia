@@ -1643,3 +1643,12 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .hist-import { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 .hist-import input[type=file] { width: 100%; margin: 6px 0 8px; font: inherit; color: var(--ink); }
 .hist-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* Totales de Gastos fijos (versión 309): dos cuadros bajos que ocupan todo el ancho. */
+.extra-totals.xt-grid.casa-xt { grid-template-columns: 1fr 1fr; grid-auto-rows: auto; gap: 6px; margin: 6px 0 8px; }
+.casa-xt .xt-box { min-height: 0; padding: 6px 8px; gap: 2px; }
+.casa-xt .xt-box .xt-lbl { font-size: 11px; }
+.casa-xt .xt-box .xt-lbl .acc-tag { font-size: 11px; line-height: 18px; padding: 0 6px; }
+.casa-xt .xt-box .xt-amt { font-size: 16px; }
+.casa-xt .xt-box .xt-sub { font-size: 10.5px; }
+@media (max-width: 380px) { .extra-totals.xt-grid.casa-xt { grid-template-columns: 1fr 1fr; } .casa-xt .xt-box .xt-amt { font-size: 15px; } }
