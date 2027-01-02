@@ -1007,7 +1007,7 @@
   function dupPairs() {
     var groups = {}, out = [];
     data.movements.forEach(function (m) {
-      if (m.pending || m.dupOk) return;
+      if (m.pending) return;
       var k = m.date + '|' + m.cents;
       (groups[k] = groups[k] || []).push(m);
     });
@@ -1015,7 +1015,11 @@
       var g = groups[k];
       if (g.length < 2) return;
       for (var i = 0; i < g.length; i++) for (var j = i + 1; j < g.length; j++) {
-        if (similar(g[i].concept, g[j].concept) >= 0.6) out.push([g[i], g[j]]);
+        if (similar(g[i].concept, g[j].concept) >= 0.6) {
+          var pr = [g[i], g[j]];
+          pr.ok = !!(g[i].dupOk && g[j].dupOk);
+          out.push(pr);
+        }
       }
     });
     return out;
@@ -1023,17 +1027,25 @@
   function dupHtml() {
     var pairs = dupPairs();
     if (!pairs.length) return '';
-    var shown = pairs.slice(0, 60);
-    return '<div class="card pers-card pers-dups"><h3>Posibles duplicados (' + pairs.length + ')</h3>' +
-      '<p class="muted">Mismo día, mismo importe y nombre parecido. Si es el mismo movimiento, borra uno de los dos. Si son compras distintas, pulsa Válido.</p>' +
-      '<button type="button" class="btn block" data-pact="dup-all-ok">Validar todos (' + pairs.length + ')</button>' +
-      shown.map(function (p) {
-        return '<div class="pers-dup"><small>' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small>' +
-          '<div>1. ' + esc(p[0].concept) + '</div><div>2. ' + esc(p[1].concept) + '</div>' +
-          '<div class="item-actions"><button type="button" class="btn mini" data-pact="dup-ok" data-pair="' + esc(p[0].id) + '|' + esc(p[1].id) + '">Válido</button>' +
-          '<button type="button" class="btn mini danger" data-pact="dup-del" data-id="' + esc(p[1].id) + '">Borrar el 2</button></div></div>';
-      }).join('') +
-      (pairs.length > shown.length ? '<p class="muted">Se muestran ' + shown.length + ' de ' + pairs.length + '.</p>' : '') + '</div>';
+    var todo = pairs.filter(function (p) { return !p.ok; });
+    var done = pairs.filter(function (p) { return p.ok; });
+    var html = '<div class="card pers-card pers-dups"><h3>Posibles duplicados (' + todo.length + ')</h3>' +
+      '<p class="muted">Mismo día, mismo importe y nombre parecido. Si es el mismo movimiento, borra uno de los dos. Si son compras distintas, pulsa Válido.</p>';
+    if (todo.length) html += '<button type="button" class="btn block" data-pact="dup-all-ok">Validar todos (' + todo.length + ')</button>';
+    html += todo.slice(0, 60).map(function (p) {
+      return '<div class="pers-dup"><small>' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small>' +
+        '<div>1. ' + esc(p[0].concept) + '</div><div>2. ' + esc(p[1].concept) + '</div>' +
+        '<div class="pers-dup-actions"><button type="button" class="btn mini" data-pact="dup-ok" data-id="' + esc(p[0].id) + '" data-id2="' + esc(p[1].id) + '">Válido</button>' +
+        '<button type="button" class="btn mini danger" data-pact="dup-del" data-id="' + esc(p[1].id) + '">Borrar el 2</button></div></div>';
+    }).join('');
+    if (todo.length > 60) html += '<p class="muted">Se muestran 60 de ' + todo.length + '.</p>';
+    if (done.length) {
+      html += '<p class="pers-dup-ok">✓ Validados: ' + done.length + '</p>' + done.slice(0, 20).map(function (p) {
+        return '<div class="pers-dup pers-dup-done"><small>✓ ' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small> ' +
+          esc(p[0].concept) + ' / ' + esc(p[1].concept) + '</div>';
+      }).join('');
+    }
+    return html + '</div>';
   }
   function findMov(id) {
     for (var i = 0; i < data.movements.length; i++) if (data.movements[i].id === id) return data.movements[i];
@@ -1075,8 +1087,7 @@
     if (act === 'catdetail') { catDetail = el.getAttribute('data-cat'); return render(); }
     if (act === 'cat-close') { catDetail = null; return render(); }
     if (act === 'dup-ok') {
-      var two = (el.getAttribute('data-pair') || '').split('|');
-      two.forEach(function (x) { var mm = findMov(x); if (mm) mm.dupOk = true; });
+      [el.getAttribute('data-id'), el.getAttribute('data-id2')].forEach(function (x) { var mm = findMov(x); if (mm) mm.dupOk = true; });
       save();
       say('Validado: no se cuenta como duplicado.');
       return render();

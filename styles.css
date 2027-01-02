@@ -1556,3 +1556,7 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-detail { max-height: 80vh; overflow: auto; }
 .pers-detail h4 { font-size: 14px; margin: 12px 0 4px; }
 .pers-mov-review { border-left: 3px solid var(--brand, #3b7ddd); padding-left: 8px; }
+.pers-dup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pers-dup-actions .btn { min-height: 0; }
+.pers-dup-ok { color: var(--brand-dark, #2e7d32); font-weight: 600; }
+.pers-dup-done { opacity: .75; border-left: 3px solid #2e7d32; padding-left: 8px; }
