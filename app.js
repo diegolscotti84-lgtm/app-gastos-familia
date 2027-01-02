@@ -7158,14 +7158,14 @@
         '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
       if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
     }
-    // Totales del mes (versión 307), con el mismo formato que los de Gastos Extra: total del mes y total pendiente.
+    // Totales del mes (versión 308), con el mismo formato que los de Gastos Extra: total del mes y total pendiente.
     if (!wf) {
       var mt = houseMonthTotals(month);
-      html += '<div id="casa-totals" class="extra-totals xt-grid">' +
-        '<div class="xt-box xt-main"><span class="xt-lbl"><span class="acc-tag t-fijo">Total de gastos fijos del mes</span></span>' +
+      html += '<div id="casa-totals" class="extra-totals xt-grid casa-xt">' +
+        '<div class="xt-box xt-main"><span class="xt-lbl"><span class="acc-tag t-extra">Total de gastos fijos del mes</span></span>' +
         '<b class="xt-amt">' + GF.formatCents(mt.total) + '</b>' +
         '<span class="xt-sub">✔ ' + mt.nPaid + '/' + (mt.nPaid + mt.nPend) + ' pagados</span></div>' +
-        '<div class="xt-box"><span class="xt-lbl"><span class="acc-tag t-fijo">Total pendiente</span></span>' +
+        '<div class="xt-box"><span class="xt-lbl"><span class="acc-tag t-extra">Total pendiente</span></span>' +
         '<b class="xt-amt">' + GF.formatCents(mt.pend) + '</b>' +
         '<span class="xt-sub' + (mt.nPend ? '' : ' muted') + '">' + (mt.nPend ? mt.nPend + (mt.nPend === 1 ? ' gasto' : ' gastos') : 'nada pendiente') + '</span></div></div>';
     }

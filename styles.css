@@ -1346,6 +1346,10 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 [data-theme="dark"] .xt-box.xt-main .xt-amt { color: #cfe0ff; }
 @media (max-width: 380px) { .extra-totals.xt-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 6px; } .xt-box .xt-amt { font-size: 16px; } }
 .xt-box .xt-sub.muted { color: var(--muted); }
+/* Gastos fijos: la etiqueta larga se ajusta dentro de su cuadro (móvil). */
+.casa-xt .xt-box { min-width: 0; overflow: hidden; }
+.casa-xt .xt-box .xt-lbl { max-width: 100%; }
+.casa-xt .xt-box .xt-lbl .acc-tag { white-space: normal; max-width: 100%; height: auto; line-height: 1.25; padding: 3px 8px; text-align: center; }
 
 /* Versión 171: agenda (semanal y mensual) con el móvil en horizontal: sin barra de título
    y con la barra de navegación muy fina (solo iconos pequeños) para que la agenda tenga más sitio. En vertical no cambia nada. */
