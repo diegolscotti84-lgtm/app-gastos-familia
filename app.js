@@ -6124,6 +6124,16 @@
       (skipped ? '↩ Sí aplica este mes' : '🚫 No aplica este mes') + '</button>';
   }
 
+  // Totales de gastos fijos del mes, con la misma lógica que el Balance: pagados, pendientes y total (pagados + pendientes).
+  function houseMonthTotals(month) {
+    var paid = 0, pend = 0, nPaid = 0, nPend = 0;
+    houseEntries(month).forEach(function (en) {
+      var pay = housePaymentOf(en.item.id, month);
+      if (pay) { paid += pay.amount_cents; nPaid++; } else { pend += en.amount; nPend++; }
+    });
+    return { paid: paid, pend: pend, total: paid + pend, nPaid: nPaid, nPend: nPend };
+  }
+
   // Cuotas de la casa que caen en un mes: { item, amount }
   function houseEntries(month) {
     var out = [];
@@ -7054,6 +7064,17 @@
         '<p class="muted">Para corregir uno: pulsa ↩ (deshacer pago) y vuelve a marcarlo pagado poniendo quién lo pagó.</p>' +
         '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
       if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
+    }
+    // Totales del mes (versión 307), con el mismo formato que los de Gastos Extra: total del mes y total pendiente.
+    if (!wf) {
+      var mt = houseMonthTotals(month);
+      html += '<div id="casa-totals" class="extra-totals xt-grid">' +
+        '<div class="xt-box xt-main"><span class="xt-lbl"><span class="acc-tag t-fijo">Total de gastos fijos del mes</span></span>' +
+        '<b class="xt-amt">' + GF.formatCents(mt.total) + '</b>' +
+        '<span class="xt-sub">✔ ' + mt.nPaid + '/' + (mt.nPaid + mt.nPend) + ' pagados</span></div>' +
+        '<div class="xt-box"><span class="xt-lbl"><span class="acc-tag t-fijo">Total pendiente</span></span>' +
+        '<b class="xt-amt">' + GF.formatCents(mt.pend) + '</b>' +
+        '<span class="xt-sub' + (mt.nPend ? '' : ' muted') + '">' + (mt.nPend ? mt.nPend + (mt.nPend === 1 ? ' gasto' : ' gastos') : 'nada pendiente') + '</span></div></div>';
     }
     // Fila de filtros, igual que en Gastos Extra: Por fecha, Por categoría, lupa y casilla Ocultar pagados.
     var hOpen = S.casaSearchOpen || !!hq;
@@ -9321,7 +9342,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '305';
+  var APP_VERSION = '307';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
