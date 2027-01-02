@@ -46,6 +46,7 @@
   var catDetail = null;  // categoría abierta en el detalle (emergente)
   var movInfo = null;    // movimiento cuyo origen se ve (emergente)
   var listKind = 'todos';
+  var narEdit = null;    // índice del movimiento de Naranja que se está renombrando
   var confirmDel = null; // borrado con confirmación dentro de la app: 'nar', 'stmt1' o 'stmt2'
   var listCat = '';
   var revScope = 'mes';  // alcance de "Para revisar": mes, año o todo el histórico
@@ -1071,7 +1072,9 @@
     var list = [], idx = 0;
     function finish() {
       var stored = data.naranja || [];
-      var out = mergeFiles([{ name: 'guardado', rows: stored }].concat(list));
+      // Se compara con el nombre original: así un movimiento renombrado no se duplica al volver a subir.
+      var keyed = stored.map(function (r) { return { date: r.date, cents: r.cents, concept: r.orig || r.concept, raw: r.raw, src: r.src }; });
+      var out = mergeFiles([{ name: 'guardado', rows: keyed }].concat(list));
       var add = out.slice(stored.length);
       data.naranja = stored.concat(add);
       save();
@@ -1112,18 +1115,23 @@
       narYears().map(function (y) {
         return '<tr><td>' + y.year + '</td><td>' + eur(y.ent) + '</td><td>' + eur(y.sal) + '</td><td>' + eur(y.int) + '</td><td>' + eur(y.saldo) + '</td></tr>';
       }).join('') + '</tbody></table>';
-    var mine = rows.filter(function (r) { return r.date.slice(0, 7) === cur; })
-      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    var mine = rows.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) { return x.r.date.slice(0, 7) === cur; })
+      .sort(function (a, b) { return a.r.date < b.r.date ? -1 : a.r.date > b.r.date ? 1 : 0; });
     var parts = cur.split('-');
     var lastDay = cur + '-' + p2(new Date(parseInt(parts[0], 10), parseInt(parts[1], 10), 0).getDate());
     html += '<h3>' + esc(monthLabel(cur)) + '</h3>';
     html += '<p class="muted">Saldo a fin de mes (' + esc(isoToEs(lastDay)) + '): <b>' + eur(narSaldoAt(lastDay)) + '</b></p>';
     if (!mine.length) return html + '<p class="muted">Sin movimientos de Naranja este mes.</p>';
-    html += '<ul>' + mine.map(function (r) {
+    html += '<ul>' + mine.map(function (x) {
+      var r = x.r;
       var tag = /intereses/i.test(r.concept) ? 'interés' :
         (/traspaso|transferencia/i.test(r.concept) ? (narMatch(r) ? 'traspaso, coincide con ING' : 'traspaso, no está en ING') : 'solo en Naranja');
+      var edit = narEdit === x.i ?
+        '<form class="form" data-pform="nar-name" data-i="' + x.i + '"><input name="name" type="text" maxlength="120" value="' + esc(r.concept) + '" required>' +
+        '<button type="submit" class="btn primary">Guardar nombre</button> <button type="button" class="btn" data-pact="nar-edit-cancel">Cancelar</button></form>' :
+        '<button type="button" class="btn mini" data-pact="nar-edit" data-i="' + x.i + '">Cambiar nombre</button>';
       return '<li><span>' + esc(isoToEs(r.date)) + ' · ' + esc(r.concept) + '<br><small class="muted">' + esc(tag) + '</small></span>' +
-        '<b>' + eur(r.cents) + '</b><br><small class="muted">saldo al cierre del día ' + eur(narSaldoAt(r.date)) + '</small></li>';
+        '<b>' + eur(r.cents) + '</b><br><small class="muted">saldo al cierre del día ' + eur(narSaldoAt(r.date)) + '</small><br>' + edit + '</li>';
     }).join('') + '</ul>';
     return html + delBtn('nar', 'clear-nar', 'Borrar datos de Naranja', 'Se borran solo los movimientos de Naranja. Los de ING no se tocan.');
   }
@@ -1350,6 +1358,8 @@
       return render();
     }
     if (act === 'del-no') { confirmDel = null; return render(); }
+    if (act === 'nar-edit') { narEdit = parseInt(el.getAttribute('data-i'), 10); return render(); }
+    if (act === 'nar-edit-cancel') { narEdit = null; return render(); }
     if (act === 'clear-nar') { confirmDel = 'nar'; return render(); }
     if (act === 'clear-nar-yes') {
       confirmDel = null;
@@ -1432,6 +1442,17 @@
     if (!kind) return;
     ev.preventDefault();
     var fd = new FormData(f);
+    if (kind === 'nar-name') {
+      var ni = parseInt(f.getAttribute('data-i'), 10), nm = String(fd.get('name') || '').trim();
+      if (!nm || !data.naranja[ni]) { say('Pon un nombre.', true); return; }
+      var nr = data.naranja[ni];
+      nr.orig = nr.orig || nr.concept;
+      nr.concept = nm;
+      narEdit = null;
+      save();
+      say('Nombre cambiado.');
+      return render();
+    }
     var cents = GF.parseEuros(fd.get('amount'));
     if (cents === null || cents <= 0) { say('Importe no válido.', true); return; }
     if (kind === 'fixed') {
