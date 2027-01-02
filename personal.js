@@ -749,16 +749,26 @@
       return '<p class="muted">Todavía no hay datos de ' + esc(monthLabel(cur)) + '. Sube el extracto de ING en la pestaña Extracto, o añade fijos y extras.</p>';
     }
     var nowB = bankAt('9999-12-31'), monB = bankAt(cur + '-31');
-    var html = '<div class="pers-tiles">' +
-      (nowB ? tile('Saldo en tu banco ahora (' + isoToEs(nowB.date) + ', con tus gastos)', bankNowCents(nowB), bankNowCents(nowB) >= 0 ? 'pos' : 'neg') : '') +
-      (nowB ? tile('Saldo disponible ahora (con gastos y retenidos)', availableCents(nowB), availableCents(nowB) >= 0 ? 'pos' : 'neg') : '') +
-      (monB ? tile('Saldo del banco a fin de ' + monthLabel(cur), monB.balance, monB.balance >= 0 ? 'pos' : 'neg') : '') +
+    var tileFix = function (label, cents) {
+      return '<div class="pers-tile pers-tile-fixed"><span>' + esc(label) + '</span><b class="' + (cents >= 0 ? 'pos' : 'neg') + '">' + eur(cents) + '</b></div>';
+    };
+    var html = '';
+    if (nowB) {
+      html += '<div class="pers-tiles pers-tiles-fixed">' +
+        tileFix('Saldo en tu banco ahora (' + isoToEs(nowB.date) + ', con tus gastos)', bankNowCents(nowB)) +
+        tileFix('Saldo disponible ahora (con gastos y retenidos)', availableCents(nowB)) + '</div>';
+    }
+    html += '<div class="pers-tiles pers-tiles-3">' +
       tile('Ingresos', s.ingresos, 'pos') +
       tile('Gastos', s.gastos, 'neg') +
-      tile('Saldo del mes', s.saldo, s.saldo >= 0 ? 'pos' : 'neg') +
-      tile('Entre cuentas (neto)', s.transf, s.transf >= 0 ? 'pos' : 'neg') +
-      '</div>' +
-      '<p class="muted">El saldo del mes es ingresos menos gastos del mes. El saldo del banco es el que trae el extracto: incluye lo que ya tenías antes de este periodo.</p>';
+      tile('Saldo del mes', s.saldo, s.saldo >= 0 ? 'pos' : 'neg') + '</div>';
+    if (monB) {
+      html += '<div class="pers-tiles">' + tile('Saldo del banco a fin de ' + monthLabel(cur), monB.balance, monB.balance >= 0 ? 'pos' : 'neg') + '</div>';
+    }
+    if (s.transf) {
+      html += '<div class="pers-tiles">' + tile('Transferencias con la cuenta común (neto)', s.transf, s.transf >= 0 ? 'pos' : 'neg') + '</div>';
+    }
+    html += '<p class="muted">Saldo del mes = ingresos menos gastos del mes. Saldo del banco a fin de mes = lo que trae el extracto hasta ese mes. Las transferencias con la cuenta común no cuentan como ingreso ni gasto: solo aparecen aquí si hay alguna.</p>';
     var cats = Object.keys(s.byCat).map(function (k) { return { k: k, v: s.byCat[k] }; })
       .filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; });
     var max = cats.length ? cats[0].v : 1;
