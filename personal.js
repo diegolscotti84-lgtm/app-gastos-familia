@@ -1079,10 +1079,10 @@
     if (todo.length) html += '<button type="button" class="btn block" data-pact="dup-all-ok">Validar todos (' + todo.length + ')</button>';
     html += todo.slice(0, 60).map(function (p) {
       return '<div class="pers-dup"><small>' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small>' +
-        '<div><button type="button" class="btn mini" data-pact="info" data-id="' + esc(p[0].id) + '">1</button> ' + esc(p[0].concept) + '</div>' +
-        '<div><button type="button" class="btn mini" data-pact="info" data-id="' + esc(p[1].id) + '">2</button> ' + esc(p[1].concept) + '</div>' +
-        '<div class="pers-dup-actions"><button type="button" class="btn mini" data-pact="dup-ok" data-id="' + esc(p[0].id) + '" data-id2="' + esc(p[1].id) + '">Válido</button>' +
-        '<button type="button" class="btn mini danger" data-pact="dup-del" data-id="' + esc(p[1].id) + '">Borrar el 2</button></div></div>';
+        '<div class="pers-dup-line"><button type="button" class="pers-dup-num" data-pact="info" data-id="' + esc(p[0].id) + '">1</button><span>' + esc(p[0].concept) + '</span></div>' +
+        '<div class="pers-dup-line"><button type="button" class="pers-dup-num" data-pact="info" data-id="' + esc(p[1].id) + '">2</button><span>' + esc(p[1].concept) + '</span></div>' +
+        '<div class="pers-dup-actions"><button type="button" class="btn danger" data-pact="dup-del" data-id="' + esc(p[1].id) + '">Borrar el 2</button>' +
+        '<button type="button" class="btn primary pers-dup-ok-btn" data-pact="dup-ok" data-id="' + esc(p[0].id) + '" data-id2="' + esc(p[1].id) + '">Válido</button></div></div>';
     }).join('');
     if (todo.length > 60) html += '<p class="muted">Se muestran 60 de ' + todo.length + '.</p>';
     if (done.length) {

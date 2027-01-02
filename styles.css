@@ -1560,3 +1560,9 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-dup-actions .btn { min-height: 0; }
 .pers-dup-ok { color: var(--brand-dark, #2e7d32); font-weight: 600; }
 .pers-dup-done { opacity: .75; border-left: 3px solid #2e7d32; padding-left: 8px; }
+.pers-dup-line { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.pers-dup-line > span { flex: 1; min-width: 0; word-break: break-word; }
+.pers-dup-num { flex: 0 0 auto; min-width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 700; }
+.pers-dup-actions { justify-content: space-between !important; }
+.pers-dup-actions .btn { min-height: 44px; padding: 8px 14px; font-size: 15px; }
+.pers-dup-ok-btn { margin-left: auto; }
