@@ -835,9 +835,11 @@
       var penTag = m.pending ? ' <small class="pers-warn">retenido</small>' : '';
       var pencilM = ' <button type="button" class="btn mini" data-pact="mov-edit" data-id="' + id + '" aria-label="Editar nombre e importe" title="Editar">✎</button>';
       var movForm = movEdit === m.id ?
-        '<form class="form" data-pform="mov-edit" data-id="' + id + '"><label>Concepto<input name="name" type="text" maxlength="120" value="' + esc(m.concept) + '" required></label>' +
-        '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" value="' + esc(String(Math.abs(m.cents) / 100).replace('.', ',')) + '" required></label>' +
-        '<button type="submit" class="btn primary">Guardar</button> <button type="button" class="btn" data-pact="mov-edit-cancel">Cancelar</button></form>' : '';
+        '<form class="form pers-card" data-pform="mov-edit" data-id="' + id + '"><label>Concepto<input name="name" type="text" maxlength="120" value="' + esc(m.concept) + '"></label>' +
+        '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" value="' + esc(String(Math.abs(m.cents) / 100).replace('.', ',')) + '"></label>' +
+        '<p class="muted">Si no guardas, no cambia nada.</p>' +
+        '<button type="submit" class="btn primary block">Guardar cambios</button>' +
+        '<button type="button" class="btn block" data-pact="mov-edit-cancel">Cancelar, no cambiar nada</button></form>' : '';
       return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : (m.review ? ' pers-mov-review' : '')) + '">' + alertHtml + movForm + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + pencilM + ' <button type="button" class="btn mini" data-pact="info" data-id="' + id + '">Origen</button>' + '<small>' + esc(isoToEs(m.date)) +
         (m.balance !== null && m.balance !== undefined ? ' · saldo ' + eur(m.balance) : '') + '</small></div>' +
         '<b class="' + (m.cents >= 0 ? 'pos' : 'neg') + '">' + eur(m.cents) + '</b></div>' +
