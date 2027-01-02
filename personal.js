@@ -513,7 +513,7 @@
         skipped++;
         var wm = present.who ? present.who[i] : null;
         if (wm) addSource(wm, r);
-        if (wm && present[i] === 'parecido' && canon(wm.concept) !== canon(r.concept)) { wm.review = true; wm.reviewNote = r.concept; }
+        if (wm && !wm.reviewed && present[i] === 'parecido' && canon(wm.concept) !== canon(r.concept)) { wm.review = true; wm.reviewNote = r.concept; }
         return;
       }
       // Si había un gasto retenido con el mismo importe y fecha cercana, este es su cargo real: se sustituye.
@@ -1239,7 +1239,7 @@
       data.movements.forEach(function (m) {
         if (!(revMatch(m) && sameByPrefix(m))) return;
         if (String(m.reviewNote || '').length > String(m.concept || '').length) m.concept = m.reviewNote;
-        m.alert = false; m.review = false; nAuto++;
+        m.alert = false; m.review = false; m.reviewed = true; nAuto++;
       });
       save();
       say('Nombres completados en ' + nAuto + ' movimientos.');
@@ -1247,14 +1247,14 @@
     }
     if (act === 'ok-all') {
       data.movements.forEach(function (m) {
-        if (revMatch(m)) { m.alert = false; m.review = false; }
+        if (revMatch(m)) { m.alert = false; m.review = false; m.reviewed = true; }
       });
       save();
       return render();
     }
     if (act === 'ok-alert') {
       var am = findMov(id);
-      if (am) { am.alert = false; am.review = false; save(); render(); }
+      if (am) { am.alert = false; am.review = false; am.reviewed = true; save(); render(); }
       return;
     }
     if (act === 'del-mov') {
