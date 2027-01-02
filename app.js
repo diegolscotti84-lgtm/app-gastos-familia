@@ -2861,7 +2861,7 @@
     if (hi < 0) return [];
     var head = aoa[hi].map(function (h) { return String(h).trim().toLowerCase(); });
     function col(n) { return head.indexOf(n); }
-    var cF = col('fecha'), cI = col('importe_eur'), cD = col('descripcion'), cS = col('saldo_tras_movimiento_eur'), cC = col('comprobacion');
+    var cF = col('fecha'), cT = col('tipo'), cI = col('importe_eur'), cD = col('descripcion'), cS = col('saldo_tras_movimiento_eur');
     var rows = [];
     aoa.slice(hi + 1).forEach(function (r) {
       if (!r.some(function (c) { return String(c).trim() !== ''; })) return;
@@ -2870,7 +2870,22 @@
       var saldo = cS >= 0 ? histParseEuro(r[cS]) : null;
       var check = String(cC >= 0 ? r[cC] : '').trim().toUpperCase() || 'SIN COMPROBACION';
       if (!date) check = 'ILEGIBLE';
-      rows.push({ date: date || '', desc: String(cD >= 0 ? r[cD] : '').trim(), cents: cents, saldo: saldo, check: check, sheet: name });
+      rows.push({ date: date || '', tipo: String(cT >= 0 ? r[cT] : '').trim().toLowerCase(), desc: String(cD >= 0 ? r[cD] : '').trim(), cents: cents, saldo: saldo, check: check, sheet: name });
+    });
+    // Comprobación propia: saldo anterior + importe = saldo de la fila. La primera fila se valida con la segunda.
+    // No se usa la columna comprobacion del Excel, porque las fórmulas pueden venir sin valor guardado.
+    rows.forEach(function (x, i) {
+      var tipoOk = (x.tipo === 'ingreso' && x.cents > 0) || (x.tipo === 'salida' && x.cents < 0);
+      if (!x.date) x.check = 'ILEGIBLE';
+      else if (x.cents === null || x.saldo === null) x.check = 'SIN SALDO';
+      else if (!tipoOk) x.check = 'REVISAR';
+      else if (i === 0) {
+        var nx = rows[1];
+        x.check = (nx && nx.cents !== null && nx.saldo !== null && Math.abs(nx.saldo - (x.saldo + nx.cents)) <= 1) ? 'OK' : 'REVISAR';
+      } else {
+        var pv = rows[i - 1];
+        x.check = (pv.saldo !== null && Math.abs(pv.saldo + x.cents - x.saldo) <= 1) ? 'OK' : 'REVISAR';
+      }
     });
     return rows;
   }
@@ -2886,9 +2901,18 @@
   // Estado de cada fila. Nada de esto escribe en la base: solo sirve para la vista previa.
   function histStatus(r) {
     if (r.check !== 'OK') return 'No se importa (' + r.check + ')';
+    var from = S.histFrom || '2026-01-01';
+    var to = S.histTo || HIST_IMPORT_CUTOFF;
+    if (to > HIST_IMPORT_CUTOFF) to = HIST_IMPORT_CUTOFF; // nunca diciembre 2026 ni después
     if (r.date > HIST_IMPORT_CUTOFF) return HIST_OUT_OF_CUT;
+    if (r.date < from || r.date > to) return 'Fuera del periodo elegido';
     if (r.exists) return 'Ya existe (duplicado)';
     return 'Importable';
+  }
+  // Vuelve a calcular el estado de todas las filas (al cambiar el periodo).
+  function histRestatus() {
+    if (!S.histDraft) return;
+    S.histDraft.forEach(function (r) { r.status = histStatus(r); });
   }
   // Ordena por fecha, quita repetidos (fecha + importe + saldo + descripción) y marca los que ya existen.
   function histFinalize(rows) {
@@ -2918,8 +2942,8 @@
       g.n++;
       if (r.status === 'Importable') { g.importable++; g.total += r.cents; }
       else if (r.status === 'Ya existe (duplicado)') g.exists++;
-      else if (r.status === HIST_OUT_OF_CUT) g.base++;
-      else g.revisar++;
+      else if (r.status.indexOf('No se importa') === 0) g.revisar++;
+      else g.base++;
       g.rows.push(r);
     });
     return Object.keys(by).sort().map(function (k) { return by[k]; });
@@ -2928,6 +2952,8 @@
     var html = '<div class="hist-import"><h3>Importar extracto Santander</h3>' +
       '<p class="muted">Sube el Excel de la captura (una hoja por mes) o un texto con <b>fecha;descripción;importe;saldo</b>. ' +
       'Solo se importan filas con comprobación OK hasta el 26/11/2026 (ni diciembre ni enero).</p>' +
+      '<div class="hist-period"><label>Desde <input type="date" id="hist-from" value="' + esc(S.histFrom || '2026-01-01') + '"></label>' +
+      '<label>Hasta <input type="date" id="hist-to" value="' + esc(S.histTo || HIST_IMPORT_CUTOFF) + '" max="' + HIST_IMPORT_CUTOFF + '"></label></div>' +
       '<input type="file" id="hist-file" accept=".xlsx,.csv,.txt,text/csv,text/plain">';
     var rows = S.histDraft;
     if (!rows) return html + '</div>';
@@ -3068,6 +3094,17 @@
     d.className = 'hist-overlay';
     d.innerHTML = histModalHtml();
     document.body.appendChild(d);
+    ['#hist-from', '#hist-to'].forEach(function (sel) {
+      var inp = d.querySelector(sel);
+      if (!inp) return;
+      inp.addEventListener('change', function () {
+        var v = inp.value || '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+        if (sel === '#hist-from') S.histFrom = v; else S.histTo = v;
+        histRestatus();
+        renderHistModal();
+      });
+    });
     var fi = d.querySelector('#hist-file');
     if (fi) fi.addEventListener('change', function () {
       var f = fi.files && fi.files[0];
@@ -9717,7 +9754,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '316';
+  var APP_VERSION = '317';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
