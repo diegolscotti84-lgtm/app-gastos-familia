@@ -971,7 +971,7 @@
   }
   function listadoHtml() {
     if (listKind === 'revisar') return revisarHtml();
-    var addMenu = '<details class="card pers-card pers-collapse"><summary>Añadir gasto fijo o extra</summary>' +
+    var addMenu = '<details class="pers-card pers-collapse"><summary class="btn primary block">+ Añadir gasto fijo o extra</summary>' +
       formFixedHtml() + formExtraHtml() + '</details>';
     var s = summary(cur);
     var items = [];
@@ -1010,28 +1010,32 @@
     Object.keys(groups).map(function (k) {
       return { k: k, rows: groups[k], sum: groups[k].reduce(function (t, x) { return t + x.cents; }, 0) };
     }).sort(function (a, b) { return Math.abs(b.sum) - Math.abs(a.sum); }).forEach(function (g) {
-      html += '<h3>' + esc(g.k) + ' <small class="muted">' + eur(g.sum) + '</small></h3><ul class="pers-list">' +
-        g.rows.sort(function (a, b) { return (a.date || '') < (b.date || '') ? -1 : 1; }).map(function (x) {
+      html += '<h3 class="cat-head">' + esc(g.k) + ' <small class="muted">(' + eur(Math.abs(g.sum)) + ')</small></h3>' +
+        g.rows.sort(function (x, y) { return (x.date || '') < (y.date || '') ? -1 : 1; }).map(function (x) {
           var lk = x.kind + '|' + x.ref, lke = esc(lk);
           if (confirmDel === 'lis|' + lk) {
-            return '<li class="lis-editing"><p>¿Borrar "' + esc(x.name) + '"?</p>' +
+            return '<div class="gx-row pers-confirm"><p>¿Borrar "' + esc(x.name) + '"?</p>' +
               '<button type="button" class="btn danger" data-pact="lis-del-yes" data-k="' + lke + '">Sí, borrar</button> ' +
-              '<button type="button" class="btn" data-pact="del-no">Cancelar</button></li>';
+              '<button type="button" class="btn" data-pact="del-no">Cancelar</button></div>';
           }
           if (lisEdit === lk) {
-            return '<li class="lis-editing"><form class="form" data-pform="lis-edit" data-k="' + lke + '">' +
+            return '<div class="gx-row"><form class="form" data-pform="lis-edit" data-k="' + lke + '">' +
               '<label>Concepto<input name="name" type="text" maxlength="120" value="' + esc(x.name) + '"></label>' +
               '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" value="' + esc(String(Math.abs(x.cents) / 100).replace('.', ',')) + '"></label>' +
               '<button type="submit" class="btn primary block">Guardar cambios</button>' +
-              '<button type="button" class="btn block" data-pact="lis-edit-cancel">Cancelar, no cambiar nada</button></form></li>';
+              '<button type="button" class="btn block" data-pact="lis-edit-cancel">Cancelar, no cambiar nada</button></form></div>';
           }
-          return '<li><span>' + esc(x.name) + '<br><small class="muted">' + esc(x.kindLabel) +
-            (x.date ? ' · ' + esc(isoToEs(x.date)) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</small>' +
-            (x.review && x.id ? '<br><button type="button" class="btn mini" data-pact="ok-alert" data-id="' + esc(x.id) + '">Verificado</button>' : '') + '</span>' +
-            '<span class="lis-ic"><b class="' + (x.cents >= 0 ? 'pos' : 'neg') + '">' + eur(x.cents) + '</b>' +
-            '<button type="button" class="icon-btn" data-pact="lis-edit" data-k="' + lke + '" aria-label="Editar" title="Editar">' + PEN_SVG + '</button>' +
-            '<button type="button" class="icon-btn" data-pact="lis-del" data-k="' + lke + '" aria-label="Borrar" title="Borrar">' + TRASH_SVG_P + '</button></span></li>';
-        }).join('') + '</ul>';
+          var meta = '<span class="gx-tag">' + esc(x.kindLabel) + '</span>' +
+            (x.date ? '<span class="gx-date">' + esc(isoToEs(x.date)) + '</span>' : '') +
+            (x.note ? '<span class="gx-date">' + esc(x.note) + '</span>' : '');
+          var ok = x.review && x.id ? '<button type="button" class="btn mini" data-pact="ok-alert" data-id="' + esc(x.id) + '">Verificado</button>' : '';
+          return '<div class="gx-row' + (x.review ? ' pers-mov-review' : '') + '"><div class="gx-top"><div class="gx-main">' +
+            '<div class="gx-title">' + esc(x.name) + '</div><div class="gx-meta">' + meta + '</div>' + (ok ? '<div class="gx-meta">' + ok + '</div>' : '') + '</div>' +
+            '<span class="gx-amount ' + (x.cents >= 0 ? 'pos' : 'neg') + '">' + eur(x.cents) + '</span>' +
+            '<button type="button" class="gx-pen" data-pact="lis-edit" data-k="' + lke + '" aria-label="Editar" title="Editar">' + PEN_SVG + '</button>' +
+            '<button type="button" class="gx-pen" data-pact="lis-del" data-k="' + lke + '" aria-label="Borrar" title="Borrar">' + TRASH_SVG_P + '</button>' +
+            '</div></div>';
+        }).join('');
     });
     return html;
   }
