@@ -2923,10 +2923,23 @@
       out.push(r);
     });
     out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    // Duplicados: la base tiene N movimientos con la misma fecha, importe y tipo. Las N primeras filas del archivo
+    // con esa clave se marcan como «ya existen»; las demás se pueden importar. Así no se duplica nada, venga del
+    // Excel o de un PDF, y si hay dos pagos iguales el mismo día no se pierde ninguno.
+    // La base no guarda el saldo, así que la clave es fecha + importe + tipo.
+    var dbCount = {};
+    S.movements.forEach(function (x) {
+      var k = x.movement_date + '|' + Math.abs(x.amount_cents) + '|' + (x.kind === 'ingreso' ? 'ingreso' : 'salida');
+      dbCount[k] = (dbCount[k] || 0) + 1;
+    });
+    var seenKey = {};
     out.forEach(function (r) {
-      r.exists = r.cents !== null && S.movements.some(function (x) {
-        return x.movement_date === r.date && Math.abs(x.amount_cents) === Math.abs(r.cents);
-      });
+      if (r.cents === null) { r.exists = false; }
+      else {
+        var k = r.date + '|' + Math.abs(r.cents) + '|' + (r.cents > 0 ? 'ingreso' : 'salida');
+        seenKey[k] = (seenKey[k] || 0) + 1;
+        r.exists = seenKey[k] <= (dbCount[k] || 0);
+      }
       r.status = histStatus(r);
     });
     out.dupRemoved = dup;
@@ -9783,7 +9796,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '319';
+  var APP_VERSION = '320';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
