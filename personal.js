@@ -1099,6 +1099,30 @@
       body +
       '<div class="item-actions"><button type="button" class="btn primary" data-pact="info-close">Cerrar</button></div></div>';
   }
+  // Duplicado claro: mismo día e importe, uno viene del Excel y el otro del PDF (archivos distintos) y un nombre
+  // es el comienzo del otro (el PDF lo corta). Se borra el nombre más corto.
+  function clearLoser(pr) {
+    var a = pr[0], b = pr[1];
+    if (!a.sources || !b.sources || !a.sources.length || !b.sources.length) return null;
+    var fa = {}, fb = {};
+    a.sources.forEach(function (x) { fa[x.file] = true; });
+    b.sources.forEach(function (x) { fb[x.file] = true; });
+    if (Object.keys(fa).some(function (f) { return fb[f]; })) return null;
+    var ca = canon(a.concept), cb = canon(b.concept);
+    if (!ca || !cb) return null;
+    var shortOne = ca.length <= cb.length ? ca : cb;
+    if (shortOne.length < 5) return null;
+    if (ca.indexOf(cb) === 0 || cb.indexOf(ca) === 0) return ca.length < cb.length ? a : b;
+    return null;
+  }
+  function clearDupes() {
+    var losers = {}, n = 0;
+    dupPairs().forEach(function (pr) {
+      var l = clearLoser(pr);
+      if (l && !losers[l.id]) { losers[l.id] = true; n++; }
+    });
+    return { losers: losers, n: n };
+  }
   function dupHtml() {
     var pairs = dupPairs();
     var clear = clearDupes().n;
