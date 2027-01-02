@@ -2116,9 +2116,13 @@
     var pa = transferPartsFor(a, month), pb = transferPartsFor(b, month);
     var tt = pa.total + pb.total;
     var pctOf = function (v) { return tt ? Math.round(v * 100 / tt) : 0; };
-    var row = function (label, x, y) {
-      return '<tr><td>' + esc(label) + '</td><td class="num">' + GF.formatCents(x) + '</td><td class="num">' + GF.formatCents(y) + '</td><td class="num">' + GF.formatCents(x + y) + '</td></tr>';
+    var row = function (label, x, y, attrs) {
+      return '<tr><td' + (attrs || '') + '>' + esc(label) + '</td><td class="num">' + GF.formatCents(x) + '</td><td class="num">' + GF.formatCents(y) + '</td><td class="num">' + GF.formatCents(x + y) + '</td></tr>';
     };
+    // Texto largo: se ve cortado con «…» y al pulsarlo aparece entero (no empuja la tabla).
+    var lateFull = 'De meses anteriores, pagado con dinero de ' + monthLabel(month);
+    var lateOpen = !!S.balCutOpen;
+    var lateAttrs = ' class="bal-cut' + (lateOpen ? ' open' : '') + '" data-action="toggle-bal-cut" role="button" tabindex="0" aria-expanded="' + lateOpen + '"';
     var h = '<div class="bal-kpis">' +
       '<div class="bal-kpi"><div class="bal-kpi-l">' + esc(memberName(a)) + '</div><div class="bal-kpi-v">' + GF.formatCents(pa.total) + '</div>' +
         '<div class="bal-kpi-s">' + pctOf(pa.total) + ' % · a transferir</div></div>' +
@@ -2130,7 +2134,7 @@
       row('Niños (70 / 30)', pa.ninos, pb.ninos) +
       row('Personal (100 %)', pa.personal, pb.personal) +
       row('Pendiente de ' + monthLabel(shiftMonth(month, -1)), pa.pend, pb.pend) +
-      (pa.late || pb.late ? row('De meses anteriores, pagado con dinero de ' + monthLabel(month), pa.late, pb.late) : '') +
+      (pa.late || pb.late ? row(lateOpen ? lateFull : 'De meses anteriores…', pa.late, pb.late, lateAttrs) : '') +
       (pa.plan || pb.plan ? row('Plan de pagos de deudas', pa.plan, pb.plan) : '') +
       row('Ajuste del cierre', pa.adj, pb.adj) +
       '<tr class="share-tot"><td>Total a transferir</td><td class="num">' + GF.formatCents(pa.total) + '</td><td class="num">' +
@@ -9305,7 +9309,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '304';
+  var APP_VERSION = '305';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9743,6 +9747,10 @@
         var bk = el.getAttribute('data-key');
         S.balInfo[bk] = !S.balInfo[bk];
         if (S.balInfo[bk]) S.balOpen[bk] = true;
+        renderBalance();
+        break;
+      case 'toggle-bal-cut':
+        S.balCutOpen = !S.balCutOpen;
         renderBalance();
         break;
       case 'toggle-info-casa':
