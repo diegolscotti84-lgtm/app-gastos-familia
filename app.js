@@ -2782,6 +2782,7 @@
     var tbl = '<table class="hist-table"><thead><tr><th>Año</th><th>Entrada</th><th>Salida</th><th>Balance</th></tr></thead><tbody>';
     years.forEach(function (k) {
       var r = histYearTotals(k);
+      if (!r.meses.length) return; // solo años con datos
       tIH += r.ingresos; tGH += r.gastos;
       tbl += '<tr><td>' + esc(k) + '</td><td class="hist-pos">' + GF.formatCents(r.ingresos) + ' €</td><td class="hist-neg">' + GF.formatCents(r.gastos) + ' €</td>' +
         '<td class="' + (r.ingresos - r.gastos >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(r.ingresos - r.gastos) + ' €</td></tr>';
@@ -9434,7 +9435,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '308';
+  var APP_VERSION = '309';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
