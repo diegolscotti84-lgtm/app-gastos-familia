@@ -102,6 +102,8 @@
         (d.movements || []).forEach(function (m) {
           var c = fixSign(m.concept, m.cents);
           if (c !== m.cents) { m.cents = c; m.type = 'gasto'; }
+          // Un gasto retenido aún no está descontado: cuenta en el mes actual, no en el de su fecha.
+          if (m.pending && m.date.slice(0, 7) < todayIso().slice(0, 7)) m.date = todayIso();
         });
         return d;
       }
@@ -1414,7 +1416,10 @@
       say('Gasto fijo añadido.');
     } else if (kind === 'pending') {
       var pk = 'pend|' + uid();
-      data.movements.push({ id: pk, key: pk, date: String(fd.get('date') || todayIso()),
+      // Retenido: cuenta en el mes actual aunque el cargo sea de meses atrás.
+      var pdate = String(fd.get('date') || todayIso());
+      if (pdate.slice(0, 7) < todayIso().slice(0, 7)) pdate = todayIso();
+      data.movements.push({ id: pk, key: pk, date: pdate,
         concept: String(fd.get('desc') || '').trim() || 'Gasto retenido', cents: -cents, balance: null,
         type: 'gasto', category: guessCategory(String(fd.get('desc') || '')), pending: true });
       say('Retenido añadido.');
