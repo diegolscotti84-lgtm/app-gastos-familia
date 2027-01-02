@@ -1029,6 +1029,13 @@
   function closeView() { $('view-personal').classList.add('hidden'); }
 
   // Posibles duplicados guardados: mismo día, mismo importe y nombre parecido (p. ej. el mismo extracto subido en dos formatos).
+  // Dos líneas de un mismo archivo son dos movimientos reales del banco, nunca un duplicado.
+  function onlyOneFile(a, b) {
+    if (!a.sources || !b.sources || !a.sources.length || !b.sources.length) return false;
+    var files = {};
+    a.sources.concat(b.sources).forEach(function (x) { files[x.file] = true; });
+    return Object.keys(files).length === 1;
+  }
   function dupPairs() {
     var groups = {}, out = [];
     data.movements.forEach(function (m) {
@@ -1040,6 +1047,7 @@
       var g = groups[k];
       if (g.length < 2) return;
       for (var i = 0; i < g.length; i++) for (var j = i + 1; j < g.length; j++) {
+        if (onlyOneFile(g[i], g[j])) continue;
         if (similar(g[i].concept, g[j].concept) >= 0.6) {
           var pr = [g[i], g[j]];
           pr.ok = !!(g[i].dupOk && g[j].dupOk);
