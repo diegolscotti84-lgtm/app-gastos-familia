@@ -2802,7 +2802,8 @@
   // Entrada: el Excel de la especificación (una hoja por mes, columnas fecha, tipo, importe_eur, descripcion,
   // saldo_tras_movimiento_eur, saldo_calculado, comprobacion) o un texto fecha;descripción;importe;saldo.
   // Solo se preparan para importar las filas con comprobacion OK y fecha anterior al corte.
-  var HIST_IMPORT_CUTOFF = '2026-11-28';
+  var HIST_IMPORT_CUTOFF = '2026-11-26';
+  var HIST_OUT_OF_CUT = 'Fuera del corte (después del 26/11)';
   function histParseEuro(v) {
     var t = String(v == null ? '' : v).replace(/[\s€]/g, '').replace(/\u2212/g, '-');
     if (!t) return null;
@@ -2877,7 +2878,7 @@
   // Estado de cada fila. Nada de esto escribe en la base: solo sirve para la vista previa.
   function histStatus(r) {
     if (r.check !== 'OK') return 'No se importa (' + r.check + ')';
-    if (r.date >= HIST_IMPORT_CUTOFF) return 'Ya en base';
+    if (r.date > HIST_IMPORT_CUTOFF) return HIST_OUT_OF_CUT;
     if (r.exists) return 'Ya existe (duplicado)';
     return 'Importable';
   }
@@ -2909,7 +2910,7 @@
       g.n++;
       if (r.status === 'Importable') { g.importable++; g.total += r.cents; }
       else if (r.status === 'Ya existe (duplicado)') g.exists++;
-      else if (r.status === 'Ya en base') g.base++;
+      else if (r.status === HIST_OUT_OF_CUT) g.base++;
       else g.revisar++;
       g.rows.push(r);
     });
@@ -2918,7 +2919,7 @@
   function histImportHtml() {
     var html = '<div class="hist-import"><h3>Importar extracto Santander</h3>' +
       '<p class="muted">Sube el Excel de la captura (una hoja por mes) o un texto con <b>fecha;descripción;importe;saldo</b>. ' +
-      'Solo se preparan las filas con comprobación OK y anteriores al 28/11/2026. Esto es solo una vista previa: no se guarda nada en la cuenta.</p>' +
+      'Solo se importan filas con comprobación OK hasta el 26/11/2026 (ni diciembre ni enero).</p>' +
       '<input type="file" id="hist-file" accept=".xlsx,.csv,.txt,text/csv,text/plain">';
     var rows = S.histDraft;
     if (!rows) return html + '</div>';
@@ -2926,7 +2927,7 @@
     var nOk = rows.filter(function (r) { return r.status === 'Importable'; });
     var nEx = rows.filter(function (r) { return r.status === 'Ya existe (duplicado)'; }).length;
     var nRev = rows.filter(function (r) { return r.status.indexOf('No se importa') === 0; }).length;
-    var nBase = rows.filter(function (r) { return r.status === 'Ya en base'; }).length;
+    var nBase = rows.filter(function (r) { return r.status === HIST_OUT_OF_CUT; }).length;
     var tot = nOk.reduce(function (t, r) { return t + r.cents; }, 0);
     html += '<p class="muted">' + esc(S.histDraftName || 'Archivo') + ': ' + rows.length + ' filas' +
       (rows.dupRemoved ? ' (' + rows.dupRemoved + ' repetidas quitadas)' : '') + '</p>' +
@@ -2936,9 +2937,12 @@
         ' · ya existen ' + g.exists + ' · a revisar ' + g.revisar + (g.base ? ' · ya en base ' + g.base : '') + '</small></span>' +
         '<b>' + GF.formatCents(g.total) + ' €</b></li>';
     }).join('') + '</ul>';
+    var hasLote = !!localStorage.getItem(HIST_LOTE_KEY);
     html += '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-xlsx">Descargar Excel de vista previa</button>' +
       '<button type="button" class="btn" data-action="hist-clear">Quitar archivo</button></div>' +
-      '<p class="muted">La importación real a movimientos se hará en un paso aparte, cuando lo apruebes.</p></div>';
+      '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-import"' + (nOk.length ? '' : ' disabled') + '>Importar ' + nOk.length + ' movimientos a la cuenta común</button>' +
+      (hasLote ? '<button type="button" class="btn" data-action="hist-revert">Revertir última importación</button>' : '') + '</div>' +
+      '<p class="muted">Importa solo lo que sale «Importable» (comprobación OK, hasta el 26/11/2026). Si diciembre o enero cambian, se revierte solo.</p></div>';
     return html;
   }
   // Excel de vista previa: hoja Resumen y una hoja por mes. No toca la base de datos.
@@ -2961,6 +2965,89 @@
       });
       X.writeFile(wb, 'vista-previa-importacion-santander.xlsx');
     }).catch(function (e) { toast(e.message || 'No se pudo crear el Excel', true); });
+  }
+
+  // ---------- Escritura del lote de importación (revertible) ----------
+  var HIST_LOTE_KEY = 'gf_hist_lote';
+  // Fotografía de diciembre 2026 y enero 2027: movimientos por tipo y saldos iniciales guardados.
+  function histSnapshot() {
+    var snap = {};
+    ['2026-12', '2027-01'].forEach(function (ym) {
+      var o = { ingreso: { n: 0, c: 0 }, salida: { n: 0, c: 0 }, retirada: { n: 0, c: 0 }, opening: openingBalance(ym) };
+      S.movements.forEach(function (x) {
+        if (!x.movement_date || x.movement_date.slice(0, 7) !== ym) return;
+        var k = o[x.kind] ? x.kind : 'salida';
+        o[k].n++; o[k].c += x.amount_cents;
+      });
+      snap[ym] = o;
+    });
+    return snap;
+  }
+  function histSnapshotKey(snap) { return JSON.stringify(snap); }
+  function histMemberFor(r) {
+    if (r.tipo !== 'ingreso') return null;
+    var me = meId();
+    var partner = (S.members || []).filter(function (m) { return m.user_id !== me; })[0];
+    if (/florencia|florys/i.test(r.desc) && partner) return partner.user_id;
+    if (/diego/i.test(r.desc)) return me;
+    return null; // ingreso sin dueño claro: se deja sin persona
+  }
+  // Importa solo las filas marcadas Importable (hasta el 26/11/2026) como un lote con la misma marca de creación.
+  function histImportNow() {
+    var rows = (S.histDraft || []).filter(function (r) { return r.status === 'Importable' && r.date <= HIST_IMPORT_CUTOFF; });
+    if (!rows.length) { toast('No hay filas importables', true); return; }
+    if (localStorage.getItem(HIST_LOTE_KEY)) { toast('Ya hay una importación: revértela antes de otra', true); return; }
+    if (!window.confirm('¿Importar ' + rows.length + ' movimientos a la cuenta común (hasta el 26/11/2026)?')) return;
+    var lote = new Date().toISOString();
+    var me = meId();
+    var before = histSnapshot();
+    var payload = rows.map(function (r) {
+      return { household_id: S.householdId, kind: r.tipo, amount_cents: Math.abs(r.cents), movement_date: r.date,
+        member_id: histMemberFor(r), description: r.desc || 'Movimiento Santander', category: 'Otros',
+        split_pct: 50, split_member: null, created_by: me, created_at: lote };
+    });
+    var chain = Promise.resolve();
+    for (var i = 0; i < payload.length; i += 150) {
+      (function (chunk) {
+        chain = chain.then(function () {
+          return sb.from('account_movements').insert(chunk).then(function (r) { if (r.error) throw r.error; });
+        });
+      })(payload.slice(i, i + 150));
+    }
+    // La marca del lote se guarda antes de escribir, para poder revertir aunque falle a medias.
+    localStorage.setItem(HIST_LOTE_KEY, JSON.stringify({ lote: lote, n: payload.length }));
+    toast('Importando ' + payload.length + ' movimientos…');
+    chain.then(function () {
+      return loadAll();
+    }).then(function () {
+      var after = histSnapshot();
+      if (histSnapshotKey(after) !== histSnapshotKey(before)) {
+        toast('Diciembre o enero han cambiado: se revierte el lote', true);
+        return histRevertLote(true);
+      }
+      toast('Importados ' + payload.length + ' movimientos. Diciembre y enero no cambian.');
+      S.histDraft = null; S.histDraftName = '';
+      renderHistModal();
+    }).catch(function (e) {
+      toast('Error al importar: ' + (e && e.message ? e.message : e), true);
+      // Si algo falló a medias, se revierte lo que se haya escrito.
+      histRevertLote(true);
+    });
+  }
+  // Revierte el último lote: borra solo los movimientos con esa marca de creación.
+  function histRevertLote(silent) {
+    var info = null;
+    try { info = JSON.parse(localStorage.getItem(HIST_LOTE_KEY) || 'null'); } catch (e) { info = null; }
+    if (!info) { if (!silent) toast('No hay importación que revertir'); return Promise.resolve(); }
+    return sb.from('account_movements').delete().eq('household_id', S.householdId).eq('created_at', info.lote)
+      .then(function (r) {
+        if (r.error) throw r.error;
+        localStorage.removeItem(HIST_LOTE_KEY);
+        return loadAll();
+      }).then(function () {
+        if (!silent) toast('Importación revertida');
+        renderHistModal();
+      }).catch(function (e) { toast('No se pudo revertir: ' + (e && e.message ? e.message : e), true); });
   }
 
   // Ventana emergente del Balance histórico (se crea al abrir y se quita al cerrar).
@@ -9622,7 +9709,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '313';
+  var APP_VERSION = '315';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -10169,6 +10256,12 @@
         break;
       case 'hist-xlsx':
         histDownloadXlsx();
+        break;
+      case 'hist-import':
+        histImportNow();
+        break;
+      case 'hist-revert':
+        histRevertLote(false);
         break;
       case 'hist-clear':
         S.histDraft = null;
