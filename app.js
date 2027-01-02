@@ -2718,6 +2718,96 @@
     return parts.length ? '<p class="muted bal-falta">' + parts.join(' · ') + '</p>' : '';
   }
 
+  // Balance histórico: botón con el mismo formato que "Gasto de cada uno" y "Cuenta común". Abre una ventana con el histórico.
+  var HIST_FIRST_YEAR = 2019, HIST_LAST_YEAR = 2027;
+  function histCardHtml(month) {
+    return '<div class="card bal-card bal-hist-card"><div class="bal-head" data-action="hist-open" role="button" tabindex="0" aria-haspopup="dialog">' +
+      '<h2>Balance histórico</h2><span class="bal-month">' + esc(monthLabel(month)) + '</span>' +
+      '<span class="bal-caret">▸</span></div></div>';
+  }
+  // Totales de la cuenta común de un mes (misma lógica que la tarjeta "Cuenta común", sin tocarla).
+  function commonMonthTotals(ym) {
+    var t = { ingreso: 0, gastos: 0, any: false };
+    S.movements.forEach(function (x) {
+      if (movementMonth(x) !== ym) return;
+      if (x.kind === 'ingreso') { t.ingreso += x.amount_cents; t.any = true; return; }
+      if (x.kind === 'salida') {
+        if (paidByPerson(x) || movOnCard(x)) return; // tarjeta personal o de crédito: no sale de la cuenta común
+        t.gastos += x.amount_cents; t.any = true; return;
+      }
+      if (x.kind === 'retirada') { t.gastos += x.amount_cents; t.any = true; }
+    });
+    S.housePayments.forEach(function (hp) {
+      if (payMonth(hp) === ym && !hp.paid_by && !houseOnCard(hp)) { t.gastos += hp.amount_cents; t.any = true; }
+    });
+    t.saldo = t.ingreso - t.gastos;
+    return t;
+  }
+  // Totales de un año: meses con datos y suma de ingresos y gastos.
+  function histYearTotals(y) {
+    var out = { ingresos: 0, gastos: 0, meses: [] };
+    for (var m = 1; m <= 12; m++) {
+      var ym = y + '-' + (m < 10 ? '0' : '') + m;
+      var t = commonMonthTotals(ym);
+      if (!t.any) continue;
+      out.meses.push({ ym: ym, t: t });
+      out.ingresos += t.ingreso; out.gastos += t.gastos;
+    }
+    return out;
+  }
+  function histModalHtml() {
+    var y = S.histYear || viewMonth().slice(0, 4);
+    var yt = histYearTotals(y);
+    var tIn = yt.ingresos, tGa = yt.gastos, bal = tIn - tGa;
+    var years = [];
+    for (var yy = HIST_FIRST_YEAR; yy <= HIST_LAST_YEAR; yy++) years.push(String(yy));
+    var html = '<div class="hist-box" role="dialog" aria-label="Balance histórico">' +
+      '<div class="hist-top"><b>Balance histórico</b><button type="button" class="btn mini" data-action="hist-close">✕ Cerrar</button></div>' +
+      '<div class="hist-years">' + years.map(function (k) {
+        return '<button type="button" class="' + (k === y ? 'active' : '') + '" data-action="hist-year" data-y="' + k + '">' + k + '</button>';
+      }).join('') + '</div>' +
+      '<h3>' + esc(y) + ', mes a mes</h3>';
+    if (!yt.meses.length) html += '<p class="muted">No hay movimientos en ' + esc(y) + '.</p>';
+    else html += '<ul class="hist-list">' + yt.meses.map(function (r) {
+      return '<li><span>' + esc(monthLabel(r.ym)) + '<small class="muted">ingresos ' + GF.formatCents(r.t.ingreso) + ' € · gastos ' + GF.formatCents(r.t.gastos) + ' €</small></span>' +
+        '<b class="' + (r.t.saldo >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(r.t.saldo) + ' €</b></li>';
+    }).join('') + '</ul>';
+    html += '<div class="hist-tiles">' +
+      '<div class="hist-tile"><span>Ingresos ' + esc(y) + '</span><b class="hist-pos">' + GF.formatCents(tIn) + ' €</b></div>' +
+      '<div class="hist-tile"><span>Gastos ' + esc(y) + '</span><b class="hist-neg">' + GF.formatCents(tGa) + ' €</b></div>' +
+      '<div class="hist-tile"><span>Balance ' + esc(y) + '</span><b class="' + (bal >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(bal) + ' €</b></div>' +
+      '<div class="hist-tile"><span>Meses con datos</span><b>' + yt.meses.length + '</b></div></div>';
+    // Tabla de todos los años y fila del histórico completo.
+    var tIH = 0, tGH = 0;
+    var tbl = '<table class="hist-table"><thead><tr><th>Año</th><th>Entrada</th><th>Salida</th><th>Balance</th></tr></thead><tbody>';
+    years.forEach(function (k) {
+      var r = histYearTotals(k);
+      tIH += r.ingresos; tGH += r.gastos;
+      tbl += '<tr><td>' + esc(k) + '</td><td class="hist-pos">' + GF.formatCents(r.ingresos) + ' €</td><td class="hist-neg">' + GF.formatCents(r.gastos) + ' €</td>' +
+        '<td class="' + (r.ingresos - r.gastos >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(r.ingresos - r.gastos) + ' €</td></tr>';
+    });
+    tbl += '<tr class="tot"><td>Histórico</td><td class="hist-pos">' + GF.formatCents(tIH) + ' €</td><td class="hist-neg">' + GF.formatCents(tGH) + ' €</td>' +
+      '<td class="' + (tIH - tGH >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(tIH - tGH) + ' €</td></tr></tbody></table>';
+    var first = '';
+    S.movements.forEach(function (x) { if (x.movement_date && (!first || x.movement_date < first)) first = x.movement_date; });
+    var firstEs = first ? first.slice(8, 10) + '/' + first.slice(5, 7) + '/' + first.slice(0, 4) : '';
+    html += '<h3>Todos los años</h3>' + tbl;
+    html += '<p class="muted">' + (firstEs ? 'Histórico desde ' + esc(firstEs) + ' hasta hoy. ' : '') +
+      'Los gastos incluyen los pagos de casa desde la cuenta común y las salidas. Lo pagado con tarjetas personales o de crédito no cuenta.</p>';
+    return html + '</div>';
+  }
+  // Ventana emergente del Balance histórico (se crea al abrir y se quita al cerrar).
+  function renderHistModal() {
+    var old = document.getElementById('hist-modal');
+    if (old) old.parentNode.removeChild(old);
+    if (!S.histOpen) return;
+    var d = document.createElement('div');
+    d.id = 'hist-modal';
+    d.className = 'hist-overlay';
+    d.innerHTML = histModalHtml();
+    document.body.appendChild(d);
+  }
+
   // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
   function cuentaCardHtml(month) {
     var ingresos = {}, total = { ingreso: 0, salida: 0, retirada: 0 };
@@ -2765,6 +2855,8 @@
     else html += '<div class="bal-saldo' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-saldo-row"><span>Saldo del mes</span><b>' + GF.formatCents(saldo) + '</b></div>' +
       '<div class="bal-saldo-s">Ingresos ' + GF.formatCents(total.ingreso) + ' − gastos ' + GF.formatCents(total.salida) + (total.retirada ? ' − salidas ' + GF.formatCents(total.retirada) : '') + '</div>' +
       (houseCommon ? '<div class="bal-saldo-s">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa</div>' : '') + '</div></div>';
+    // Botón de Balance histórico: justo debajo de "Cuenta común" y antes de "Ingresos y salidas".
+    html += histCardHtml(month);
     // Recuadro aparte para la gestión de ingresos y salidas, para que no se mezcle con lo de arriba.
     var mine = S.movements.filter(function (x) { return (x.kind === 'ingreso' || x.kind === 'retirada') && movementMonth(x) === month; });
     var nIn = mine.filter(function (x) { return x.kind === 'ingreso'; }).length, nOut = mine.length - nIn;
@@ -9342,7 +9434,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '307';
+  var APP_VERSION = '308';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9873,6 +9965,19 @@
       case 'balance-detail':
         S.balanceDetail = !S.balanceDetail;
         renderBalance();
+        break;
+      case 'hist-open':
+        S.histOpen = true;
+        if (!S.histYear) S.histYear = viewMonth().slice(0, 4);
+        renderHistModal();
+        break;
+      case 'hist-close':
+        S.histOpen = false;
+        renderHistModal();
+        break;
+      case 'hist-year':
+        S.histYear = el.getAttribute('data-y');
+        renderHistModal();
         break;
       case 'toggle-transfer':
         S.transferOpen = !S.transferOpen;
