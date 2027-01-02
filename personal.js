@@ -771,7 +771,7 @@
     if (s.transf) {
       html += '<div class="pers-tiles">' + tile('Transferencias con la cuenta común (neto)', s.transf, s.transf >= 0 ? 'pos' : 'neg') + '</div>';
     }
-    html += '<p class="muted">Saldo del mes = ingresos menos gastos del mes. Saldo del banco a fin de mes = lo que trae el extracto hasta ese mes. Las transferencias con la cuenta común no cuentan como ingreso ni gasto: solo aparecen aquí si hay alguna.</p>';
+    html += '<details class="pers-info"><summary>ⓘ Qué significa</summary><p class="muted">Saldo del mes = ingresos menos gastos del mes. Saldo del banco a fin de mes = lo que trae el extracto hasta ese mes. Las transferencias con la cuenta común no cuentan como ingreso ni gasto: solo aparecen aquí si hay alguna.</p></details>';
     var cats = Object.keys(s.byCat).map(function (k) { return { k: k, v: s.byCat[k] }; })
       .filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; });
     var max = cats.length ? cats[0].v : 1;
@@ -788,9 +788,9 @@
     html += '<h3>Revisión de transferencias con la cuenta común</h3>';
     var rv = reviewTransfers(s);
     if (rv.noLink) {
-      html += '<p class="muted">No puedo leer la cuenta común ahora. Abre la app con la sesión iniciada y vuelve a entrar aquí.</p>';
+      html += '<details class="pers-info"><summary>ⓘ Qué significa</summary><p class="muted">No puedo leer la cuenta común ahora. Abre la app con la sesión iniciada y vuelve a entrar aquí.</p></details>';
     } else if (!rv.rows.length) {
-      html += '<p class="muted">No hay transferencias entre cuentas este mes. Si una sale como gasto o ingreso, cámbiala en Extracto a "Transferencia entre cuentas".</p>';
+      html += '<details class="pers-info"><summary>ⓘ Qué significa</summary><p class="muted">No hay transferencias entre cuentas este mes. Si una sale como gasto o ingreso, cámbiala en Extracto a "Transferencia entre cuentas".</p></details>';
     } else {
       var okN = rv.rows.filter(function (x) { return x.hit; }).length;
       html += '<p class="muted">' + okN + ' de ' + rv.rows.length + ' coinciden con la cuenta común (mismo importe, ±3 días).</p>';
@@ -830,7 +830,7 @@
         ' en todo el histórico (' + reviewMonthN + ' en este mes). Pulsa para verlos</button>';
     }
     html += '<div class="card pers-card"><h3>Subir extracto de ING</h3>' +
-      '<p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p>' +
+      '<details class="pers-info"><summary>ⓘ Qué significa</summary><p class="muted">Sube el PDF, el Excel (.xlsx) o el CSV de ING tal cual. Antes de guardar te enseño cuántos movimientos son nuevos. Los que ya estén guardados no se duplican.</p></details>' +
       '<input type="file" id="pers-file" multiple accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     html += uploadsHtml();
     html += dupHtml();
@@ -849,7 +849,7 @@
     html += '<details class="card pers-card pers-collapse"' + (penList.length ? ' open' : '') + '><summary class="btn primary block">Gasto retenido (aún no descontado)' +
       (penList.length ? ' · ' + penList.length + ' este mes' : '') + '</summary>' + penHtml +
       '<form class="form" data-pform="pending">' +
-      '<p class="muted">Cargos que el banco ya muestra pero aún no están en el extracto. Cuando suba el extracto con el cargo real, este se sustituye.</p>' +
+      '<details class="pers-info"><summary>ⓘ Qué significa</summary><p class="muted">Cargos que el banco ya muestra pero aún no están en el extracto. Cuando suba el extracto con el cargo real, este se sustituye.</p></details>' +
       '<label>Fecha<input name="date" type="date" value="' + esc(cur === todayIso().slice(0, 7) ? todayIso() : cur + '-01') + '" required></label>' +
       '<label>Concepto<input name="desc" type="text" maxlength="120" required></label>' +
       '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" placeholder="0,00" required></label>' +
@@ -1053,6 +1053,7 @@
             return '<div class="gx-row"><form class="form" data-pform="lis-edit" data-k="' + lke + '">' +
               '<label>Concepto<input name="name" type="text" maxlength="120" value="' + esc(x.name) + '"></label>' +
               '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" value="' + esc(String(Math.abs(x.cents) / 100).replace('.', ',')) + '"></label>' +
+              '<label>Categoría<select name="category">' + catOptions(x.cat) + '</select></label>' +
               '<button type="submit" class="btn primary block">Guardar cambios</button>' +
               '<button type="button" class="btn block" data-pact="lis-edit-cancel">Cancelar, no cambiar nada</button></form></div>';
           }
@@ -1176,7 +1177,7 @@
   }
   function narHtml() {
     var html = '<div class="card pers-card"><h3>Cuenta Naranja (hucha)</h3>' +
-      '<p class="muted">Subcuenta interna. Sus movimientos no cuentan en Balance, Resumen anual ni en Extracto ING. Sirve para ver cómo se mueve la hucha y si sus traspasos cuadran con ING.</p>' +
+      '<details class="pers-info"><summary>ⓘ Qué significa</summary><p class="muted">Subcuenta interna. Sus movimientos no cuentan en Balance, Resumen anual ni en Extracto ING. Sirve para ver cómo se mueve la hucha y si sus traspasos cuadran con ING.</p></details>' +
       '<input type="file" id="nar-file" multiple accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
     var rows = data.naranja || [];
     if (!rows.length) return html + '<p class="muted">Todavía no hay movimientos de Naranja. Sube los extractos.</p>';
@@ -1334,7 +1335,7 @@
     var todo = pairs.filter(function (p) { return !p.ok; });
     var done = pairs.filter(function (p) { return p.ok; });
     var html = '<div class="card pers-card pers-dups"><h3>Posibles duplicados (' + todo.length + ')</h3>' +
-      '<p class="muted">Mismo día, mismo importe y nombre parecido. Si es el mismo movimiento, borra uno de los dos. Si son compras distintas, pulsa Válido.</p>';
+      '<details class="pers-info"><summary>ⓘ Qué significa</summary><p class="muted">Mismo día, mismo importe y nombre parecido. Si es el mismo movimiento, borra uno de los dos. Si son compras distintas, pulsa Válido.</p></details>';
     if (clear) html += '<button type="button" class="btn danger block" data-pact="dup-clear">Borrar duplicados claros (' + clear + ')</button>';
     if (todo.length) html += '<button type="button" class="btn block" data-pact="dup-all-ok">Validar todos (' + todo.length + ')</button>';
     html += todo.slice(0, 60).map(function (p) {
@@ -1580,15 +1581,21 @@
       var lname = String(fd.get('name') || '').trim();
       var labs = GF.parseEuros(fd.get('amount'));
       if (!lname || labs === null || labs <= 0) { say('Pon un concepto y un importe válido.', true); return; }
+      var lcat = String(fd.get('category') || 'Otros');
       if (lkind2 === 'extracto') {
         var lm = findMov(lref2);
-        if (lm) { lm.cents = (lm.cents < 0 ? -1 : 1) * labs; lm.concept = lname; }
+        if (lm) {
+          lm.cents = (lm.cents < 0 ? -1 : 1) * labs; lm.concept = lname;
+          // Misma regla que en Extracto: la categoría se recuerda para los gastos con el mismo nombre.
+          if (lm.category !== lcat) learn(lm, { category: lcat });
+          lm.category = lcat;
+        }
       } else if (lkind2 === 'extras') {
         var le = data.extras.filter(function (e) { return e.id === lref2; })[0];
-        if (le) { le.desc = lname; le.cents = labs; }
+        if (le) { le.desc = lname; le.cents = labs; le.category = lcat; }
       } else if (lkind2 === 'fijos') {
         var lf = data.fixed.filter(function (x) { return x.id === lref2; })[0];
-        if (lf) { lf.name = lname; lf.cents = labs; }
+        if (lf) { lf.name = lname; lf.cents = labs; lf.category = lcat; }
       }
       lisEdit = null;
       save();

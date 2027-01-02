@@ -1519,6 +1519,10 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-bottom-nav .pers-tab.active svg { filter: drop-shadow(0 0 4px var(--brand)); }
 .pers-bottom-nav .pers-tab span { white-space: normal; text-align: center; }
 .lis-editing { display: block; }
+.pers-info { margin: 4px 0 8px; }
+.pers-info summary { list-style: none; cursor: pointer; color: var(--brand); font-size: 13px; font-weight: 600; display: inline-block; padding: 2px 0; }
+.pers-info summary::-webkit-details-marker { display: none; }
+.pers-info[open] summary { margin-bottom: 4px; }
 .lis-ic { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .lis-ic .icon-btn { width: 30px; height: 30px; }
 .pers-body .gx-row { background: #1E293B; border-color: #334155; color: #fff; }
