@@ -88,7 +88,7 @@
 
   // ---------- datos (solo en este dispositivo) ----------
   function storeKey() { return 'gf_personal_v1_' + uidKey; }
-  function emptyData() { return { movements: [], fixed: [], extras: [], rules: {}, uploads: [] }; }
+  function emptyData() { return { movements: [], fixed: [], extras: [], rules: {}, uploads: [], naranja: [] }; }
   // Las comisiones ("Cobro por comisión…") son siempre un gasto; algunos PDF antiguos las imprimen sin el signo menos.
   function fixSign(concept, cents) {
     return /^cobro por comision/.test(norm(concept)) && cents > 0 ? -cents : cents;
@@ -1026,15 +1026,91 @@
     return '';
   }
 
+  // ---------- Cuenta Naranja (hucha): subcuenta interna ----------
+  // Sus movimientos van aparte (data.naranja): no cambian Balance, Resumen anual ni Extracto ING.
+  function narSaldoAt(limit) {
+    var s = 0;
+    (data.naranja || []).forEach(function (r) { if (r.date <= limit) s += r.cents; });
+    return s;
+  }
+  // Un traspaso de Naranja "coincide" si ING tiene el mismo importe en sentido contrario, con ±3 días.
+  function narMatch(r) {
+    return data.movements.some(function (m) {
+      return !m.pending && m.cents === -r.cents && Math.abs(dayDiff(m.date, r.date)) <= 3;
+    });
+  }
+  function narYears() {
+    var ys = {};
+    (data.naranja || []).forEach(function (r) {
+      var y = r.date.slice(0, 4);
+      var o = ys[y] || (ys[y] = { ent: 0, sal: 0, int: 0 });
+      if (r.cents >= 0) o.ent += r.cents; else o.sal += r.cents;
+      if (/intereses/i.test(r.concept)) o.int += r.cents;
+    });
+    return Object.keys(ys).sort().map(function (y) {
+      return { year: y, ent: ys[y].ent, sal: ys[y].sal, int: ys[y].int, saldo: narSaldoAt(y + '-12-31') };
+    });
+  }
+  // Sube los extractos de Naranja. Las líneas que ya están guardadas no se duplican (misma regla que ING).
+  function onNarFile(input) {
+    var files = Array.prototype.slice.call(input.files || []);
+    input.value = '';
+    if (!files.length) return;
+    var list = [], idx = 0;
+    function finish() {
+      var stored = data.naranja || [];
+      var out = mergeFiles([{ name: 'guardado', rows: stored }].concat(list));
+      var add = out.slice(stored.length);
+      data.naranja = stored.concat(add);
+      save();
+      say(add.length ? add.length + ' movimientos nuevos de Naranja.' : 'No hay movimientos nuevos de Naranja.');
+      render();
+    }
+    function next() {
+      if (idx >= files.length) return finish();
+      var f = files[idx++];
+      say('Leyendo Naranja…');
+      readRows(f, function (err, rows) {
+        if (err) { say(err.message, true); return; }
+        list.push({ name: String(f.name || ''), rows: rows.map(function (r) {
+          return { date: r.date, cents: r.cents, concept: r.concept, raw: r.raw || r.concept, src: String(f.name || '') };
+        }) });
+        next();
+      });
+    }
+    next();
+  }
+  function narHtml() {
+    var html = '<div class="card pers-card"><h3>Cuenta Naranja (hucha)</h3>' +
+      '<p class="muted">Subcuenta interna. Sus movimientos no cuentan en Balance, Resumen anual ni en Extracto ING. Sirve para ver cómo se mueve la hucha y si sus traspasos cuadran con ING.</p>' +
+      '<input type="file" id="nar-file" multiple accept=".pdf,.xlsx,.xls,.csv,.txt"></div>';
+    var rows = data.naranja || [];
+    if (!rows.length) return html + '<p class="muted">Todavía no hay movimientos de Naranja. Sube los extractos.</p>';
+    html += '<h3>Todos los años</h3><table class="pers-table"><thead><tr><th>Año</th><th>Entrada</th><th>Salida</th><th>Intereses</th><th>Saldo a 31/12</th></tr></thead><tbody>' +
+      narYears().map(function (y) {
+        return '<tr><td>' + y.year + '</td><td>' + eur(y.ent) + '</td><td>' + eur(y.sal) + '</td><td>' + eur(y.int) + '</td><td>' + eur(y.saldo) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    var mine = rows.filter(function (r) { return r.date.slice(0, 7) === cur; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    html += '<h3>' + esc(monthLabel(cur)) + '</h3>';
+    if (!mine.length) return html + '<p class="muted">Sin movimientos de Naranja este mes.</p>';
+    html += '<ul>' + mine.map(function (r) {
+      var tag = /intereses/i.test(r.concept) ? 'interés' :
+        (/traspaso|transferencia/i.test(r.concept) ? (narMatch(r) ? 'traspaso, coincide con ING' : 'traspaso, no está en ING') : 'solo en Naranja');
+      return '<li><span>' + esc(isoToEs(r.date)) + ' · ' + esc(r.concept) + '<br><small class="muted">' + esc(tag) + '</small></span>' +
+        '<b>' + eur(r.cents) + '</b></li>';
+    }).join('') + '</ul>';
+    return html + '<button type="button" class="btn danger block pers-card" data-pact="clear-nar">Borrar datos de Naranja</button>';
+  }
   function render() {
     if (!data) return;
-    var tabs = [['balance', 'Balance'], ['resumen', 'Resumen anual'], ['listado', 'Listado'], ['extracto', 'Extracto ING'], ['fijos', 'Fijos'], ['extras', 'Extras']];
+    var tabs = [['balance', 'Balance'], ['resumen', 'Resumen anual'], ['listado', 'Listado'], ['extracto', 'Extracto ING'], ['naranja', 'Naranja'], ['fijos', 'Fijos'], ['extras', 'Extras']];
     $('pers-tabs').innerHTML = tabs.map(function (t) {
       return '<button type="button" class="pers-tab' + (t[0] === tab ? ' active' : '') + '" data-pact="tab" data-ptab="' + t[0] + '">' + t[1] + '</button>';
     }).join('');
     $('pers-month').value = cur;
     var body = tab === 'balance' ? balanceHtml() : tab === 'resumen' ? resumenHtml() : tab === 'listado' ? listadoHtml() :
-      tab === 'extracto' ? extractoHtml() : tab === 'fijos' ? fijosHtml() : extrasHtml();
+      tab === 'extracto' ? extractoHtml() : tab === 'naranja' ? narHtml() : tab === 'fijos' ? fijosHtml() : extrasHtml();
     $('pers-body').innerHTML = (flash ? '<p class="pers-flash">' + esc(flash) + '</p>' : '') + body;
     flash = '';
     var mo = modalHtml();
@@ -1248,6 +1324,13 @@
       say('Movimiento borrado.');
       return render();
     }
+    if (act === 'clear-nar') {
+      if (!window.confirm('¿Borrar los movimientos de Naranja guardados? Los de ING no se tocan.')) return;
+      data.naranja = [];
+      save();
+      say('Datos de Naranja borrados.');
+      return render();
+    }
     if (act === 'clear-statements') {
       if (!window.confirm('¿Borrar los movimientos de extractos guardados? Los fijos, extras y retenidos no se tocan. Después sube el Excel completo una vez.')) return;
       data.movements = data.movements.filter(function (m) { return m.pending; });
@@ -1298,6 +1381,7 @@
     var t = ev.target;
     if (!t || !t.getAttribute) return;
     if (t.id === 'pers-file') return onFile(t);
+    if (t.id === 'nar-file') return onNarFile(t);
     if (t.id === 'pers-month') { cur = t.value || cur; return render(); }
     var what = t.getAttribute('data-pchange');
     if (!what) return;
