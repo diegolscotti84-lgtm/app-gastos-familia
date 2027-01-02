@@ -715,6 +715,17 @@
       return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>';
     }).join('');
   }
+  // Saldo disponible: último saldo del extracto + movimientos manuales posteriores + todos los retenidos.
+  function availableCents(nowB) {
+    var total = nowB ? nowB.balance : 0;
+    data.movements.forEach(function (m) {
+      if (m.balance !== null && m.balance !== undefined) return;
+      if (m.type === 'ignorar') return;
+      if (!m.pending && nowB && m.date <= nowB.date) return;
+      total += m.cents;
+    });
+    return total;
+  }
   function balanceHtml() {
     var s = summary(cur);
     if (!s.movs.length && !s.fs.length && !s.ext.length) {
@@ -723,6 +734,7 @@
     var nowB = bankAt('9999-12-31'), monB = bankAt(cur + '-31');
     var html = '<div class="pers-tiles">' +
       (nowB ? tile('Saldo en tu banco ahora (' + isoToEs(nowB.date) + ')', nowB.balance, nowB.balance >= 0 ? 'pos' : 'neg') : '') +
+      (nowB ? tile('Saldo disponible ahora (con gastos y retenidos)', availableCents(nowB), availableCents(nowB) >= 0 ? 'pos' : 'neg') : '') +
       (monB ? tile('Saldo del banco a fin de ' + monthLabel(cur), monB.balance, monB.balance >= 0 ? 'pos' : 'neg') : '') +
       tile('Ingresos', s.ingresos, 'pos') +
       tile('Gastos', s.gastos, 'neg') +
