@@ -433,7 +433,8 @@
     var ca = codesOf(a), cb = codesOf(b);
     if (ca.length && cb.length && !ca.some(function (x) { return cb.indexOf(x) >= 0; })) return 0;
     var A = canon(a), B = canon(b);
-    if (!A || !B) return 0.6;
+    // Sin nombre en uno de los dos solo se empareja si ambos son Bizum (mismo importe y fecha).
+    if (!A || !B) return (/bizum/i.test(String(a)) && /bizum/i.test(String(b))) ? 0.6 : 0;
     if (A === B) return 1;
     function grams(x) { var g = {}, n = 0; for (var i = 0; i < x.length - 1; i++) { var q = x.substr(i, 2); g[q] = (g[q] || 0) + 1; n++; } return { g: g, n: n }; }
     var GA = grams(A), GB = grams(B), common = 0;
