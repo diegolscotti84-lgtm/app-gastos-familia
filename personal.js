@@ -736,6 +736,10 @@
     return total;
   }
   // Saldo disponible ahora: saldo en tu banco menos los gastos retenidos.
+  // Solo hay saldo disponible distinto del banco si existe algún retenido.
+  function hasPending() {
+    return data.movements.some(function (m) { return m.pending && m.type !== 'ignorar'; });
+  }
   function availableCents(nowB) {
     var total = bankNowCents(nowB);
     data.movements.forEach(function (m) {
@@ -756,7 +760,7 @@
     if (nowB) {
       html += '<div class="pers-tiles pers-tiles-fixed">' +
         tileFix('Saldo en tu banco ahora (' + isoToEs(nowB.date) + ', con tus gastos)', bankNowCents(nowB)) +
-        tileFix('Saldo disponible ahora (con gastos y retenidos)', availableCents(nowB)) + '</div>';
+        (hasPending() ? tileFix('Saldo disponible ahora (con gastos y retenidos)', availableCents(nowB)) : '') + '</div>';
     }
     var tileGo = function (label, cents, cls, lk) {
       return '<button type="button" class="pers-tile pers-tile-go" data-pact="goto-list" data-lk="' + lk + '"><span>' + esc(label) + '</span><b class="' + cls + '">' + eur(cents) + '</b></button>';
