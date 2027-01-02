@@ -49,6 +49,10 @@
   var lisEdit = null;    // fila del Listado que se está editando: 'tipo|id'
   var movEdit = null;    // id del movimiento de ING que se está editando (nombre e importe)
   var narEdit = null;    // índice del movimiento de Naranja que se está renombrando
+  var listSort = 'cat';        // orden del Listado: 'cat' (por categoría) o 'fecha'
+  var listSearchOpen = false;
+  var listQuery = '';
+  var lisOpen = null;          // fila del Listado desplegada para ver el nombre completo
   var confirmDel = null; // borrado con confirmación dentro de la app: 'nar', 'stmt1' o 'stmt2'
   var listCat = '';
   var revScope = 'mes';  // alcance de "Para revisar": mes, año o todo el histórico
@@ -56,6 +60,7 @@
   var resYear = null;      // Resumen anual: año elegido
 
   function $(id) { return document.getElementById(id); }
+  function lnorm(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
   function esc(s) {
     return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -991,8 +996,14 @@
       if (listKind === 'revisar') return x.review && (!listCat || x.cat === listCat);
       return (listKind === 'todos' || x.kind === listKind) && (!listCat || x.cat === listCat);
     });
+    if (listQuery) shown = shown.filter(function (x) { return lnorm(x.name).indexOf(lnorm(listQuery)) >= 0; });
     var total = shown.reduce(function (t, x) { return t + x.cents; }, 0);
-    var html = addMenu + '<div class="filters pers-filters">' +
+    var sortBar = '<div class="lis-bar"><button type="button" class="btn' + (listSort === 'cat' ? ' primary' : '') + '" data-pact="lis-sort" data-s="cat">Por categoría</button>' +
+      '<button type="button" class="btn' + (listSort === 'fecha' ? ' primary' : '') + '" data-pact="lis-sort" data-s="fecha">Por fecha' + (listSort === 'fecha' ? ' ↓' : '') + '</button>' +
+      '<button type="button" class="icon-btn lis-search-btn' + (listSearchOpen ? ' on' : '') + '" data-pact="lis-search" aria-label="Buscar gasto" title="Buscar">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button></div>' +
+      (listSearchOpen ? '<input id="lis-q" data-psearch="1" type="search" class="lis-q" placeholder="Buscar por nombre" value="' + esc(listQuery) + '">' : '');
+    var html = addMenu + sortBar + '<div class="filters pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
       [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['revisar', 'Para revisar']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
@@ -1006,12 +1017,13 @@
     }
     if (!shown.length) return html + '<p class="muted">No hay gastos con este filtro en ' + esc(monthLabel(cur)) + '.</p>';
     var groups = {};
-    shown.forEach(function (x) { (groups[x.cat] = groups[x.cat] || []).push(x); });
+    shown.forEach(function (x) { var gk = listSort === 'fecha' ? 'Todos' : x.cat; (groups[gk] = groups[gk] || []).push(x); });
     Object.keys(groups).map(function (k) {
       return { k: k, rows: groups[k], sum: groups[k].reduce(function (t, x) { return t + x.cents; }, 0) };
     }).sort(function (a, b) { return Math.abs(b.sum) - Math.abs(a.sum); }).forEach(function (g) {
-      html += '<h3 class="cat-head">' + esc(g.k) + ' <small class="muted">(' + eur(Math.abs(g.sum)) + ')</small></h3>' +
-        g.rows.sort(function (x, y) { return (x.date || '') < (y.date || '') ? -1 : 1; }).map(function (x) {
+      var byDate = function (x, y) { return listSort === 'fecha' ? ((x.date || '') < (y.date || '') ? 1 : -1) : ((x.date || '') < (y.date || '') ? -1 : 1); };
+      html += (listSort === 'fecha' ? '' : '<h3 class="cat-head">' + esc(g.k) + ' <small class="muted">(' + eur(Math.abs(g.sum)) + ')</small></h3>') +
+        g.rows.sort(byDate).map(function (x) {
           var lk = x.kind + '|' + x.ref, lke = esc(lk);
           if (confirmDel === 'lis|' + lk) {
             return '<div class="gx-row pers-confirm"><p>¿Borrar "' + esc(x.name) + '"?</p>' +
@@ -1029,7 +1041,7 @@
             (x.date ? '<span class="gx-date">' + esc(isoToEs(x.date)) + '</span>' : '') +
             (x.note ? '<span class="gx-date">' + esc(x.note) + '</span>' : '');
           var ok = x.review && x.id ? '<button type="button" class="btn mini" data-pact="ok-alert" data-id="' + esc(x.id) + '">Verificado</button>' : '';
-          return '<div class="gx-row' + (x.review ? ' pers-mov-review' : '') + '"><div class="gx-top"><div class="gx-main">' +
+          return '<div class="gx-row' + (x.review ? ' pers-mov-review' : '') + (lisOpen === lk ? ' open' : '') + '"><div class="gx-top"><div class="gx-main" data-pact="lis-open" data-k="' + lke + '">' +
             '<div class="gx-title">' + esc(x.name) + '</div><div class="gx-meta">' + meta + '</div>' + (ok ? '<div class="gx-meta">' + ok + '</div>' : '') + '</div>' +
             '<span class="gx-amount ' + (x.cents >= 0 ? 'pos' : 'neg') + '">' + eur(x.cents) + '</span>' +
             '<button type="button" class="gx-pen" data-pact="lis-edit" data-k="' + lke + '" aria-label="Editar" title="Editar">' + PEN_SVG + '</button>' +
@@ -1412,6 +1424,9 @@
     if (act === 'mov-edit-cancel') { movEdit = null; return render(); }
     if (act === 'lis-edit') { lisEdit = el.getAttribute('data-k'); confirmDel = null; return render(); }
     if (act === 'lis-edit-cancel') { lisEdit = null; return render(); }
+    if (act === 'lis-open') { lisOpen = lisOpen === el.getAttribute('data-k') ? null : el.getAttribute('data-k'); return render(); }
+    if (act === 'lis-sort') { listSort = el.getAttribute('data-s'); return render(); }
+    if (act === 'lis-search') { listSearchOpen = !listSearchOpen; if (!listSearchOpen) listQuery = ''; return render(); }
     if (act === 'lis-del') { confirmDel = 'lis|' + el.getAttribute('data-k'); lisEdit = null; return render(); }
     if (act === 'lis-del-yes') {
       var lk = el.getAttribute('data-k'), ci = lk.indexOf('|'), lkind = lk.slice(0, ci), lref = lk.slice(ci + 1);
@@ -1487,6 +1502,15 @@
     }
     save();
     render();
+  });
+
+  document.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (!t || t.getAttribute('data-psearch') === null) return;
+    listQuery = t.value;
+    render();
+    var q = $('lis-q');
+    if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
   });
 
   document.addEventListener('change', function (ev) {

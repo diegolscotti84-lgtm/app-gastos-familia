@@ -1521,6 +1521,17 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .lis-editing { display: block; }
 .lis-ic { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .lis-ic .icon-btn { width: 30px; height: 30px; }
+.pers-body .gx-row { background: #1E293B; border-color: #334155; color: #fff; }
+.pers-body .gx-row .gx-title, .pers-body .gx-row .gx-amount, .pers-body .gx-row .gx-tag, .pers-body .gx-row .gx-date { color: #fff; }
+.pers-body .gx-row .gx-tag { border-color: #64748b; }
+.pers-body .gx-row .gx-pen { color: #fff; border-color: #475569; }
+.pers-body .gx-row .gx-main { cursor: pointer; }
+.lis-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.lis-bar .btn { min-height: 34px; padding: 4px 12px; font-size: 13px; }
+.lis-bar .lis-search-btn { width: 36px; height: 34px; border: 1px solid var(--line); border-radius: 10px; }
+.lis-bar .lis-search-btn.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.lis-bar .lis-search-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.lis-q { width: 100%; margin: 0 0 8px; padding: 9px 12px; border-radius: 10px; font-size: 15px; }
 .pers-body { padding: 8px 10px 24px; }
 .pers-body h3 { font-size: 15px; margin: 14px 0 6px; }
 .pers-card { margin-bottom: 10px; }
