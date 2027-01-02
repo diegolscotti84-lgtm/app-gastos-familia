@@ -1060,6 +1060,21 @@
     a.sources.concat(b.sources).forEach(function (x) { files[x.file] = true; });
     return Object.keys(files).length === 1;
   }
+  // Si un mismo archivo (o el mismo extracto en Excel/PDF) trae dos líneas parecidas el mismo día e importe,
+  // el banco las tiene repetidas: no son duplicados de la app.
+  function bankShowsTwo(g, a) {
+    var perFile = {};
+    g.forEach(function (m) {
+      if (!(similar(m.concept, a.concept) >= 0.6)) return;
+      var seenF = {};
+      (m.sources || []).forEach(function (s) {
+        if (seenF[s.file]) return;
+        seenF[s.file] = true;
+        perFile[s.file] = (perFile[s.file] || 0) + 1;
+      });
+    });
+    return Object.keys(perFile).some(function (f) { return perFile[f] >= 2; });
+  }
   function dupPairs() {
     var groups = {}, out = [];
     data.movements.forEach(function (m) {
@@ -1072,6 +1087,7 @@
       if (g.length < 2) return;
       for (var i = 0; i < g.length; i++) for (var j = i + 1; j < g.length; j++) {
         if (onlyOneFile(g[i], g[j])) continue;
+        if (bankShowsTwo(g, g[i])) continue;
         if (similar(g[i].concept, g[j].concept) >= 0.6) {
           var pr = [g[i], g[j]];
           pr.ok = !!(g[i].dupOk && g[j].dupOk);
