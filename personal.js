@@ -655,7 +655,9 @@
         esc(m.type === 'gasto' ? (m.category || 'Otros') : 'Ingreso') + '</small>' +
         (m.alert ? '<br><small class="pers-warn">mismo día e importe que "' + esc(m.alertOf) + '"</small>' : '') +
         (m.review && m.reviewNote ? '<br><small class="pers-warn">en el extracto: "' + esc(m.reviewNote) + '"</small>' : '') +
-        '<br><button type="button" class="btn mini" data-pact="ok-alert" data-id="' + esc(m.id) + '">Verificado</button></span>' +
+        '<div class="pers-dup-actions"><button type="button" class="btn" data-pact="info" data-id="' + esc(m.id) + '">Origen</button>' +
+        '<button type="button" class="btn danger" data-pact="rev-del" data-id="' + esc(m.id) + '">No es igual: borrar</button>' +
+        '<button type="button" class="btn primary" data-pact="ok-alert" data-id="' + esc(m.id) + '">Es igual: verificado</button></div></span>' +
         '<b class="' + (m.cents < 0 ? 'neg' : 'pos') + '">' + eur(m.cents) + '</b></li>';
     }).join('') + '</ul>';
     return html;
@@ -1141,6 +1143,13 @@
     if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
     if (act === 'catdetail') { catDetail = el.getAttribute('data-cat'); return render(); }
     if (act === 'info') { movInfo = el.getAttribute('data-id'); return render(); }
+    if (act === 'rev-del') {
+      if (!window.confirm('¿Borrar este movimiento? Si vuelves a subir ese extracto, volverá a aparecer.')) return;
+      data.movements = data.movements.filter(function (m) { return m.id !== id; });
+      save();
+      say('Movimiento borrado.');
+      return render();
+    }
     if (act === 'goto-review') { tab = 'listado'; listKind = 'revisar'; revScope = 'todo'; return render(); }
     if (act === 'info-close') { movInfo = null; return render(); }
     if (act === 'cat-close') { catDetail = null; return render(); }
