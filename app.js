@@ -2801,7 +2801,7 @@
   // ---------- Importar extracto Santander (solo borrador: no escribe en movimientos) ----------
   // Formato de cada línea: fecha;descripción;importe;saldo (el saldo es opcional). Fecha dd/mm/aaaa o aaaa-mm-dd.
   function histParseEuro(v) {
-    var t = String(v == null ? '' : v).replace(/[\s€]/g, '');
+    var t = String(v == null ? '' : v).replace(/[\s€]/g, '').replace(/\u2212/g, '-');
     if (!t) return null;
     if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
     var n = Number(t);

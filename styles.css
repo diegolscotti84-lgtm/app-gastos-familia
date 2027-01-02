@@ -1638,3 +1638,8 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .hist-table tr.tot td { font-weight: 700; border-top: 2px solid var(--line); }
 .hist-pos { color: var(--accent); }
 .hist-neg { color: var(--danger); }
+
+/* Importar extracto Santander (solo vista previa, versión 311) */
+.hist-import { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.hist-import input[type=file] { width: 100%; margin: 6px 0 8px; font: inherit; color: var(--ink); }
+.hist-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
