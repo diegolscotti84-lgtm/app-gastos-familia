@@ -1533,6 +1533,7 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .lis-bar .lis-search-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .pers-tiles.pers-tiles-3 { grid-template-columns: repeat(3, 1fr); }
 .pers-tiles.pers-tiles-3 .pers-tile b { font-size: 0.98rem; }
+.pers-tile.pers-tile-go { cursor: pointer; text-align: left; font: inherit; color: inherit; background: var(--card); }
 .pers-tile.pers-tile-fixed { background: #f8fafc; border-color: #f8fafc; color: #0f172a; }
 .pers-tile-fixed span { color: #334155; }
 .pers-tile-fixed b.pos { color: #1d4ed8; }

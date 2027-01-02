@@ -662,7 +662,7 @@
     var scopeName = revScope === 'mes' ? monthLabel(cur) : revScope === 'ano' ? 'el año ' + cur.slice(0, 4) : 'todo el histórico';
     var html = '<div class="card pers-card pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
-      [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['revisar', 'Para revisar']].map(function (o) {
+      [['todos', 'Gastos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['ingresos', 'Ingresos'], ['revisar', 'Para revisar']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
       }).join('') + '</select></label>' +
       '<label>Periodo<select data-pchange="rscope">' +
@@ -758,9 +758,12 @@
         tileFix('Saldo en tu banco ahora (' + isoToEs(nowB.date) + ', con tus gastos)', bankNowCents(nowB)) +
         tileFix('Saldo disponible ahora (con gastos y retenidos)', availableCents(nowB)) + '</div>';
     }
+    var tileGo = function (label, cents, cls, lk) {
+      return '<button type="button" class="pers-tile pers-tile-go" data-pact="goto-list" data-lk="' + lk + '"><span>' + esc(label) + '</span><b class="' + cls + '">' + eur(cents) + '</b></button>';
+    };
     html += '<div class="pers-tiles pers-tiles-3">' +
-      tile('Ingresos', s.ingresos, 'pos') +
-      tile('Gastos', s.gastos, 'neg') +
+      tileGo('Ingresos', s.ingresos, 'pos', 'ingresos') +
+      tileGo('Gastos', s.gastos, 'neg', 'todos') +
       tile('Saldo del mes', s.saldo, s.saldo >= 0 ? 'pos' : 'neg') + '</div>';
     if (monB) {
       html += '<div class="pers-tiles">' + tile('Saldo del banco a fin de ' + monthLabel(cur), monB.balance, monB.balance >= 0 ? 'pos' : 'neg') + '</div>';
@@ -998,13 +1001,19 @@
       items.push({ kind: 'extras', ref: e.id, kindLabel: 'Extra', name: e.desc, date: e.date, note: '', cents: e.cents, cat: e.category || 'Otros' });
     });
     s.movs.forEach(function (m) {
+      if (m.type === 'ingreso') {
+        items.push({ kind: 'ingresos', ref: m.id, kindLabel: 'Ingreso', name: m.concept, date: m.date, id: m.id,
+          note: '', review: false, cents: m.cents, cat: m.category || 'Otros' });
+        return;
+      }
       if (m.type !== 'gasto' || s.matched[m.id]) return;
       items.push({ kind: 'extracto', ref: m.id, kindLabel: 'Extracto', name: m.concept, date: m.date, id: m.id,
         note: m.alert || m.review ? 'revisar' : '', review: !!(m.alert || m.review), cents: -m.cents, cat: m.category || 'Otros' });
     });
     var shown = items.filter(function (x) {
       if (listKind === 'revisar') return x.review && (!listCat || x.cat === listCat);
-      return (listKind === 'todos' || x.kind === listKind) && (!listCat || x.cat === listCat);
+      if (listKind === 'todos') return x.kind !== 'ingresos' && (!listCat || x.cat === listCat);
+      return x.kind === listKind && (!listCat || x.cat === listCat);
     });
     if (listQuery) shown = shown.filter(function (x) { return lnorm(x.name).indexOf(lnorm(listQuery)) >= 0; });
     var total = shown.reduce(function (t, x) { return t + x.cents; }, 0);
@@ -1015,7 +1024,7 @@
       (listSearchOpen ? '<input id="lis-q" data-psearch="1" type="search" class="lis-q" placeholder="Buscar por nombre" value="' + esc(listQuery) + '">' : '');
     var html = addMenu + sortBar + '<div class="filters pers-filters">' +
       '<label>Ver<select data-pchange="lkind">' +
-      [['todos', 'Todos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['revisar', 'Para revisar']].map(function (o) {
+      [['todos', 'Gastos'], ['fijos', 'Fijos'], ['extras', 'Extras'], ['extracto', 'Extracto (sin fijos)'], ['ingresos', 'Ingresos'], ['revisar', 'Para revisar']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === listKind ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
       }).join('') + '</select></label>' +
       '<label>Categoría<select data-pchange="lcat"><option value="">Todas</option>' +
@@ -1436,6 +1445,10 @@
     if (act === 'lis-edit-cancel') { lisEdit = null; return render(); }
     if (act === 'lis-open') { lisOpen = lisOpen === el.getAttribute('data-k') ? null : el.getAttribute('data-k'); return render(); }
     if (act === 'lis-sort') { listSort = el.getAttribute('data-s'); return render(); }
+    if (act === 'goto-list') {
+      tab = 'listado'; listKind = el.getAttribute('data-lk'); listCat = ''; listQuery = ''; listSearchOpen = false; lisOpen = null;
+      return render();
+    }
     if (act === 'lis-search') { listSearchOpen = !listSearchOpen; if (!listSearchOpen) listQuery = ''; return render(); }
     if (act === 'lis-del') { confirmDel = 'lis|' + el.getAttribute('data-k'); lisEdit = null; return render(); }
     if (act === 'lis-del-yes') {
