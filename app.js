@@ -2811,7 +2811,7 @@
   // saldo_tras_movimiento_eur, saldo_calculado, comprobacion) o un texto fecha;descripción;importe;saldo.
   // Solo se preparan para importar las filas con comprobacion OK y fecha anterior al corte.
   var HIST_IMPORT_CUTOFF = '2026-11-26';
-  var HIST_OUT_OF_CUT = 'Fuera del corte (después del 26/11)';
+  var HIST_OUT_OF_CUT = 'Fuera del corte (después del 26/11, no está en la base)';
   function histParseEuro(v) {
     var t = String(v == null ? '' : v).replace(/[\s€]/g, '').replace(/\u2212/g, '-');
     if (!t) return null;
@@ -2903,9 +2903,10 @@
     var from = S.histFrom || '2026-01-01';
     var to = S.histTo || HIST_IMPORT_CUTOFF;
     if (to > HIST_IMPORT_CUTOFF) to = HIST_IMPORT_CUTOFF; // nunca diciembre 2026 ni después
+    // Primero: si ya está en la base, cuenta como «ya existe», esté o no dentro del periodo.
+    if (r.exists) return 'Ya existe (duplicado)';
     if (r.date > HIST_IMPORT_CUTOFF) return HIST_OUT_OF_CUT;
     if (r.date < from || r.date > to) return 'Fuera del periodo elegido';
-    if (r.exists) return 'Ya existe (duplicado)';
     return 'Importable';
   }
   // Vuelve a calcular el estado de todas las filas (al cambiar el periodo).
@@ -2981,10 +2982,10 @@
     var tot = nOk.reduce(function (t, r) { return t + r.cents; }, 0);
     html += '<p class="muted">' + esc(S.histDraftName || 'Archivo') + ': ' + rows.length + ' filas' +
       (rows.dupRemoved ? ' (' + rows.dupRemoved + ' repetidas quitadas)' : '') + '</p>' +
-      '<p><b>Importables: ' + nOk.length + '</b> (' + GF.formatCents(tot) + ' €) · ya existen ' + nEx + ' · a revisar ' + nRev + ' · ya en base ' + nBase + '</p>';
+      '<p><b>Importables: ' + nOk.length + '</b> (' + GF.formatCents(tot) + ' €) · ya existen ' + nEx + ' · a revisar ' + nRev + ' · fuera del corte ' + nBase + '</p>';
     html += '<ul class="hist-list">' + months.map(function (g) {
       return '<li><span>' + esc(monthLabel(g.ym)) + '<small class="muted">' + g.n + ' filas · importables ' + g.importable +
-        ' · ya existen ' + g.exists + ' · a revisar ' + g.revisar + (g.base ? ' · ya en base ' + g.base : '') + '</small></span>' +
+        ' · ya existen ' + g.exists + ' · a revisar ' + g.revisar + (g.base ? ' · fuera del corte ' + g.base : '') + '</small></span>' +
         '<b>' + GF.formatCents(g.total) + ' €</b></li>';
     }).join('') + '</ul>';
     var hasLote = !!localStorage.getItem(HIST_LOTE_KEY);
@@ -9796,7 +9797,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '320';
+  var APP_VERSION = '321';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
