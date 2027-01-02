@@ -422,7 +422,14 @@
     }).join(' ');
   }
   // Parecido entre dos textos de 0 a 1. Sin nombre en uno de los dos (p. ej. Bizum sin persona) basta importe y fecha.
+  // Códigos de pedido (p. ej. Amazon.es*BM7OY9BH5): si dos textos tienen códigos distintos son compras distintas.
+  function codesOf(t) {
+    var m = String(t || '').toUpperCase().match(/[A-Z0-9]{7,}/g) || [];
+    return m.filter(function (w) { return /[A-Z]/.test(w) && /\d/.test(w); });
+  }
   function similar(a, b) {
+    var ca = codesOf(a), cb = codesOf(b);
+    if (ca.length && cb.length && !ca.some(function (x) { return cb.indexOf(x) >= 0; })) return 0;
     var A = canon(a), B = canon(b);
     if (!A || !B) return 0.6;
     if (A === B) return 1;
