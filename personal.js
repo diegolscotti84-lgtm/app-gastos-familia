@@ -1085,7 +1085,8 @@
     var m = findMov(id);
     if (!m) { movInfo = null; return ''; }
     // Todas las líneas guardadas de ese mismo día e importe: aquí eliges cuál borrar.
-    var copies = data.movements.filter(function (x) { return !x.pending && x.date === m.date && x.cents === m.cents; });
+    // El Excel usa la fecha de valor y el PDF la de operación: se busca con hasta 3 días de diferencia.
+    var copies = data.movements.filter(function (x) { return !x.pending && x.cents === m.cents && Math.abs(dayDiff(x.date, m.date)) <= 3; });
     var body = copies.map(function (c, i) {
       var src = c.sources || [];
       var origin = src.length ? src.map(function (x) {
@@ -1095,7 +1096,7 @@
         '<div class="pers-dup-actions"><button type="button" class="btn danger" data-pact="rev-del" data-id="' + esc(c.id) + '">Borrar esta línea</button></div></div>';
     }).join('');
     return '<div class="pers-modal-box pers-detail"><h3>Origen del movimiento</h3>' +
-      '<p class="muted">' + esc(isoToEs(m.date)) + ' · ' + eur(m.cents) + '. Elige cuál de las líneas quieres borrar; la otra se queda.</p>' +
+      '<p class="muted">' + esc(isoToEs(m.date)) + ' · ' + eur(m.cents) + '. Elige cuál de las ' + copies.length + ' líneas quieres borrar; la otra se queda.</p>' +
       body +
       '<div class="item-actions"><button type="button" class="btn primary" data-pact="info-close">Cerrar</button></div></div>';
   }
