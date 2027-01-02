@@ -1572,3 +1572,8 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-rev-top > b { flex: 0 0 auto; white-space: nowrap; }
 .pers-rev-btns { display: flex; gap: 6px; margin-top: 8px; }
 .pers-rev-btns .btn { flex: 1; min-height: 40px; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
+.pers-collapse > summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; min-height: 44px; display: flex; align-items: center; list-style: none; }
+.pers-collapse > summary::-webkit-details-marker { display: none; }
+.pers-collapse > summary::after { content: '▾'; margin-left: auto; color: var(--muted); }
+.pers-collapse[open] > summary::after { content: '▴'; }
+.pers-collapse[open] > summary { margin-bottom: 8px; }

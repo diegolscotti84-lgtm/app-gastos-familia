@@ -789,12 +789,13 @@
     if (data.movements.some(function (m) { return !m.pending; })) {
       html += '<button type="button" class="btn danger block pers-card" data-pact="clear-statements">Borrar extractos guardados (para volver a subir limpio)</button>';
     }
-    html += '<form class="card form pers-card" data-pform="pending"><h3>Gasto retenido (aún no descontado)</h3>' +
+    html += '<details class="card pers-card pers-collapse"><summary>Gasto retenido (aún no descontado)</summary>' +
+      '<form class="form" data-pform="pending">' +
       '<p class="muted">Cargos que el banco ya muestra pero aún no están en el extracto. Cuando suba el extracto con el cargo real, este se sustituye.</p>' +
       '<label>Fecha<input name="date" type="date" value="' + esc(cur === todayIso().slice(0, 7) ? todayIso() : cur + '-01') + '" required></label>' +
       '<label>Concepto<input name="desc" type="text" maxlength="120" required></label>' +
       '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" placeholder="0,00" required></label>' +
-      '<button type="submit" class="btn primary block">Añadir retenido</button></form>';
+      '<button type="submit" class="btn primary block">Añadir retenido</button></form></details>';
     html += '<h3>Movimientos de ' + esc(monthLabel(cur)) + '</h3>';
     html += '<div class="filters pers-filters"><label>Ver<select data-pchange="efilter">' +
       [['todos', 'Ingresos y gastos'], ['ingresos', 'Solo ingresos'], ['gastos', 'Solo gastos']].map(function (o) {
