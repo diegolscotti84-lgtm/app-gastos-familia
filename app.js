@@ -2725,11 +2725,36 @@
       '<h2>Balance histórico</h2><span class="bal-month">' + esc(monthLabel(month)) + '</span>' +
       '<span class="bal-caret">▸</span></div></div>';
   }
+  // Meses del histórico de nómina a nómina. El corte de cada mes es la primera nómina que entra
+  // (Euro Games o Corral). Solo afecta al histórico: el Balance de la pantalla principal no cambia.
+  var HIST_SALARY_RE = /euro\s*games|corral|n[oó]mina\s+diego/i;
+  function histCycleStarts() {
+    var ds = S.movements.filter(function (x) { return x.kind === 'ingreso' && HIST_SALARY_RE.test(x.description || ''); })
+      .map(function (x) { return x.movement_date; }).sort();
+    var starts = [];
+    // Solo cuenta la primera nómina de cada periodo: si otra cae a menos de 20 días, es la misma.
+    ds.forEach(function (d) {
+      if (!starts.length || (Date.parse(d) - Date.parse(starts[starts.length - 1])) / 86400000 >= 20) starts.push(d);
+    });
+    return starts;
+  }
+  // Mes del histórico para una fecha: el periodo que empieza en la última nómina (o antes). Con 15 o más,
+  // la nómina es del mes anterior al que cuenta (ej.: 30/12 cuenta en enero). Un mes elegido a mano (budget_month) manda.
+  function histMonthOfDate(date, budgetMonth, starts) {
+    if (budgetMonth) return budgetMonth;
+    var s = null;
+    for (var i = 0; i < starts.length; i++) { if (starts[i] <= date) s = starts[i]; else break; }
+    if (!s) return date.slice(0, 7); // antes de la primera nómina: mes natural
+    var y = parseInt(s.slice(0, 4), 10), m = parseInt(s.slice(5, 7), 10);
+    if (parseInt(s.slice(8, 10), 10) >= 15) { m++; if (m > 12) { m = 1; y++; } }
+    return y + '-' + (m < 10 ? '0' : '') + m;
+  }
   // Totales de la cuenta común de un mes (misma lógica que la tarjeta "Cuenta común", sin tocarla).
   function commonMonthTotals(ym) {
     var t = { ingreso: 0, gastos: 0, any: false };
+    var starts = histCycleStarts();
     S.movements.forEach(function (x) {
-      if (movementMonth(x) !== ym) return;
+      if (histMonthOfDate(x.movement_date, x.budget_month, starts) !== ym) return;
       if (x.kind === 'ingreso') { t.ingreso += x.amount_cents; t.any = true; return; }
       if (x.kind === 'salida') {
         if (paidByPerson(x) || movOnCard(x)) return; // tarjeta personal o de crédito: no sale de la cuenta común
@@ -2738,7 +2763,7 @@
       if (x.kind === 'retirada') { t.gastos += x.amount_cents; t.any = true; }
     });
     S.housePayments.forEach(function (hp) {
-      if (payMonth(hp) === ym && !hp.paid_by && !houseOnCard(hp)) { t.gastos += hp.amount_cents; t.any = true; }
+      if (histMonthOfDate(hp.paid_on, hp.budget_month, starts) === ym && !hp.paid_by && !houseOnCard(hp)) { t.gastos += hp.amount_cents; t.any = true; }
     });
     t.saldo = t.ingreso - t.gastos;
     return t;
@@ -9797,7 +9822,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '321';
+  var APP_VERSION = '322';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
