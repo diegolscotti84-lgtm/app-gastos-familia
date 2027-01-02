@@ -659,7 +659,7 @@
       }).join('') + '</select></label></div>';
     html += '<p class="muted">' + list.length + ' para revisar en ' + esc(scopeName) + '.</p>';
     if (!list.length) return html + '<p class="muted">No hay movimientos para revisar en este periodo.</p>';
-    if (autoN) html += '<button type="button" class="btn block pers-card" data-pact="rev-auto">Verificar los que coinciden por el nombre (' + autoN + ')</button>';
+    if (autoN) html += '<button type="button" class="btn danger block pers-card" data-pact="rev-auto">Borrar los que coinciden por el nombre (' + autoN + ')</button>';
     html += '<button type="button" class="btn block pers-card" data-pact="ok-all">Verificar todos (' + list.length + ')</button>';
     html += list.map(function (m) {
       return '<div class="pers-rev">' +
@@ -1233,10 +1233,11 @@
       return render();
     }
     if (act === 'rev-auto') {
-      var nAuto = 0;
-      data.movements.forEach(function (m) { if (revMatch(m) && sameByPrefix(m)) { m.alert = false; m.review = false; nAuto++; } });
+      var nAuto = data.movements.filter(function (m) { return revMatch(m) && sameByPrefix(m); }).length;
+      if (!window.confirm('¿Borrar ' + nAuto + ' movimientos? Son el mismo pago con otro nombre en el PDF. Si luego subes ese PDF, volverá a entrar una sola vez.')) return;
+      data.movements = data.movements.filter(function (m) { return !(revMatch(m) && sameByPrefix(m)); });
       save();
-      say('Verificados por nombre: ' + nAuto + '.');
+      say('Borrados: ' + nAuto + '.');
       return render();
     }
     if (act === 'ok-all') {
