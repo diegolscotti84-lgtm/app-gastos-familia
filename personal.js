@@ -639,7 +639,8 @@
   function sameByPrefix(m) {
     if (!m.review || !m.reviewNote) return false;
     var a = canon(m.concept), b = canon(m.reviewNote);
-    if (!a || !b) return false;
+    // Bizum sin nombre en el extracto ("Transferencia BIZUM recibida") es el mismo Bizum que el guardado con nombre.
+    if (!a || !b) return /bizum/i.test(String(m.concept)) && /bizum/i.test(String(m.reviewNote));
     var short = a.length <= b.length ? a : b;
     if (short.length < 5) return false;
     return a.indexOf(b) === 0 || b.indexOf(a) === 0;
