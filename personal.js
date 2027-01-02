@@ -46,6 +46,7 @@
   var catDetail = null;  // categoría abierta en el detalle (emergente)
   var movInfo = null;    // movimiento cuyo origen se ve (emergente)
   var listKind = 'todos';
+  var movEdit = null;    // id del movimiento de ING que se está editando (nombre e importe)
   var narEdit = null;    // índice del movimiento de Naranja que se está renombrando
   var confirmDel = null; // borrado con confirmación dentro de la app: 'nar', 'stmt1' o 'stmt2'
   var listCat = '';
@@ -832,7 +833,12 @@
         : (m.review ? '<div class="pers-alert"><small>Nombre distinto en el extracto: "' + esc(m.reviewNote) +
         '"</small> <button type="button" class="btn mini" data-pact="ok-alert" data-id="' + id + '">Verificado</button></div>' : '');
       var penTag = m.pending ? ' <small class="pers-warn">retenido</small>' : '';
-      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : (m.review ? ' pers-mov-review' : '')) + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + ' <button type="button" class="btn mini" data-pact="info" data-id="' + id + '">Origen</button>' + '<small>' + esc(isoToEs(m.date)) +
+      var pencilM = ' <button type="button" class="btn mini" data-pact="mov-edit" data-id="' + id + '" aria-label="Editar nombre e importe" title="Editar">✎</button>';
+      var movForm = movEdit === m.id ?
+        '<form class="form" data-pform="mov-edit" data-id="' + id + '"><label>Concepto<input name="name" type="text" maxlength="120" value="' + esc(m.concept) + '" required></label>' +
+        '<label>Importe (€)<input name="amount" type="text" inputmode="decimal" value="' + esc(String(Math.abs(m.cents) / 100).replace('.', ',')) + '" required></label>' +
+        '<button type="submit" class="btn primary">Guardar</button> <button type="button" class="btn" data-pact="mov-edit-cancel">Cancelar</button></form>' : '';
+      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : (m.review ? ' pers-mov-review' : '')) + '">' + alertHtml + movForm + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + pencilM + ' <button type="button" class="btn mini" data-pact="info" data-id="' + id + '">Origen</button>' + '<small>' + esc(isoToEs(m.date)) +
         (m.balance !== null && m.balance !== undefined ? ' · saldo ' + eur(m.balance) : '') + '</small></div>' +
         '<b class="' + (m.cents >= 0 ? 'pos' : 'neg') + '">' + eur(m.cents) + '</b></div>' +
         '<div class="pers-mov-sel">' + typeSel + catSel + '</div>' +
@@ -1361,6 +1367,8 @@
     if (act === 'del-no') { confirmDel = null; return render(); }
     if (act === 'nar-edit') { narEdit = parseInt(el.getAttribute('data-i'), 10); return render(); }
     if (act === 'nar-edit-cancel') { narEdit = null; return render(); }
+    if (act === 'mov-edit') { movEdit = id; return render(); }
+    if (act === 'mov-edit-cancel') { movEdit = null; return render(); }
     if (act === 'pen-done') {
       var pm = findMov(id);
       if (!pm || !pm.pending) return;
@@ -1453,6 +1461,19 @@
     if (!kind) return;
     ev.preventDefault();
     var fd = new FormData(f);
+    if (kind === 'mov-edit') {
+      var em = findMov(f.getAttribute('data-id'));
+      var ename = String(fd.get('name') || '').trim();
+      var eabs = GF.parseEuros(fd.get('amount'));
+      if (!em || !ename || eabs === null || eabs <= 0) { say('Pon un concepto y un importe válido.', true); return; }
+      // Mantiene el signo del movimiento: un gasto sigue siendo negativo.
+      em.cents = (em.cents < 0 ? -1 : 1) * eabs;
+      em.concept = ename;
+      movEdit = null;
+      save();
+      say('Movimiento actualizado.');
+      return render();
+    }
     if (kind === 'nar-name') {
       var ni = parseInt(f.getAttribute('data-i'), 10), nm = String(fd.get('name') || '').trim();
       if (!nm || !data.naranja[ni]) { say('Pon un nombre.', true); return; }
