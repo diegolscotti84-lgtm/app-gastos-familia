@@ -828,6 +828,7 @@ main { padding-bottom: calc(100px + var(--safe-bottom)); }
 .bal-switch { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-weight: 600; cursor: pointer; }
 .bal-switch input { width: 20px; height: 20px; margin: 0; }
 .bal-mode { margin: 0 0 4px; font-size: 12px; }
+.bal-falta { margin: 2px 0 6px; font-size: 11px; }
 .bal-tile.pers .bal-v { color: #9a4a0c; }
 [data-theme="dark"] .bal-tile.pers .bal-v { color: #ffb47a; }
 .bal-table tr.personal .bal-a { color: #9a4a0c; }

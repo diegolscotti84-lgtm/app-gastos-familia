@@ -1912,17 +1912,12 @@
     var opening = openingBalance(month);
     var saldoComun = opening + tin - tret - tfijo - textra;
     var saldo = saldoComun - tpers;
-    // Gastos fijos del mes que aún no están pagados: lo que falta por salir.
-    var pend = 0;
-    houseEntries(month).forEach(function (en) { if (!housePaymentOf(en.item.id, month)) pend += en.amount; });
-
     var html = '<div class="card">' + monthNavHtml(month) +
       '<div class="bal-top-h"><h2>Balance · ' + esc(monthLabel(month)) + '</h2>' +
       '<button type="button" class="info-btn bal-info-btn' + (S.balInfo.top ? ' on' : '') + '" data-action="toggle-bal-info" data-key="top" aria-label="Qué significa" title="Qué significa">i</button></div>' +
       (S.balInfo.top ? '<div class="bal-info">' +
         '<p>Es el dinero de la <b>cuenta común (Santander)</b> en este mes.</p>' +
         '<p><b>Saldo inicial</b> (si lo pones abajo) + <b>Entradas</b> (lo que ingresáis) − <b>Gastos fijos</b> y <b>Gastos extra</b> pagados desde la cuenta − <b>Salidas</b> (dinero que pasáis a vuestra cuenta) = <b>Saldo actual</b>.</p>' +
-        '<p><b>Gastos fijos pendientes</b>: lo que aún falta por salir este mes. El <b>saldo previsto</b> es cómo quedará la cuenta cuando salgan.</p>' +
         '<p>Los avisos naranjas son gastos personales (de una sola persona) que salieron del Santander. Los de gastos fijos (seguros…) ya van dentro de lo que transfiere su dueño, así que no hay que devolverlos otra vez. Pulsa el aviso para verlos y marca «Cubierto con el aporte de…» para que deje de salir.</p>' +
         '<p><b>Detalle</b> muestra cada movimiento y cómo va cambiando el saldo.</p></div>' : '') +
       (SHOW_PERSONAL_CARDS ? '<label class="bal-switch"><input type="checkbox" data-bal-personal' + (incl ? ' checked' : '') + '>' +
@@ -1943,7 +1938,7 @@
         '<div class="bal-tile"><div class="bal-l">Saldo Santander</div><div class="bal-v">' + GF.formatCents(saldoComun) + '</div></div></div>' : '') +
       '<div class="bal-tile total wide' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-l">' + (incl ? 'Saldo con tarjetas' : 'Saldo actual cuenta común') + '</div><div class="bal-v">' + GF.formatCents(saldo) + '</div></div>' +
       '</div>' +
-      '<p class="muted">Gastos fijos pendientes de pagar este mes: <b>' + GF.formatCents(pend) + '</b> · saldo previsto: <b>' + GF.formatCents(saldo - pend) + '</b></p>' +
+      faltaDeCadaUnoHtml(month) +
       (SHOW_PERSONAL_CARDS && !incl && personal.length ? '<p class="muted">Hay ' + personal.length + (personal.length === 1 ? ' gasto' : ' gastos') + ' con tarjetas personales este mes (' +
         GF.formatCents(personal.reduce(function (t, x) { return t + x.amount_cents; }, 0)) + '). Enciende el interruptor para verlos.</p>' : '') +
       superCardNoticeHtml(month) +
@@ -2704,6 +2699,23 @@
         return '<tr><td>' + esc(fmtDate(x.movement_date)) + ' · ' + esc(x.description || 'Salida') + ' <span class="bal-s">salida</span></td><td class="num">−' + GF.formatCents(x.amount_cents) + '</td></tr>';
       }).join('') +
       '<tr class="share-tot"><td>' + (outs.length ? 'Ha ingresado, menos sus salidas' : 'Ha ingresado') + '</td><td class="num">' + GF.formatCents(have) + '</td></tr></tbody></table></div>';
+  }
+
+  // Lo que le falta a cada uno por ingresar en la cuenta común: lo que le toca menos lo ingresado (mismo cálculo que la barra "faltan").
+  // Sin línea si nadie tiene nada que poner.
+  function faltaDeCadaUnoHtml(month) {
+    var parts = [];
+    S.members.forEach(function (m) {
+      var have = 0;
+      S.movements.forEach(function (x) {
+        if (movementMonth(x) !== month || x.member_id !== m.user_id) return;
+        if (x.kind === 'ingreso') have += x.amount_cents;
+        else if (x.kind === 'retirada') have -= x.amount_cents;
+      });
+      var miss = Math.max(0, transferTotalFor(m.user_id, month) - have);
+      if (miss > 0) parts.push('Falta ' + GF.formatCents(miss) + ' de ' + esc(m.display_name));
+    });
+    return parts.length ? '<p class="muted bal-falta">' + parts.join(' · ') + '</p>' : '';
   }
 
   // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
