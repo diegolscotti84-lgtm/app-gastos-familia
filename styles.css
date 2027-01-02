@@ -1577,3 +1577,4 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-collapse > summary::after { content: '▾'; margin-left: auto; color: var(--muted); }
 .pers-collapse[open] > summary::after { content: '▴'; }
 .pers-collapse[open] > summary { margin-bottom: 8px; }
+.pers-copy { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin: 8px 0; }

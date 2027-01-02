@@ -1084,38 +1084,20 @@
   function movInfoHtml(id) {
     var m = findMov(id);
     if (!m) { movInfo = null; return ''; }
-    var src = m.sources || [];
-    var body = src.length ? src.map(function (x) {
-      return '<div class="pers-src"><small class="muted">Archivo: ' + esc(x.file || 'desconocido') + '</small><div>' + esc(x.raw || '') + '</div></div>';
-    }).join('') : '<p class="muted">Sin registro de origen. Se guardó antes de la 2.63: vuelve a subir ese archivo para verlo.</p>';
+    // Todas las líneas guardadas de ese mismo día e importe: aquí eliges cuál borrar.
+    var copies = data.movements.filter(function (x) { return !x.pending && x.date === m.date && x.cents === m.cents; });
+    var body = copies.map(function (c, i) {
+      var src = c.sources || [];
+      var origin = src.length ? src.map(function (x) {
+        return '<div class="pers-src"><small class="muted">Archivo: ' + esc(x.file || 'desconocido') + '</small><div>' + esc(x.raw || '') + '</div></div>';
+      }).join('') : '<p class="muted">Sin registro de origen (guardado antes de la 2.63).</p>';
+      return '<div class="pers-copy"><b>Línea ' + (i + 1) + ': ' + esc(c.concept) + '</b>' + origin +
+        '<div class="pers-dup-actions"><button type="button" class="btn danger" data-pact="rev-del" data-id="' + esc(c.id) + '">Borrar esta línea</button></div></div>';
+    }).join('');
     return '<div class="pers-modal-box pers-detail"><h3>Origen del movimiento</h3>' +
-      '<p><b>' + esc(m.concept) + '</b><br><small class="muted">' + esc(isoToEs(m.date)) + ' · ' + eur(m.cents) + '</small></p>' +
-      '<h4>Texto en el extracto</h4>' + body +
+      '<p class="muted">' + esc(isoToEs(m.date)) + ' · ' + eur(m.cents) + '. Elige cuál de las líneas quieres borrar; la otra se queda.</p>' +
+      body +
       '<div class="item-actions"><button type="button" class="btn primary" data-pact="info-close">Cerrar</button></div></div>';
-  }
-  // Duplicado claro: mismo día e importe, uno viene del Excel y el otro del PDF (archivos distintos) y un nombre
-  // es el comienzo del otro (el PDF lo corta). Se borra el nombre más corto.
-  function clearLoser(pr) {
-    var a = pr[0], b = pr[1];
-    if (!a.sources || !b.sources || !a.sources.length || !b.sources.length) return null;
-    var fa = {}, fb = {};
-    a.sources.forEach(function (x) { fa[x.file] = true; });
-    b.sources.forEach(function (x) { fb[x.file] = true; });
-    if (Object.keys(fa).some(function (f) { return fb[f]; })) return null;
-    var ca = canon(a.concept), cb = canon(b.concept);
-    if (!ca || !cb) return null;
-    var shortOne = ca.length <= cb.length ? ca : cb;
-    if (shortOne.length < 5) return null;
-    if (ca.indexOf(cb) === 0 || cb.indexOf(ca) === 0) return ca.length < cb.length ? a : b;
-    return null;
-  }
-  function clearDupes() {
-    var losers = {}, n = 0;
-    dupPairs().forEach(function (pr) {
-      var l = clearLoser(pr);
-      if (l && !losers[l.id]) { losers[l.id] = true; n++; }
-    });
-    return { losers: losers, n: n };
   }
   function dupHtml() {
     var pairs = dupPairs();
