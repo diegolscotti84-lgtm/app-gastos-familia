@@ -788,7 +788,7 @@
     html += uploadsHtml();
     html += dupHtml();
     if (data.movements.some(function (m) { return !m.pending; })) {
-      html += '<button type="button" class="btn danger block pers-card" data-pact="clear-statements">Borrar extractos guardados (para volver a subir limpio)</button>';
+      html += '<p class="pers-card"><button type="button" class="btn danger" data-pact="clear-statements">Borrar extractos guardados</button></p>';
     }
     html += '<details class="card pers-card pers-collapse"><summary>Gasto retenido (aún no descontado)</summary>' +
       '<form class="form" data-pform="pending">' +
@@ -1332,7 +1332,8 @@
       return render();
     }
     if (act === 'clear-statements') {
-      if (!window.confirm('¿Borrar los movimientos de extractos guardados? Los fijos, extras y retenidos no se tocan. Después sube el Excel completo una vez.')) return;
+      if (!window.confirm('¿Borrar los movimientos de extractos guardados? Los fijos, extras y retenidos no se tocan.')) return;
+      if (!window.confirm('Segunda confirmación: se borran todos los movimientos de ING importados. ¿Seguro?')) return;
       data.movements = data.movements.filter(function (m) { return m.pending; });
       data.uploads = [];
       save();
