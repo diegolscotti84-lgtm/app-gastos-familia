@@ -2756,11 +2756,19 @@
     return out;
   }
   function histModalHtml() {
-    var y = S.histYear || viewMonth().slice(0, 4);
+    var years0 = [];
+    for (var yy0 = HIST_FIRST_YEAR; yy0 <= HIST_LAST_YEAR; yy0++) {
+      if (histYearTotals(String(yy0)).meses.length) years0.push(String(yy0));
+    }
+    // Año elegido: el que se pulsó si tiene datos; si no, el último año con datos.
+    var y = years0.indexOf(S.histYear) >= 0 ? S.histYear : (years0[years0.length - 1] || viewMonth().slice(0, 4));
     var yt = histYearTotals(y);
     var tIn = yt.ingresos, tGa = yt.gastos, bal = tIn - tGa;
+    // Solo años con datos en la cuenta común (de 2019 a 2027); los que no tienen movimientos no salen.
     var years = [];
-    for (var yy = HIST_FIRST_YEAR; yy <= HIST_LAST_YEAR; yy++) years.push(String(yy));
+    for (var yy = HIST_FIRST_YEAR; yy <= HIST_LAST_YEAR; yy++) {
+      if (histYearTotals(String(yy)).meses.length) years.push(String(yy));
+    }
     var html = '<div class="hist-box" role="dialog" aria-label="Balance histórico">' +
       '<div class="hist-top"><b>Balance histórico</b><button type="button" class="btn mini" data-action="hist-close">✕ Cerrar</button></div>' +
       '<div class="hist-years">' + years.map(function (k) {
@@ -9622,7 +9630,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '313';
+  var APP_VERSION = '314';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
