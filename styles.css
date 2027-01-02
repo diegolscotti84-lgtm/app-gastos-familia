@@ -1566,3 +1566,9 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .pers-dup-actions { justify-content: space-between !important; }
 .pers-dup-actions .btn { min-height: 44px; padding: 8px 14px; font-size: 15px; }
 .pers-dup-ok-btn { margin-left: auto; }
+.pers-rev { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pers-rev-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.pers-rev-text { flex: 1; min-width: 0; word-break: break-word; }
+.pers-rev-top > b { flex: 0 0 auto; white-space: nowrap; }
+.pers-rev-btns { display: flex; gap: 6px; margin-top: 8px; }
+.pers-rev-btns .btn { flex: 1; min-height: 40px; padding: 6px 4px; font-size: 13px; white-space: nowrap; }

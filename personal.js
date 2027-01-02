@@ -650,16 +650,17 @@
     html += '<p class="muted">' + list.length + ' para revisar en ' + esc(scopeName) + '.</p>';
     if (!list.length) return html + '<p class="muted">No hay movimientos para revisar en este periodo.</p>';
     html += '<button type="button" class="btn block pers-card" data-pact="ok-all">Verificar todos (' + list.length + ')</button>';
-    html += '<ul class="pers-list">' + list.map(function (m) {
-      return '<li><span>' + esc(m.concept) + '<br><small class="muted">' + esc(isoToEs(m.date)) + ' · ' +
+    html += list.map(function (m) {
+      return '<div class="pers-rev">' +
+        '<div class="pers-rev-top"><div class="pers-rev-text"><b>' + esc(m.concept) + '</b><br><small class="muted">' + esc(isoToEs(m.date)) + ' · ' +
         esc(m.type === 'gasto' ? (m.category || 'Otros') : 'Ingreso') + '</small>' +
         (m.alert ? '<br><small class="pers-warn">mismo día e importe que "' + esc(m.alertOf) + '"</small>' : '') +
         (m.review && m.reviewNote ? '<br><small class="pers-warn">en el extracto: "' + esc(m.reviewNote) + '"</small>' : '') +
-        '<div class="pers-dup-actions"><button type="button" class="btn" data-pact="info" data-id="' + esc(m.id) + '">Origen</button>' +
-        '<button type="button" class="btn danger" data-pact="rev-del" data-id="' + esc(m.id) + '">No es igual: borrar</button>' +
-        '<button type="button" class="btn primary" data-pact="ok-alert" data-id="' + esc(m.id) + '">Es igual: verificado</button></div></span>' +
-        '<b class="' + (m.cents < 0 ? 'neg' : 'pos') + '">' + eur(m.cents) + '</b></li>';
-    }).join('') + '</ul>';
+        '</div><b class="' + (m.cents < 0 ? 'neg' : 'pos') + '">' + eur(m.cents) + '</b></div>' +
+        '<div class="pers-rev-btns"><button type="button" class="btn" data-pact="info" data-id="' + esc(m.id) + '">Origen</button>' +
+        '<button type="button" class="btn danger" data-pact="rev-del" data-id="' + esc(m.id) + '">No es igual</button>' +
+        '<button type="button" class="btn primary" data-pact="ok-alert" data-id="' + esc(m.id) + '">Es igual</button></div></div>';
+    }).join('');
     return html;
   }
   function dayDiff(a, b) { return (Date.parse(a) - Date.parse(b)) / 86400000; }
