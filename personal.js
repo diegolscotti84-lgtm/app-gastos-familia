@@ -800,6 +800,7 @@
       penList.map(function (m) {
         return '<div class="pers-mov"><div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b><small>' + esc(isoToEs(m.date)) + '</small></div>' +
           '<b class="neg">' + eur(m.cents) + '</b></div>' +
+          '<button type="button" class="btn mini" data-pact="pen-done" data-id="' + esc(m.id) + '">Pasar a gasto de hoy</button> ' +
           '<button type="button" class="btn mini danger" data-pact="del-mov" data-id="' + esc(m.id) + '">Quitar</button></div>';
       }).join('') : '';
     html += '<details class="card pers-card pers-collapse"' + (penList.length ? ' open' : '') + '><summary class="btn primary block">Gasto retenido (aún no descontado)' +
@@ -1360,6 +1361,16 @@
     if (act === 'del-no') { confirmDel = null; return render(); }
     if (act === 'nar-edit') { narEdit = parseInt(el.getAttribute('data-i'), 10); return render(); }
     if (act === 'nar-edit-cancel') { narEdit = null; return render(); }
+    if (act === 'pen-done') {
+      var pm = findMov(id);
+      if (!pm || !pm.pending) return;
+      // El cargo ya está descontado en ING: pasa a gasto normal con la fecha de hoy.
+      pm.pending = false;
+      pm.date = todayIso();
+      save();
+      say('Retenido pasado a gasto de hoy.');
+      return render();
+    }
     if (act === 'clear-nar') { confirmDel = 'nar'; return render(); }
     if (act === 'clear-nar-yes') {
       confirmDel = null;
