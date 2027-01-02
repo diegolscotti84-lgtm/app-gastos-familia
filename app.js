@@ -2725,11 +2725,36 @@
       '<h2>Balance histórico</h2><span class="bal-month">' + esc(monthLabel(month)) + '</span>' +
       '<span class="bal-caret">▸</span></div></div>';
   }
+  // Meses del histórico de nómina a nómina. El corte de cada mes es la primera nómina que entra
+  // (Euro Games o Corral). Solo afecta al histórico: el Balance de la pantalla principal no cambia.
+  var HIST_SALARY_RE = /euro\s*games|corral|n[oó]mina\s+diego/i;
+  function histCycleStarts() {
+    var ds = S.movements.filter(function (x) { return x.kind === 'ingreso' && HIST_SALARY_RE.test(x.description || ''); })
+      .map(function (x) { return x.movement_date; }).sort();
+    var starts = [];
+    // Solo cuenta la primera nómina de cada periodo: si otra cae a menos de 20 días, es la misma.
+    ds.forEach(function (d) {
+      if (!starts.length || (Date.parse(d) - Date.parse(starts[starts.length - 1])) / 86400000 >= 20) starts.push(d);
+    });
+    return starts;
+  }
+  // Mes del histórico para una fecha: el periodo que empieza en la última nómina (o antes). Con 15 o más,
+  // la nómina es del mes anterior al que cuenta (ej.: 30/12 cuenta en enero). Un mes elegido a mano (budget_month) manda.
+  function histMonthOfDate(date, budgetMonth, starts) {
+    if (budgetMonth) return budgetMonth;
+    var s = null;
+    for (var i = 0; i < starts.length; i++) { if (starts[i] <= date) s = starts[i]; else break; }
+    if (!s) return date.slice(0, 7); // antes de la primera nómina: mes natural
+    var y = parseInt(s.slice(0, 4), 10), m = parseInt(s.slice(5, 7), 10);
+    if (parseInt(s.slice(8, 10), 10) >= 15) { m++; if (m > 12) { m = 1; y++; } }
+    return y + '-' + (m < 10 ? '0' : '') + m;
+  }
   // Totales de la cuenta común de un mes (misma lógica que la tarjeta "Cuenta común", sin tocarla).
   function commonMonthTotals(ym) {
     var t = { ingreso: 0, gastos: 0, any: false };
+    var starts = histCycleStarts();
     S.movements.forEach(function (x) {
-      if (movementMonth(x) !== ym) return;
+      if (histMonthOfDate(x.movement_date, x.budget_month, starts) !== ym) return;
       if (x.kind === 'ingreso') { t.ingreso += x.amount_cents; t.any = true; return; }
       if (x.kind === 'salida') {
         if (paidByPerson(x) || movOnCard(x)) return; // tarjeta personal o de crédito: no sale de la cuenta común
@@ -2738,7 +2763,7 @@
       if (x.kind === 'retirada') { t.gastos += x.amount_cents; t.any = true; }
     });
     S.housePayments.forEach(function (hp) {
-      if (payMonth(hp) === ym && !hp.paid_by && !houseOnCard(hp)) { t.gastos += hp.amount_cents; t.any = true; }
+      if (histMonthOfDate(hp.paid_on, hp.budget_month, starts) === ym && !hp.paid_by && !houseOnCard(hp)) { t.gastos += hp.amount_cents; t.any = true; }
     });
     t.saldo = t.ingreso - t.gastos;
     return t;
@@ -2988,7 +3013,7 @@
         ' · ya existen ' + g.exists + ' · a revisar ' + g.revisar + (g.base ? ' · fuera del corte ' + g.base : '') + '</small></span>' +
         '<b>' + GF.formatCents(g.total) + ' €</b></li>';
     }).join('') + '</ul>';
-    var hasLote = !!localStorage.getItem(HIST_LOTE_KEY);
+    var hasLote = histLotes().length > 0;
     html += '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-xlsx">Descargar Excel de vista previa</button>' +
       '<button type="button" class="btn" data-action="hist-clear">Quitar archivo</button></div>' +
       '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-import"' + (nOk.length ? '' : ' disabled') + '>Importar ' + nOk.length + ' movimientos a la cuenta común</button>' +
@@ -3059,6 +3084,17 @@
 
   // ---------- Escritura del lote de importación (revertible) ----------
   var HIST_LOTE_KEY = 'gf_hist_lote';
+  // Lista de lotes importados (el último es el que se revierte). Antes era un solo lote: se convierte al leerlo.
+  function histLotes() {
+    var v = null;
+    try { v = JSON.parse(localStorage.getItem(HIST_LOTE_KEY) || 'null'); } catch (e) { v = null; }
+    if (!v) return [];
+    return Array.isArray(v) ? v : [v];
+  }
+  function histSaveLotes(list) {
+    if (list.length) localStorage.setItem(HIST_LOTE_KEY, JSON.stringify(list));
+    else localStorage.removeItem(HIST_LOTE_KEY);
+  }
   // Fotografía de diciembre 2026 y enero 2027: movimientos por tipo y saldos iniciales guardados.
   function histSnapshot() {
     var snap = {};
@@ -3086,7 +3122,6 @@
   function histImportNow() {
     var rows = (S.histDraft || []).filter(function (r) { return r.status === 'Importable' && r.date <= HIST_IMPORT_CUTOFF; });
     if (!rows.length) { toast('No hay filas importables', true); return; }
-    if (localStorage.getItem(HIST_LOTE_KEY)) { toast('Ya hay una importación: revértela antes de otra', true); return; }
     if (!window.confirm('¿Importar ' + rows.length + ' movimientos a la cuenta común (hasta el 26/11/2026)?')) return;
     var lote = new Date().toISOString();
     var me = meId();
@@ -3105,7 +3140,7 @@
       })(payload.slice(i, i + 150));
     }
     // La marca del lote se guarda antes de escribir, para poder revertir aunque falle a medias.
-    localStorage.setItem(HIST_LOTE_KEY, JSON.stringify({ lote: lote, n: payload.length }));
+    histSaveLotes(histLotes().concat([{ lote: lote, n: payload.length }]));
     toast('Importando ' + payload.length + ' movimientos…');
     chain.then(function () {
       return loadAll();
@@ -3126,13 +3161,13 @@
   }
   // Revierte el último lote: borra solo los movimientos con esa marca de creación.
   function histRevertLote(silent) {
-    var info = null;
-    try { info = JSON.parse(localStorage.getItem(HIST_LOTE_KEY) || 'null'); } catch (e) { info = null; }
+    var list = histLotes();
+    var info = list[list.length - 1];
     if (!info) { if (!silent) toast('No hay importación que revertir'); return Promise.resolve(); }
     return sb.from('account_movements').delete().eq('household_id', S.householdId).eq('created_at', info.lote)
       .then(function (r) {
         if (r.error) throw r.error;
-        localStorage.removeItem(HIST_LOTE_KEY);
+        histSaveLotes(list.slice(0, -1));
         return loadAll();
       }).then(function () {
         if (!silent) toast('Importación revertida');
@@ -9797,7 +9832,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '321';
+  var APP_VERSION = '322';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
