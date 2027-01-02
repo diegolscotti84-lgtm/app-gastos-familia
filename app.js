@@ -7065,14 +7065,14 @@
         '<button type="button" class="btn block" data-action="clear-common-personal">✕ Quitar filtro y ver todos</button></div>';
       if (!entries.length) html += '<p class="empty">No hay gastos personales pagados con la cuenta común este mes.</p>';
     }
-    // Totales del mes (versión 307), con el mismo formato que los de Gastos Extra: total del mes y total pendiente.
+    // Totales del mes (versión 308), con el mismo formato que los de Gastos Extra: total del mes y total pendiente.
     if (!wf) {
       var mt = houseMonthTotals(month);
-      html += '<div id="casa-totals" class="extra-totals xt-grid">' +
-        '<div class="xt-box xt-main"><span class="xt-lbl"><span class="acc-tag t-fijo">Total de gastos fijos del mes</span></span>' +
+      html += '<div id="casa-totals" class="extra-totals xt-grid casa-xt">' +
+        '<div class="xt-box xt-main"><span class="xt-lbl"><span class="acc-tag t-extra">Total de gastos fijos del mes</span></span>' +
         '<b class="xt-amt">' + GF.formatCents(mt.total) + '</b>' +
         '<span class="xt-sub">✔ ' + mt.nPaid + '/' + (mt.nPaid + mt.nPend) + ' pagados</span></div>' +
-        '<div class="xt-box"><span class="xt-lbl"><span class="acc-tag t-fijo">Total pendiente</span></span>' +
+        '<div class="xt-box"><span class="xt-lbl"><span class="acc-tag t-extra">Total pendiente</span></span>' +
         '<b class="xt-amt">' + GF.formatCents(mt.pend) + '</b>' +
         '<span class="xt-sub' + (mt.nPend ? '' : ' muted') + '">' + (mt.nPend ? mt.nPend + (mt.nPend === 1 ? ' gasto' : ' gastos') : 'nada pendiente') + '</span></div></div>';
     }
@@ -9342,7 +9342,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '307';
+  var APP_VERSION = '308';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
