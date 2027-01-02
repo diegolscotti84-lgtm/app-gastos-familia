@@ -44,6 +44,7 @@
   var pending = null;    // extracto leído, pendiente de confirmar { name, rows, from, to }
   var lastResult = null; // resultado de la última subida, para mostrarlo
   var catDetail = null;  // categoría abierta en el detalle (emergente)
+  var movInfo = null;    // movimiento cuyo origen se ve (emergente)
   var listKind = 'todos';
   var listCat = '';
   var revScope = 'mes';  // alcance de "Para revisar": mes, año o todo el histórico
@@ -315,7 +316,7 @@
       if (!window.GFCommon || typeof GFCommon.readPdf !== 'function') { cb(new Error('No puedo leer el PDF ahora. Recarga la app.')); return; }
       GFCommon.readPdf(f).then(function (rows) {
         cb(null, rows.filter(function (x) { return !/^saldo/i.test(String(x.concept || '').trim()); })
-          .map(function (x) { return { date: x.date, concept: cleanConcept(x.concept), cents: x.cents, balance: null, cat: x.cat || '', sub: subOf(x.cat) }; }));
+          .map(function (x) { return { date: x.date, concept: cleanConcept(x.concept), raw: String(x.concept || ''), cents: x.cents, balance: null, cat: x.cat || '', sub: subOf(x.cat) }; }));
       }).catch(function (e) { cb(new Error('No pude leer el PDF: ' + (e && e.message ? e.message : 'error'))); });
       return;
     }
@@ -369,6 +370,7 @@
       say(files.length > 1 ? 'Leyendo ' + idx + ' de ' + files.length + '…' : 'Leyendo…');
       readRows(f, function (err, rows) {
         if (err) { say(err.message, true); return; }
+        rows.forEach(function (r) { r.src = String(f.name || ''); if (r.raw === undefined) r.raw = r.concept; });
         list.push({ name: String(f.name || ''), rows: rows });
         next();
       });
@@ -446,7 +448,11 @@
   function presentMap(rows) {
     var have = haveMap(), keys = rowKeys(rows), res = [], used = {}, who = [];
     keys.forEach(function (k, i) {
-      if (isPresent(have, k)) { res[i] = 'exacto'; used[k.key] = true; used[k.base] = true; }
+      if (isPresent(have, k)) {
+        res[i] = 'exacto'; used[k.key] = true; used[k.base] = true;
+        who[i] = data.movements.filter(function (m) { return m.key === k.key; })[0] ||
+          (k.n === 1 ? data.movements.filter(function (m) { return m.key === k.base || m.key === k.base60; })[0] : null);
+      }
     });
     rows.forEach(function (r, i) {
       if (res[i]) return;
@@ -491,6 +497,12 @@
     });
     return n;
   }
+  // Guarda de qué archivo y con qué texto original viene un movimiento (sin repetir el mismo archivo).
+  function addSource(m, r) {
+    m.sources = m.sources || [];
+    var f = r.src || '', raw = r.raw !== undefined ? r.raw : r.concept;
+    if (!m.sources.some(function (x) { return x.file === f && x.raw === raw; })) m.sources.push({ file: f, raw: raw });
+  }
   function importRows(rows) {
     var added = 0, skipped = 0, alerts = 0, reconciled = 0, fset = fileSetOf(rows);
     var present = presentMap(rows), keys = rowKeys(rows);
@@ -498,8 +510,9 @@
       var k = keys[i];
       if (present[i]) {
         skipped++;
-        var wm = present[i] === 'parecido' && present.who ? present.who[i] : null;
-        if (wm && canon(wm.concept) !== canon(r.concept)) { wm.review = true; wm.reviewNote = r.concept; }
+        var wm = present.who ? present.who[i] : null;
+        if (wm) addSource(wm, r);
+        if (wm && present[i] === 'parecido' && canon(wm.concept) !== canon(r.concept)) { wm.review = true; wm.reviewNote = r.concept; }
         return;
       }
       // Si había un gasto retenido con el mismo importe y fecha cercana, este es su cargo real: se sustituye.
@@ -512,9 +525,11 @@
       var c = classify(r.concept, r.cents, r.cat);
       var sus = sameAmountDay(r, fset);
       if (sus.length) alerts++;
-      data.movements.push({ id: k.key, key: k.key, date: r.date, concept: r.concept, cents: r.cents,
+      var newM = { id: k.key, key: k.key, date: r.date, concept: r.concept, cents: r.cents,
         balance: r.balance, ord: i, type: c.type, category: c.category, sub: r.sub || '',
-        alert: sus.length > 0, alertOf: sus.length ? sus[0].concept : '' });
+        alert: sus.length > 0, alertOf: sus.length ? sus[0].concept : '' };
+      addSource(newM, r);
+      data.movements.push(newM);
       added++;
     });
     return { added: added, skipped: skipped, alerts: alerts, reconciled: reconciled };
@@ -779,7 +794,7 @@
         : (m.review ? '<div class="pers-alert"><small>Nombre distinto en el extracto: "' + esc(m.reviewNote) +
         '"</small> <button type="button" class="btn mini" data-pact="ok-alert" data-id="' + id + '">Verificado</button></div>' : '');
       var penTag = m.pending ? ' <small class="pers-warn">retenido</small>' : '';
-      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : (m.review ? ' pers-mov-review' : '')) + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + '<small>' + esc(isoToEs(m.date)) +
+      return '<div class="pers-mov' + (m.alert ? ' pers-mov-red' : (m.review ? ' pers-mov-review' : '')) + '">' + alertHtml + '<div class="pers-mov-top"><div><b>' + esc(m.concept) + '</b>' + penTag + ' <button type="button" class="btn mini" data-pact="info" data-id="' + id + '">Origen</button>' + '<small>' + esc(isoToEs(m.date)) +
         (m.balance !== null && m.balance !== undefined ? ' · saldo ' + eur(m.balance) : '') + '</small></div>' +
         '<b class="' + (m.cents >= 0 ? 'pos' : 'neg') + '">' + eur(m.cents) + '</b></div>' +
         '<div class="pers-mov-sel">' + typeSel + catSel + '</div>' +
@@ -957,7 +972,9 @@
       if (!n) {
         return '<div class="pers-modal-box"><h3>Nada nuevo</h3><p>' + esc(pending.name) + ' ya estaba subido: sus ' +
           pending.rows.length + ' líneas ya están guardadas.</p>' +
-          '<div class="item-actions"><button type="button" class="btn primary" data-pact="cancel-up">Cerrar</button></div></div>';
+          '<p class="muted">Si quieres ver de qué archivo viene cada movimiento, pulsa Registrar origen.</p>' +
+          '<div class="item-actions"><button type="button" class="btn primary" data-pact="confirm-up">Registrar origen</button>' +
+          '<button type="button" class="btn" data-pact="cancel-up">Cerrar</button></div></div>';
       }
       return '<div class="pers-modal-box"><h3>Subir extracto</h3>' +
         '<p><b>' + esc(pending.name) + '</b></p>' +
@@ -971,6 +988,7 @@
         '<button type="button" class="btn" data-pact="cancel-up">Cancelar</button></div></div>';
     }
     if (catDetail) return catDetailHtml(catDetail);
+    if (movInfo) return movInfoHtml(movInfo);
     if (lastResult) {
       var u = lastResult;
       return '<div class="pers-modal-box"><h3>Extracto subido</h3>' +
@@ -1031,6 +1049,18 @@
     });
     return out;
   }
+  function movInfoHtml(id) {
+    var m = findMov(id);
+    if (!m) { movInfo = null; return ''; }
+    var src = m.sources || [];
+    var body = src.length ? src.map(function (x) {
+      return '<div class="pers-src"><small class="muted">Archivo: ' + esc(x.file || 'desconocido') + '</small><div>' + esc(x.raw || '') + '</div></div>';
+    }).join('') : '<p class="muted">Sin registro de origen. Se guardó antes de la 2.63: vuelve a subir ese archivo para verlo.</p>';
+    return '<div class="pers-modal-box pers-detail"><h3>Origen del movimiento</h3>' +
+      '<p><b>' + esc(m.concept) + '</b><br><small class="muted">' + esc(isoToEs(m.date)) + ' · ' + eur(m.cents) + '</small></p>' +
+      '<h4>Texto en el extracto</h4>' + body +
+      '<div class="item-actions"><button type="button" class="btn primary" data-pact="info-close">Cerrar</button></div></div>';
+  }
   function dupHtml() {
     var pairs = dupPairs();
     if (!pairs.length) return '';
@@ -1041,7 +1071,8 @@
     if (todo.length) html += '<button type="button" class="btn block" data-pact="dup-all-ok">Validar todos (' + todo.length + ')</button>';
     html += todo.slice(0, 60).map(function (p) {
       return '<div class="pers-dup"><small>' + esc(isoToEs(p[0].date)) + ' · ' + eur(p[0].cents) + '</small>' +
-        '<div>1. ' + esc(p[0].concept) + '</div><div>2. ' + esc(p[1].concept) + '</div>' +
+        '<div><button type="button" class="btn mini" data-pact="info" data-id="' + esc(p[0].id) + '">1</button> ' + esc(p[0].concept) + '</div>' +
+        '<div><button type="button" class="btn mini" data-pact="info" data-id="' + esc(p[1].id) + '">2</button> ' + esc(p[1].concept) + '</div>' +
         '<div class="pers-dup-actions"><button type="button" class="btn mini" data-pact="dup-ok" data-id="' + esc(p[0].id) + '" data-id2="' + esc(p[1].id) + '">Válido</button>' +
         '<button type="button" class="btn mini danger" data-pact="dup-del" data-id="' + esc(p[1].id) + '">Borrar el 2</button></div></div>';
     }).join('');
@@ -1093,6 +1124,8 @@
     if (act === 'ok-result') { lastResult = null; return render(); }
     if (act === 'year') { resYear = el.getAttribute('data-y'); return render(); }
     if (act === 'catdetail') { catDetail = el.getAttribute('data-cat'); return render(); }
+    if (act === 'info') { movInfo = el.getAttribute('data-id'); return render(); }
+    if (act === 'info-close') { movInfo = null; return render(); }
     if (act === 'cat-close') { catDetail = null; return render(); }
     if (act === 'dup-ok') {
       [el.getAttribute('data-id'), el.getAttribute('data-id2')].forEach(function (x) { var mm = findMov(x); if (mm) mm.dupOk = true; });
