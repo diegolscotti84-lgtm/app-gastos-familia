@@ -2718,6 +2718,284 @@
     return parts.length ? '<p class="muted bal-falta">' + parts.join(' · ') + '</p>' : '';
   }
 
+  // Balance histórico: botón con el mismo formato que "Gasto de cada uno" y "Cuenta común". Abre una ventana con el histórico.
+  var HIST_FIRST_YEAR = 2019, HIST_LAST_YEAR = 2027;
+  function histCardHtml(month) {
+    return '<div class="card bal-card bal-hist-card"><div class="bal-head" data-action="hist-open" role="button" tabindex="0" aria-haspopup="dialog">' +
+      '<h2>Balance histórico</h2><span class="bal-month">' + esc(monthLabel(month)) + '</span>' +
+      '<span class="bal-caret">▸</span></div></div>';
+  }
+  // Totales de la cuenta común de un mes (misma lógica que la tarjeta "Cuenta común", sin tocarla).
+  function commonMonthTotals(ym) {
+    var t = { ingreso: 0, gastos: 0, any: false };
+    S.movements.forEach(function (x) {
+      if (movementMonth(x) !== ym) return;
+      if (x.kind === 'ingreso') { t.ingreso += x.amount_cents; t.any = true; return; }
+      if (x.kind === 'salida') {
+        if (paidByPerson(x) || movOnCard(x)) return; // tarjeta personal o de crédito: no sale de la cuenta común
+        t.gastos += x.amount_cents; t.any = true; return;
+      }
+      if (x.kind === 'retirada') { t.gastos += x.amount_cents; t.any = true; }
+    });
+    S.housePayments.forEach(function (hp) {
+      if (payMonth(hp) === ym && !hp.paid_by && !houseOnCard(hp)) { t.gastos += hp.amount_cents; t.any = true; }
+    });
+    t.saldo = t.ingreso - t.gastos;
+    return t;
+  }
+  // Totales de un año: meses con datos y suma de ingresos y gastos.
+  function histYearTotals(y) {
+    var out = { ingresos: 0, gastos: 0, meses: [] };
+    for (var m = 1; m <= 12; m++) {
+      var ym = y + '-' + (m < 10 ? '0' : '') + m;
+      var t = commonMonthTotals(ym);
+      if (!t.any) continue;
+      out.meses.push({ ym: ym, t: t });
+      out.ingresos += t.ingreso; out.gastos += t.gastos;
+    }
+    return out;
+  }
+  function histModalHtml() {
+    var y = S.histYear || viewMonth().slice(0, 4);
+    var yt = histYearTotals(y);
+    var tIn = yt.ingresos, tGa = yt.gastos, bal = tIn - tGa;
+    var years = [];
+    for (var yy = HIST_FIRST_YEAR; yy <= HIST_LAST_YEAR; yy++) years.push(String(yy));
+    var html = '<div class="hist-box" role="dialog" aria-label="Balance histórico">' +
+      '<div class="hist-top"><b>Balance histórico</b><button type="button" class="btn mini" data-action="hist-close">✕ Cerrar</button></div>' +
+      '<div class="hist-years">' + years.map(function (k) {
+        return '<button type="button" class="' + (k === y ? 'active' : '') + '" data-action="hist-year" data-y="' + k + '">' + k + '</button>';
+      }).join('') + '</div>' +
+      '<h3>' + esc(y) + ', mes a mes</h3>';
+    if (!yt.meses.length) html += '<p class="muted">No hay movimientos en ' + esc(y) + '.</p>';
+    else html += '<ul class="hist-list">' + yt.meses.map(function (r) {
+      return '<li><span>' + esc(monthLabel(r.ym)) + '<small class="muted">ingresos ' + GF.formatCents(r.t.ingreso) + ' € · gastos ' + GF.formatCents(r.t.gastos) + ' €</small></span>' +
+        '<b class="' + (r.t.saldo >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(r.t.saldo) + ' €</b></li>';
+    }).join('') + '</ul>';
+    html += '<div class="hist-tiles">' +
+      '<div class="hist-tile"><span>Ingresos ' + esc(y) + '</span><b class="hist-pos">' + GF.formatCents(tIn) + ' €</b></div>' +
+      '<div class="hist-tile"><span>Gastos ' + esc(y) + '</span><b class="hist-neg">' + GF.formatCents(tGa) + ' €</b></div>' +
+      '<div class="hist-tile"><span>Balance ' + esc(y) + '</span><b class="' + (bal >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(bal) + ' €</b></div>' +
+      '<div class="hist-tile"><span>Meses con datos</span><b>' + yt.meses.length + '</b></div></div>';
+    // Tabla de todos los años y fila del histórico completo.
+    var tIH = 0, tGH = 0;
+    var tbl = '<table class="hist-table"><thead><tr><th>Año</th><th>Entrada</th><th>Salida</th><th>Balance</th></tr></thead><tbody>';
+    years.forEach(function (k) {
+      var r = histYearTotals(k);
+      if (!r.meses.length) return; // solo años con datos
+      tIH += r.ingresos; tGH += r.gastos;
+      tbl += '<tr><td>' + esc(k) + '</td><td class="hist-pos">' + GF.formatCents(r.ingresos) + ' €</td><td class="hist-neg">' + GF.formatCents(r.gastos) + ' €</td>' +
+        '<td class="' + (r.ingresos - r.gastos >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(r.ingresos - r.gastos) + ' €</td></tr>';
+    });
+    tbl += '<tr class="tot"><td>Histórico</td><td class="hist-pos">' + GF.formatCents(tIH) + ' €</td><td class="hist-neg">' + GF.formatCents(tGH) + ' €</td>' +
+      '<td class="' + (tIH - tGH >= 0 ? 'hist-pos' : 'hist-neg') + '">' + GF.formatCents(tIH - tGH) + ' €</td></tr></tbody></table>';
+    var first = '';
+    S.movements.forEach(function (x) { if (x.movement_date && (!first || x.movement_date < first)) first = x.movement_date; });
+    var firstEs = first ? first.slice(8, 10) + '/' + first.slice(5, 7) + '/' + first.slice(0, 4) : '';
+    html += '<h3>Todos los años</h3>' + tbl;
+    html += '<p class="muted">' + (firstEs ? 'Histórico desde ' + esc(firstEs) + ' hasta hoy. ' : '') +
+      'Los gastos incluyen los pagos de casa desde la cuenta común y las salidas. Lo pagado con tarjetas personales o de crédito no cuenta.</p>' +
+      histImportHtml();
+    return html + '</div>';
+  }
+  // ---------- Importar extracto Santander (solo vista previa: no escribe en movimientos) ----------
+  // Entrada: el Excel de la especificación (una hoja por mes, columnas fecha, tipo, importe_eur, descripcion,
+  // saldo_tras_movimiento_eur, saldo_calculado, comprobacion) o un texto fecha;descripción;importe;saldo.
+  // Solo se preparan para importar las filas con comprobacion OK y fecha anterior al corte.
+  var HIST_IMPORT_CUTOFF = '2026-11-28';
+  function histParseEuro(v) {
+    var t = String(v == null ? '' : v).replace(/[\s€]/g, '').replace(/\u2212/g, '-');
+    if (!t) return null;
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+    var n = Number(t);
+    return isNaN(n) ? null : Math.round(n * 100);
+  }
+  function histParseDate(v) {
+    var t = String(v || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+    var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t);
+    return m ? m[3] + '-' + m[2] + '-' + m[1] : null;
+  }
+  // Fecha de Excel: número de serie (días desde 1899-12-30) o texto.
+  function histCellDate(v) {
+    if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+    return histParseDate(v);
+  }
+  // Texto: fecha;descripción;importe;saldo. La comprobación se calcula igual que en el Excel.
+  function histParseText(text) {
+    var out = [], prev = null;
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      if (!line.trim() || line.indexOf(';') < 0) return;
+      var parts = line.split(';');
+      var date = histParseDate(parts[0]);
+      if (!date) return; // cabecera u otra línea sin fecha
+      var cents = histParseEuro(parts[2]);
+      var saldo = parts.length > 3 ? histParseEuro(parts[3]) : null;
+      var check = 'OK';
+      if (cents === null) check = 'ILEGIBLE';
+      else if (!prev) check = 'PRIMERA';
+      else if (prev.saldo === null || saldo === null) check = 'SIN SALDO';
+      else if (Math.abs(prev.saldo + cents - saldo) > 1) check = 'REVISAR';
+      var row = { date: date, desc: String(parts[1] || '').trim(), cents: cents, saldo: saldo, check: check, sheet: '' };
+      out.push(row);
+      prev = row;
+    });
+    return out;
+  }
+  // Filas de una hoja del Excel: busca la cabecera «fecha» y toma las columnas por nombre.
+  function histRowsFromSheet(X, ws, name) {
+    var aoa = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    var hi = -1;
+    for (var i = 0; i < aoa.length; i++) {
+      if (String(aoa[i][0]).trim().toLowerCase() === 'fecha') { hi = i; break; }
+    }
+    if (hi < 0) return [];
+    var head = aoa[hi].map(function (h) { return String(h).trim().toLowerCase(); });
+    function col(n) { return head.indexOf(n); }
+    var cF = col('fecha'), cI = col('importe_eur'), cD = col('descripcion'), cS = col('saldo_tras_movimiento_eur'), cC = col('comprobacion');
+    var rows = [];
+    aoa.slice(hi + 1).forEach(function (r) {
+      if (!r.some(function (c) { return String(c).trim() !== ''; })) return;
+      var date = histCellDate(r[cF]);
+      var cents = histParseEuro(r[cI]);
+      var saldo = cS >= 0 ? histParseEuro(r[cS]) : null;
+      var check = String(cC >= 0 ? r[cC] : '').trim().toUpperCase() || 'SIN COMPROBACION';
+      if (!date) check = 'ILEGIBLE';
+      rows.push({ date: date || '', desc: String(cD >= 0 ? r[cD] : '').trim(), cents: cents, saldo: saldo, check: check, sheet: name });
+    });
+    return rows;
+  }
+  function histParseWorkbook(X, data) {
+    var wb = X.read(data, { type: 'array' });
+    var rows = [];
+    wb.SheetNames.forEach(function (n) {
+      if (/^resumen$/i.test(n)) return;
+      rows = rows.concat(histRowsFromSheet(X, wb.Sheets[n], n));
+    });
+    return rows;
+  }
+  // Estado de cada fila. Nada de esto escribe en la base: solo sirve para la vista previa.
+  function histStatus(r) {
+    if (r.check !== 'OK') return 'No se importa (' + r.check + ')';
+    if (r.date >= HIST_IMPORT_CUTOFF) return 'Ya en base';
+    if (r.exists) return 'Ya existe (duplicado)';
+    return 'Importable';
+  }
+  // Ordena por fecha, quita repetidos (fecha + importe + saldo + descripción) y marca los que ya existen.
+  function histFinalize(rows) {
+    var seen = {}, out = [], dup = 0;
+    rows.forEach(function (r) {
+      var key = [r.date, r.cents, r.saldo, r.desc].join('|');
+      if (seen[key]) { dup++; return; }
+      seen[key] = true;
+      out.push(r);
+    });
+    out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    out.forEach(function (r) {
+      r.exists = r.cents !== null && S.movements.some(function (x) {
+        return x.movement_date === r.date && Math.abs(x.amount_cents) === Math.abs(r.cents);
+      });
+      r.status = histStatus(r);
+    });
+    out.dupRemoved = dup;
+    return out;
+  }
+  // Resumen por mes (una hoja por mes).
+  function histDraftByMonth(rows) {
+    var by = {};
+    rows.forEach(function (r) {
+      var ym = r.date.slice(0, 7);
+      var g = by[ym] || (by[ym] = { ym: ym, n: 0, importable: 0, exists: 0, revisar: 0, base: 0, total: 0, rows: [] });
+      g.n++;
+      if (r.status === 'Importable') { g.importable++; g.total += r.cents; }
+      else if (r.status === 'Ya existe (duplicado)') g.exists++;
+      else if (r.status === 'Ya en base') g.base++;
+      else g.revisar++;
+      g.rows.push(r);
+    });
+    return Object.keys(by).sort().map(function (k) { return by[k]; });
+  }
+  function histImportHtml() {
+    var html = '<div class="hist-import"><h3>Importar extracto Santander</h3>' +
+      '<p class="muted">Sube el Excel de la captura (una hoja por mes) o un texto con <b>fecha;descripción;importe;saldo</b>. ' +
+      'Solo se preparan las filas con comprobación OK y anteriores al 28/11/2026. Esto es solo una vista previa: no se guarda nada en la cuenta.</p>' +
+      '<input type="file" id="hist-file" accept=".xlsx,.csv,.txt,text/csv,text/plain">';
+    var rows = S.histDraft;
+    if (!rows) return html + '</div>';
+    var months = histDraftByMonth(rows);
+    var nOk = rows.filter(function (r) { return r.status === 'Importable'; });
+    var nEx = rows.filter(function (r) { return r.status === 'Ya existe (duplicado)'; }).length;
+    var nRev = rows.filter(function (r) { return r.status.indexOf('No se importa') === 0; }).length;
+    var nBase = rows.filter(function (r) { return r.status === 'Ya en base'; }).length;
+    var tot = nOk.reduce(function (t, r) { return t + r.cents; }, 0);
+    html += '<p class="muted">' + esc(S.histDraftName || 'Archivo') + ': ' + rows.length + ' filas' +
+      (rows.dupRemoved ? ' (' + rows.dupRemoved + ' repetidas quitadas)' : '') + '</p>' +
+      '<p><b>Importables: ' + nOk.length + '</b> (' + GF.formatCents(tot) + ' €) · ya existen ' + nEx + ' · a revisar ' + nRev + ' · ya en base ' + nBase + '</p>';
+    html += '<ul class="hist-list">' + months.map(function (g) {
+      return '<li><span>' + esc(monthLabel(g.ym)) + '<small class="muted">' + g.n + ' filas · importables ' + g.importable +
+        ' · ya existen ' + g.exists + ' · a revisar ' + g.revisar + (g.base ? ' · ya en base ' + g.base : '') + '</small></span>' +
+        '<b>' + GF.formatCents(g.total) + ' €</b></li>';
+    }).join('') + '</ul>';
+    html += '<div class="hist-actions"><button type="button" class="btn primary" data-action="hist-xlsx">Descargar Excel de vista previa</button>' +
+      '<button type="button" class="btn" data-action="hist-clear">Quitar archivo</button></div>' +
+      '<p class="muted">La importación real a movimientos se hará en un paso aparte, cuando lo apruebes.</p></div>';
+    return html;
+  }
+  // Excel de vista previa: hoja Resumen y una hoja por mes. No toca la base de datos.
+  function histDownloadXlsx() {
+    var rows = S.histDraft;
+    if (!rows || !rows.length) return;
+    loadXlsx().then(function (X) {
+      var wb = X.utils.book_new();
+      var months = histDraftByMonth(rows);
+      var res = [['Mes', 'Filas', 'Importables', 'Ya existen', 'A revisar', 'Ya en base', 'Total importable (€)']];
+      months.forEach(function (g) { res.push([g.ym, g.n, g.importable, g.exists, g.revisar, g.base, g.total / 100]); });
+      X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(res), 'Resumen');
+      months.forEach(function (g) {
+        var data = [['fecha', 'tipo', 'importe_eur', 'descripcion', 'saldo_tras_movimiento_eur', 'comprobacion', 'estado']];
+        g.rows.forEach(function (r) {
+          data.push([r.date, r.cents === null ? '' : (r.cents < 0 ? 'salida' : 'ingreso'), r.cents === null ? '' : r.cents / 100,
+            r.desc, r.saldo === null ? '' : r.saldo / 100, r.check, r.status]);
+        });
+        X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(data), g.ym);
+      });
+      X.writeFile(wb, 'vista-previa-importacion-santander.xlsx');
+    }).catch(function (e) { toast(e.message || 'No se pudo crear el Excel', true); });
+  }
+
+  // Ventana emergente del Balance histórico (se crea al abrir y se quita al cerrar).
+  function renderHistModal() {
+    var old = document.getElementById('hist-modal');
+    if (old) old.parentNode.removeChild(old);
+    if (!S.histOpen) return;
+    var d = document.createElement('div');
+    d.id = 'hist-modal';
+    d.className = 'hist-overlay';
+    d.innerHTML = histModalHtml();
+    document.body.appendChild(d);
+    var fi = d.querySelector('#hist-file');
+    if (fi) fi.addEventListener('change', function () {
+      var f = fi.files && fi.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        var done = function (rows) {
+          S.histDraft = histFinalize(rows);
+          S.histDraftName = f.name;
+          renderHistModal();
+          if (!rows.length) toast('No encuentro movimientos en el archivo (revisa el formato)', true);
+        };
+        if (/\.xlsx$/i.test(f.name)) {
+          loadXlsx().then(function (X) { done(histParseWorkbook(X, new Uint8Array(fr.result))); })
+            .catch(function (e) { toast(e.message || 'No se pudo leer el Excel', true); });
+        } else {
+          done(histParseText(fr.result));
+        }
+      };
+      if (/\.xlsx$/i.test(f.name)) fr.readAsArrayBuffer(f); else fr.readAsText(f);
+    });
+  }
+
   // Tarjeta "Cuenta común" (periodo, aportación de cada uno, saldo, + Ingreso e ingresos del mes). Va en Balance.
   function cuentaCardHtml(month) {
     var ingresos = {}, total = { ingreso: 0, salida: 0, retirada: 0 };
@@ -2765,6 +3043,8 @@
     else html += '<div class="bal-saldo' + (saldo < 0 ? ' neg' : '') + '"><div class="bal-saldo-row"><span>Saldo del mes</span><b>' + GF.formatCents(saldo) + '</b></div>' +
       '<div class="bal-saldo-s">Ingresos ' + GF.formatCents(total.ingreso) + ' − gastos ' + GF.formatCents(total.salida) + (total.retirada ? ' − salidas ' + GF.formatCents(total.retirada) : '') + '</div>' +
       (houseCommon ? '<div class="bal-saldo-s">Incluye ' + GF.formatCents(houseCommon) + ' de pagos de casa</div>' : '') + '</div></div>';
+    // Botón de Balance histórico: justo debajo de "Cuenta común" y antes de "Ingresos y salidas".
+    html += histCardHtml(month);
     // Recuadro aparte para la gestión de ingresos y salidas, para que no se mezcle con lo de arriba.
     var mine = S.movements.filter(function (x) { return (x.kind === 'ingreso' || x.kind === 'retirada') && movementMonth(x) === month; });
     var nIn = mine.filter(function (x) { return x.kind === 'ingreso'; }).length, nOut = mine.length - nIn;
@@ -9342,7 +9622,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '310';
+  var APP_VERSION = '313';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -9873,6 +10153,27 @@
       case 'balance-detail':
         S.balanceDetail = !S.balanceDetail;
         renderBalance();
+        break;
+      case 'hist-open':
+        S.histOpen = true;
+        if (!S.histYear) S.histYear = viewMonth().slice(0, 4);
+        renderHistModal();
+        break;
+      case 'hist-close':
+        S.histOpen = false;
+        renderHistModal();
+        break;
+      case 'hist-year':
+        S.histYear = el.getAttribute('data-y');
+        renderHistModal();
+        break;
+      case 'hist-xlsx':
+        histDownloadXlsx();
+        break;
+      case 'hist-clear':
+        S.histDraft = null;
+        S.histDraftName = '';
+        renderHistModal();
         break;
       case 'toggle-transfer':
         S.transferOpen = !S.transferOpen;
