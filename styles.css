@@ -1652,3 +1652,7 @@ body.on-listas .shop-gx .gx-top { gap: 6px; }
 .casa-xt .xt-box .xt-amt { font-size: 16px; }
 .casa-xt .xt-box .xt-sub { font-size: 10.5px; }
 @media (max-width: 380px) { .extra-totals.xt-grid.casa-xt { grid-template-columns: 1fr 1fr; } .casa-xt .xt-box .xt-amt { font-size: 15px; } }
+
+/* Importar extracto: bloque desplegable (versión 318) */
+.hist-imp-head { width: 100%; display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 10px 12px; min-height: 0; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.hist-import-body { margin-top: 8px; }

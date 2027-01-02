@@ -2948,8 +2948,8 @@
     });
     return Object.keys(by).sort().map(function (k) { return by[k]; });
   }
-  function histImportHtml() {
-    var html = '<div class="hist-import"><h3>Importar extracto Santander</h3>' +
+  function histImportBodyHtml() {
+    var html = '<div class="hist-import-body">' +
       '<p class="muted">Sube el Excel de la captura (una hoja por mes) o un texto con <b>fecha;descripción;importe;saldo</b>. ' +
       'Solo se importan filas con comprobación OK hasta el 26/11/2026 (ni diciembre ni enero).</p>' +
       '<div class="hist-period"><label>Desde <input type="date" id="hist-from" value="' + esc(S.histFrom || '2026-01-01') + '"></label>' +
@@ -2978,6 +2978,13 @@
       (hasLote ? '<button type="button" class="btn" data-action="hist-revert">Revertir última importación</button>' : '') + '</div>' +
       '<p class="muted">Importa solo lo que sale «Importable» (comprobación OK, hasta el 26/11/2026). Si diciembre o enero cambian, se revierte solo.</p></div>';
     return html;
+  }
+  // Bloque desplegable, igual que los demás de Balance: cerrado por defecto.
+  function histImportHtml() {
+    var open = !!S.histImportOpen;
+    var head = '<button type="button" class="hist-imp-head" data-action="hist-import-toggle" aria-expanded="' + open + '">' +
+      'Importar extracto Santander <span>' + (open ? '▾' : '▸') + '</span></button>';
+    return '<div class="hist-import">' + head + (open ? histImportBodyHtml() : '') + '</div>';
   }
   // Excel de vista previa: hoja Resumen y una hoja por mes. No toca la base de datos.
   function histDownloadXlsx() {
@@ -9754,7 +9761,7 @@
   var FEATURE_PERDON = false;
   // Número interno: siempre entero y sin punto, igual que en version.json (con él se detectan las actualizaciones).
   // En pantalla se muestra con punto: 210 -> 2.10.
-  var APP_VERSION = '317';
+  var APP_VERSION = '318';
   function verLabel(v) {
     v = String(v);
     return /^\d{3,}$/.test(v) ? v.slice(0, -2) + '.' + v.slice(-2) : v;
@@ -10304,6 +10311,10 @@
         break;
       case 'hist-import':
         histImportNow();
+        break;
+      case 'hist-import-toggle':
+        S.histImportOpen = !S.histImportOpen;
+        renderHistModal();
         break;
       case 'hist-revert':
         histRevertLote(false);
