@@ -1181,7 +1181,7 @@
       balance: '<path d="M12 4v16M6 20h12M4 8h16M7 8l-3 6h6zM17 8l-3 6h6z"/>',
       resumen: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
       listado: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
-      naranja: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+      naranja: '<path d="M5 11c0-3 2.5-5 6-5h2c3 0 6 2 6 5 0 1-.3 1.8-1 2.5V18h-2.5v-2h-3v2H7v-2.5C5.6 16.3 5 14.8 5 11z"/>' +'<path d="M16 10.5h2.2"/><circle cx="14" cy="9.5" r=".6" fill="currentColor"/><path d="M10 5.5V4h3.5v1.5"/>',
       extracto: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>'
     };
     $('pers-tabs').innerHTML = tabs.map(function (t) {
